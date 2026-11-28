@@ -63,7 +63,7 @@ scene.export("sparks.hook", fps=60)
 
 - **Declared `channels`** (`position`, `rotation`, `opacity`) tell the engine which fields this clip modifies so it can catch conflicting animations and preserve untouched channels.
 - **The GLSL body** runs on the GPU at each frame's normalized clip progress `p`, updating local shader variables (`pos`, `angle`, `alpha`).
-- **The Python callback** (`drift`) supplies exact state at clip boundaries and indexes object bounds on the output frame grid during Hook export.
+- **The Python callback** (`drift`) supplies exact state at clip boundaries.
 
 > [!IMPORTANT]
 > Keep the Python function, the declared `channels` set, and the GLSL body aligned. If the Python callback writes a channel that is missing from `channels`, conflict detection will miss it; if the Python curve and GLSL body diverge, clipping bounds and rendered positions will disagree.

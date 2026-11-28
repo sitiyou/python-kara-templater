@@ -1,3 +1,4 @@
+mod offset;
 use std::env;
 use std::io::{self, Read};
 use std::process::ExitCode;
@@ -10,7 +11,7 @@ const FRAGMENT: &str = "kara_compile_fragment";
 const EFFECT: &str = "kara_compile_paint";
 const CONTEXT: &str = "KaraPaintContext";
 
-fn compile(source: &str, namespace: &str) -> Result<String, String> {
+fn compile(source: &str, namespace: &str, entry: &str) -> Result<String, String> {
     let mut module =
         naga::front::wgsl::parse_str(source).map_err(|err| err.emit_to_string(source))?;
     if module.entry_points.len() != 1 || module.entry_points[0].name != FRAGMENT {
@@ -24,7 +25,7 @@ fn compile(source: &str, namespace: &str) -> Result<String, String> {
     let effect = module
         .functions
         .iter()
-        .find_map(|(handle, f)| (f.name.as_deref() == Some(EFFECT)).then_some(handle))
+        .find_map(|(handle, f)| (f.name.as_deref() == Some(entry)).then_some(handle))
         .ok_or("missing generated material function")?;
     let info = Validator::new(ValidationFlags::all(), Capabilities::empty())
         .validate(&module)
@@ -86,8 +87,8 @@ fn compile(source: &str, namespace: &str) -> Result<String, String> {
         .split_once("\nvoid main() {")
         .map(|(body, _)| body)
         .ok_or("unexpected GLSL fragment entry from Naga")?;
-    if !body.contains(&format!("vec4 {namespace}_{EFFECT}("))
-        || !body.contains(&format!("struct {namespace}_{CONTEXT} "))
+    if !body.contains(&format!(" {namespace}_{entry}("))
+        || (entry == EFFECT && !body.contains(&format!("struct {namespace}_{CONTEXT} ")))
     {
         return Err("unexpected material interface in generated GLSL".into());
     }
@@ -115,6 +116,15 @@ fn compile(source: &str, namespace: &str) -> Result<String, String> {
 
 fn run() -> Result<(), String> {
     let namespace = env::args().nth(1).ok_or("missing shader namespace")?;
+    if namespace == "--offset-ir" {
+        let entry = env::args().nth(2).ok_or("missing offset entry")?;
+        let mut source = String::new();
+        io::stdin()
+            .read_to_string(&mut source)
+            .map_err(|e| e.to_string())?;
+        print!("{}", offset::instructions(&source, &entry)?);
+        return Ok(());
+    }
     if !namespace.starts_with("kara_effect_")
         || !namespace
             .bytes()
@@ -126,7 +136,14 @@ fn run() -> Result<(), String> {
     io::stdin()
         .read_to_string(&mut source)
         .map_err(|err| err.to_string())?;
-    print!("{}", compile(&source, &namespace)?);
+    print!(
+        "{}",
+        compile(
+            &source,
+            &namespace,
+            &env::args().nth(2).unwrap_or_else(|| EFFECT.into())
+        )?
+    );
     Ok(())
 }
 

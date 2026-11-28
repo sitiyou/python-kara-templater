@@ -19,6 +19,8 @@
 
 将 `LyricGradient` 传给 `KaraokeEffects` 或 `LyricHighlights.from_timing` 的 `material`（唱后高亮态）或 `base_material`（唱前态），无需手动测量字框尺寸。
 
+用 `channel="outline"` 给主描边上色，或用 `"both"` 同时给字面和主描边上色。例如，纵向双色渐变的 `positions=(0.18, 0.63)` 表示字高的前 18% 保持起始色，从 63% 到字底保持末色；小号注音按自己的字高计算。
+
 ```python
 from kara_templater import Color, LyricGradient, LyricHighlights, StatePatch
 

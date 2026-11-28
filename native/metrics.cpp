@@ -542,7 +542,9 @@ static PyObject *round_stroke(PyObject *module, PyObject *args) {
 static void cleanup(void *m) {
   delete *static_cast<Fonts **>(PyModule_GetState(static_cast<PyObject *>(m)));
 }
+PyObject *hook_tile_index(PyObject *, PyObject *);
 static PyMethodDef methods[] = {
+    {"hook_tile_index", hook_tile_index, METH_VARARGS, nullptr},
     {"round_stroke", round_stroke, METH_VARARGS, nullptr},
     {"add_font", add_font, METH_VARARGS, nullptr},
     {"text_extents", extents, METH_VARARGS, nullptr},

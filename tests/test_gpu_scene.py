@@ -32,6 +32,19 @@ def node(**changes):
     )
 
 
+def test_live_lifetime_queries_preserve_paint_order_at_shared_boundaries():
+    scene = Scene(Document.create())
+    assert HookDrawResolver(scene).active_orders(0) == []
+    text = node()
+    scene.add(replace(text, id="held", lifetime=Lifetime(0, 100), layer=1))
+    for i, (start, end) in enumerate([(8, 9), (2, 8), (8, 12), (4, 6), (2, 6), (16, 17)]):
+        scene.add(replace(text, id=f"word-{i}", lifetime=Lifetime(start, end), layer=i % 3))
+    frames = HookDrawResolver(scene)
+    for t in (100, 8, 8.5, 0, 2, 16.5, 6, 9, 4, 8, 12, 99, 17):
+        expected = [i for i, leaf in enumerate(frames.leaves) if leaf.start <= t < leaf.end]
+        assert frames.active_orders(t) == expected
+
+
 def test_gpu_scene_keeps_clocks_and_reuses_coverage_after_seek():
     text = node(
         clip=RectangleClip(
@@ -293,3 +306,24 @@ def test_extrusion_of_an_outline_keeps_the_unswept_part_of_the_counter_open():
     assert alpha[(14 - y) * width + 14 - x] == 0
     assert alpha[(14 - y) * width + 2 - x] == 255
     assert [image[4] for image in front.mask_planes] == [1]
+
+
+@pytest.mark.parametrize(("start", "end"), [(1, 4), (1.125, 2.55), (2.6, 3.75)])
+def test_glyph_pose_tracks_match_general_capture_across_seeks(start, end):
+    from kara_templater import ScalePulse, Transform
+    from kara_templater._karaoke_motion import _spin_flip_program
+    from kara_templater.output.hook.motion import GlyphMotionCache, _resolve_poses
+
+    text = (node()
+            .animate(Transform(offset=Vec2(6, 2)), duration=.25)
+            .animate(Transform(opacity=0), at=.4, duration=.5, hold=False)
+            .animate(ScalePulse(pivot=Vec2(4, 2)), at=1, duration=.5)
+            .animate(_spin_flip_program(Vec2(3, 4), True), at=1.5, duration=.75))
+    alias = replace(text, id="second", state=replace(text.state, fill=Color(2, 3, 4), border=5))
+    group = ObjectGroup(id="row", lifetime=text.lifetime, children=(text, alias),
+                        state=VisualState(position=Vec2(4, 8), opacity=.75))
+    frames = HookDrawResolver(Scene(Document.create()).add(group))
+    cache = GlyphMotionCache()
+    for leaf in frames.leaves:
+        actual = tuple(cache.resolve(leaf, start, end, None, None))
+        assert actual == tuple(_resolve_poses(leaf, start, end, None, None))

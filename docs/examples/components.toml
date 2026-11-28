@@ -79,7 +79,9 @@ api = "hook_feather / front_color"
 reference = "tracks#karaokeeffects"
 title = "Soft, tinted wipe front"
 zh = "带边缘染色的羽化走字"
-gallery = "scanline-and-glow"
+start = 0.8
+end = 3.1
+still = 2.15
 
 [[component]]
 id = "bars-cue"
@@ -96,20 +98,71 @@ id = "volume-cue"
 group = "cues"
 api = "VolumeCue"
 reference = "cues#volumecue"
-title = "Pulsing volume bars"
-zh = "脉动音量条"
+title = "Inline pulsing volume bars"
+zh = "行内脉动音量条"
+details = "The bars reserve space beside the lyric and change color one at a time."
+zh_details = "音量柱在歌词旁预留空间，逐根切换颜色。"
 end = 2.4
-still = 0.5
+still = 0.85
 
 [[component]]
 id = "signal-cue"
 group = "cues"
 api = "SignalCue"
 reference = "cues#signalcue"
-title = "Countdown lamps"
-zh = "倒数指示灯"
+title = "Circular lamps that extinguish in sequence"
+zh = "逐个熄灭的圆形倒数灯"
 end = 2.4
 still = 0.5
+
+[[component]]
+id = "wipe-cue"
+group = "cues"
+api = "WipeCue(progress=\"continuous\")"
+reference = "cues#wipecue"
+title = "Continuous color wipe"
+zh = "连续扫色"
+start = 0.2
+end = 1.8
+still = 0.88
+
+[[component]]
+id = "cue-wipe-stepped"
+group = "cues"
+api = "WipeCue(progress=\"stepped\")"
+reference = "cues#wipecue"
+title = "Stepped color wipe"
+zh = "分步扫色"
+start = 0.2
+end = 1.8
+still = 0.88
+
+[[component]]
+id = "cue-icon-circle"
+group = "cues"
+api = "cue_icon(\"circle\")"
+reference = "cues#cue_icon"
+title = "Circle icon"
+zh = "圆形图标"
+still = 0
+
+[[component]]
+id = "cue-icon-star"
+group = "cues"
+api = "cue_icon(\"star\")"
+reference = "cues#cue_icon"
+title = "Star icon"
+zh = "星形图标"
+still = 0
+
+[[component]]
+id = "cue-icon-petal"
+group = "cues"
+api = "cue_icon(\"petal\")"
+reference = "cues#cue_icon"
+title = "Petal icon"
+zh = "花瓣图标"
+still = 0
 
 [[component]]
 id = "text-cue"
@@ -145,6 +198,14 @@ api = "Slide"
 reference = "animation#slide"
 title = "Slide and fade"
 zh = "滑动与淡化"
+
+[[component]]
+id = "shake"
+group = "motion"
+api = "wgsl_offset"
+reference = "animation#wgsl_offset"
+title = "Horizontal shake"
+zh = "横向震动"
 
 [[component]]
 id = "jump"

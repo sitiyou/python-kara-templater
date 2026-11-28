@@ -63,7 +63,7 @@ scene.export("sparks.hook", fps=60)
 
 - **声明的 `channels`**（`position`、`rotation`、`opacity`）告诉引擎这段动画会改写哪些属性，以便检测冲突动画并保留其他通道的变化。
 - **GLSL 代码体** 在 GPU 上按当前帧的归一化进度 `p` 逐帧运行，更新局部着色器变量（`pos`、`angle`、`alpha`）。
-- **Python 回调函数**（`drift`）在片段边界提供精确状态，并在导出 Hook 时用来为输出帧网格计算几何边界索引。
+- **Python 回调函数**（`drift`）在片段边界提供精确状态。
 
 > [!IMPORTANT]
 > 请务必让 Python 函数、声明的 `channels` 集合与 GLSL 代码体三者保持一致。如果回调函数修改了未在 `channels` 中声明的通道，冲突检查就会漏报；如果 Python 曲线与 GLSL 算式不一致，裁剪边界和实际渲染位置就会错位。

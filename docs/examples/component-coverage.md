@@ -1,8 +1,42 @@
-# Gallery cards and editable components
+# Component previews and gallery combinations
 
-This index maps all 124 component library cards to editable controls or example requirements. Several comparison cards can demonstrate the same control. Read `effect_components()` for parameter declarations and script-resolution defaults.
+Component cards show the effects the library provides. Compare individual behaviors on a shared sample when possible. The gallery shows combinations that work together in rendered output. Read `effect_components()` for parameter declarations and script-resolution defaults.
 
 Bound inputs on the solid-color scanline update shader uniforms directly. Other listed controls rebuild the scene. Source examples specify the geometry, timing, code, or renderer their effects require.
+
+## Cue controls
+
+`WipeCue` applies a continuous or stepped color wipe to an icon. `SignalCue` extinguishes icons one at a time. Both accept the same icon names and custom vectors, and `cue_icon()` makes the built-in geometry available separately. `CueMarker.placement` works with both factories. [Text and cues](../guides/text-and-cues.md)
+
+| Independent choice | What it controls |
+| --- | --- |
+| Icon | Circle, star, petal, or a caller-supplied path. |
+| Placement | Inline with lyric spacing, or independent of the lyric. |
+| Countdown behavior | Wipe between two colors, or remove icons one at a time. |
+| Progress | Advance a color wipe continuously or in steps. |
+| Direction | Choose the direction of the wipe or the order of disappearing icons. |
+
+Use the same wipe for a circle, a star, and a petal. To compare icons, hold the animation and placement fixed. To compare wipes and disappearing lamps, hold the icon and timing fixed.
+
+## Gallery review
+
+| Preview | Role |
+| --- | --- |
+| Scanline and two-color glow | Gallery combination. The scanline locates the moving front, while the halo carries the color transition across sustained notes. |
+| Sweep-front sparkles | Gallery combination. The cyan wipe carries the highlight, and sparkles briefly mark the timing frontier. |
+| Note pulses and drift | Gallery combination. The pulse marks the onset, the gradient carries the held note, and the drift marks the release. |
+| Inline and lamp count-ins, timed ruby | Text and cues examples. They explain placement and shared note boundaries. |
+| WGSL ribbon, local-space gradient | Material examples. They show a custom shader and how local paint follows a moving object. |
+
+## Component combinations to unpack
+
+| Area | Existing example | Independent choices |
+| --- | --- | --- |
+| Lyric highlights | `highlight-zoom-pulse-scanline` selects a single preset that combines pulse and scanline. | Wipe, scanline, glyph pulse, and onset trigger. Front tint and glow can be compared separately. |
+| Particles | `entry-petal`, `exit-petal`, and `decoration-petal` bind petals to specific moments. | Particle factory, emission origin, and trigger. `LyricParticles` already exposes the factory and origin separately. |
+| Typography and motion | `typography` sets the glyph style, and `LyricRule` arranges motion such as a scale pulse or drift. | Base style, motion, and when it starts. Compare the motion with the same text and timing. |
+
+The [built-in effects guide](../guides/karaoke-effects.md) lists the shipped presets that already bundle these choices.
 
 ## Built-in presets
 
@@ -24,6 +58,8 @@ Bound inputs on the solid-color scanline update shader uniforms directly. Other 
 | `bars-cue` | `bars-cue` |
 | `volume-cue` | `volume-cue` |
 | `signal-cue` | `signal-cue` |
+| `wipe-cue`, `cue-wipe-stepped` | `wipe-cue.progress` |
+| `cue-icon-circle`, `cue-icon-star`, `cue-icon-petal` | `cue_icon()` geometry. Select the shape on `wipe-cue` or `signal-cue`. |
 | `text-cue` | `text-cue` |
 | `fade-in` | `fade-in` |
 | `fade-out` | `fade-out` |

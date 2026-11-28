@@ -100,7 +100,7 @@ rule = LyricRule("character", "timing", pulse)
 
 完整串行与并行示例见[时间线补间示例](../../../examples/scene_native_tween.py)。
 
-`AnimationClip` 默认在结束后保持终态（`hold=True`）；设为 `hold=False` 则在结束后恢复先前通道。重叠写入同一通道会直接报错，避免依赖求值顺序。
+`AnimationClip` 默认在结束后保持终态（`hold=True`）；设为 `hold=False` 则在结束后恢复先前通道。默认片段重叠写入同一通道会报错。设为 `compose=True` 的动作会在默认片段求值后按声明顺序执行。
 
 对象的局部时钟默认从 `lifetime.start` 起算。如果裁剪或延长可见窗口但不想挪动动画时刻，可设置 `clock_start` 保留原绝对起点（通过 `obj.time_origin` 读取）。当可见窗口早于 `clock_start` 时，几何和着色回调会收到负数局部秒，而动画片段会等到各自的局部 `start` 才启动。
 
@@ -133,7 +133,7 @@ exit_motion = Transform(
 需要读取完整输入 `VisualState` 时，用 `StateFunction(function, channels=...)` 包装纯函数 `(base, progress) -> VisualState`。回调必须确定性求值，不能依赖上一帧状态或全局随机数，突变处请通过 `breakpoints` 声明。
 
 > [!IMPORTANT]
-> `Transform` 与 `StateFunction` 中的任意 Python 回调可在 `SceneEvaluator` 中求值，但 Hook 和 ASS 导出不支持未编译的 Python 回调。要在 Hook 中运行自定义方程，请使用 `ProgressCurve` 或下文的 `ShaderMotion`。
+> 请声明回调实际写入的通道。Hook 可按回调采样率取样位移、缩放、旋转、斜切和透明度。GPU 方程可用 `ProgressCurve`、`ShaderMotion` 或 `wgsl_offset`。标准 ASS 导出会检查动画是否能用原生标签表示。
 
 ### 让光标平滑掠过整句歌词
 
@@ -149,7 +149,7 @@ exit_motion = Transform(
 
 ## 编写 GPU 运动着色器
 
-需要在预览或播放时用 GPU 计算自定义运动方程时，使用 `ShaderMotion`。同时提供 GLSL 代码片段（`source`）和与之等价的 Python 求值函数（`function`），供状态捕获与输出帧网格的瓦片索引使用：
+需要在预览或播放时用 GPU 计算自定义运动方程时，使用 `ShaderMotion`。同时提供 GLSL 代码片段（`source`）和与之等价的 Python 求值函数（`function`），供状态捕获使用：
 
 ```python
 from dataclasses import replace
@@ -201,6 +201,38 @@ Hook 导出会直接在 GPU 上计算内置动画（`FadeIn`、`FadeOut`、`Slid
 动画求值与通道冲突检查统一使用 `1e-10` s 数值容差，因此 `0.1 + 0.2` 与 `0.3` 这样的相邻片段能够无缝衔接，不会误报冲突。
 
 导出标准 ASS 时，开启 `scene.ass.compile(native_tweens=True)` 可将符合条件的线性或缓动 `ScalePulse`、`DriftOut` 与 `Tween` 转为紧凑的原生变换（按 ASS 10 ms 网格对齐）。完整规则与限制见[导出标准 ASS](../output/ass.md)与[播放与渲染 Hook](../output/hook.md)。
+
+## 让多个动作共用扫色前沿
+
+`SweepFront` 按局部秒数查询前沿的位置。`CrossingFront` 还提供经过排版目标的时刻。`KeyframeFront` 同时支持这两种查询。同一时刻的两个关键点表示一步跳过其间所有中心点，停顿期间不会重复触发，折返时可以再次触发。图标起跳后，后续命中仍按排版中心计算。
+
+```python
+from kara_templater import Jump, KeyframeFront, OnCrossing, WipeCue
+
+cue = WipeCue(
+    shape="petal", count=3, size=20, spacing=20,
+    front=KeyframeFront(((0, 0), (1.2, 1), (2.4, 0))),
+    on_crossing=(OnCrossing(Jump(8), duration=0.2, occurrence="first"),),
+)
+```
+
+前沿位置使用整排含边距的归一化距离。`decorate(target, icon)` 可以给图标添加粒子。用 `target.arrivals(action="spark")` 取得每次经过的局部秒数和方向，加上 `target.time_origin` 就是粒子出生的绝对时间。回调返回的图标组包含两层颜色。只有取样能力的前沿也能画扫色，此时可以用 `icon.animate(..., at=...)` 指定动作时刻。[可运行的三圆扫色示例](../../../examples/effect_composition.py)
+
+对场景对象使用 `node.animate(action, duration=..., compose=True)`，对歌词使用 `LyricRule(..., compose=True)`。普通动画通道先提供基础姿态，组合动作随后按声明顺序作用在当前姿态上，各自使用自己的时钟。位移沿父坐标轴，透明度相乘。`Transform(pivot_space="parent")` 可以把旋转或缩放的支点固定在父坐标系中。最后再继承祖先节点的变换和透明度。
+
+```python
+from kara_templater import wgsl_offset
+
+shake = wgsl_offset("""
+    fn offset(progress: f32, amplitude: f32) -> vec2<f32> {
+        return vec2<f32>(amplitude * sin(12.566371 * progress), 0.);
+    }
+""", 8)
+```
+
+同一个 `shake` 可以传给路径、歌词规则和 `OnCrossing`。Naga 从同一份函数生成渲染着色器与 CPU 取样指令，供跳播求值和分块覆盖计算使用。支持的 WGSL 表达式见[动画参考](../../reference/animation.md#wgsl_offset)。多个仿射或透明度曲线叠加时，导出器优先在播放时按 PTS 求出组合姿态，Hook 与 WebGL 使用同一份数据。标准 ASS 按其原生变换能力检查。
+
+在高亮后应用 `LyricParticles(placement="front")`，粒子就会取得其出生时刻的实际前沿位置，反向扫色和变速同样生效。对于移动的发射源，`emit_particles(..., follow=True)` 还会将其从出生到当前时刻的位移叠加到粒子自身运动上。
 
 ## 下一步
 

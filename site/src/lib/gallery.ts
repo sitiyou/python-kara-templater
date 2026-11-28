@@ -12,6 +12,7 @@ export interface DemoTranslation {
 
 export interface Demo {
   id: string;
+  components?: string[];
   title: string;
   short?: string;
   category: string;
@@ -35,6 +36,7 @@ export interface LocalizedDemo extends Demo {
 }
 
 export const demos: Demo[] = entries;
+export const recipes = demos.filter((demo) => demo.components?.length);
 
 export function localizeDemo(demo: Demo, locale: Locale): LocalizedDemo {
   const tr = locale === "zh-cn" ? demo["zh-cn"] : undefined;

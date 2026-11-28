@@ -6,7 +6,7 @@ Related guides: [Scene objects and groups](../guides/objects.md) · [Preview and
 
 ## Contents
 
-**Classes:** [`AssBudget`](#assbudget) · [`AssDialogue`](#assdialogue) · [`AssEstimate`](#assestimate) · [`AssObjectReport`](#assobjectreport) · [`AssResult`](#assresult) · [`Lifetime`](#lifetime) · [`ObjectGroup`](#objectgroup) · [`PathObject`](#pathobject) · [`PreparedHook`](#preparedhook) · [`RectangleClip`](#rectangleclip) · [`RectangleFunction`](#rectanglefunction) · [`RectangleKeyframes`](#rectanglekeyframes) · [`Scene`](#scene) · [`SceneCompileError`](#scenecompileerror) · [`SceneEvaluator`](#sceneevaluator) · [`SceneReferenceError`](#scenereferenceerror) · [`TextObject`](#textobject) · [`VectorClip`](#vectorclip) · [`VisualNode`](#visualnode)
+**Classes:** [`AssBudget`](#assbudget) · [`AssDialogue`](#assdialogue) · [`AssEstimate`](#assestimate) · [`AssObjectReport`](#assobjectreport) · [`AssResult`](#assresult) · [`Lifetime`](#lifetime) · [`ObjectGroup`](#objectgroup) · [`PathObject`](#pathobject) · [`PreparedHook`](#preparedhook) · [`PreparedLiveHook`](#preparedlivehook) · [`RectangleClip`](#rectangleclip) · [`RectangleFunction`](#rectanglefunction) · [`RectangleKeyframes`](#rectanglekeyframes) · [`Scene`](#scene) · [`SceneCompileError`](#scenecompileerror) · [`SceneEvaluator`](#sceneevaluator) · [`SceneReferenceError`](#scenereferenceerror) · [`TextObject`](#textobject) · [`VectorClip`](#vectorclip) · [`VisualNode`](#visualnode)
 
 **Types & constants:** [`SceneObject`](#sceneobject)
 
@@ -46,7 +46,7 @@ AssBudget(
 
 ## AssDialogue
 
-*dataclass* · [Source](../../kara_templater/scene.py#L558)
+*dataclass* · [Source](../../kara_templater/scene.py#L563)
 
 Already-lowered Dialogue, including historical empty/negative intervals.
 
@@ -186,7 +186,7 @@ Lifetime.contains(
 
 ## ObjectGroup
 
-*dataclass* · [Source](../../kara_templater/scene.py#L471)
+*dataclass* · [Source](../../kara_templater/scene.py#L476)
 
 Local child coordinates; absolute lifetimes intersect parent lifetimes.
 
@@ -234,7 +234,8 @@ ObjectGroup(
 Return a new node with an animation bound at local seconds from birth.
 
 The same operation works on text, paths and groups. Existing clips are
-preserved; conflicting channels or a clip beyond the lifetime raise
+preserved. Set compose to apply this action to the current state in
+declaration order. Conflicting captured channels or a clip beyond the lifetime raise
 before changing anything. Use a timeline for longer schedules.
 
 ```python
@@ -244,6 +245,7 @@ ObjectGroup.animate(
     duration: float,
     at: float = 0,
     hold: bool = True,
+    compose: bool = False,
     breakpoints: tuple[float, ...] = (),
 ) -> Self
 ```
@@ -281,7 +283,7 @@ Type: `float`.
 
 ## PathObject
 
-*dataclass* · [Source](../../kara_templater/scene.py#L429)
+*dataclass* · [Source](../../kara_templater/scene.py#L434)
 
 A visual VectorPath drawing with state, lifetime, and optional geometry deformation.
 
@@ -339,7 +341,8 @@ PathObject(
 Return a new node with an animation bound at local seconds from birth.
 
 The same operation works on text, paths and groups. Existing clips are
-preserved; conflicting channels or a clip beyond the lifetime raise
+preserved. Set compose to apply this action to the current state in
+declaration order. Conflicting captured channels or a clip beyond the lifetime raise
 before changing anything. Use a timeline for longer schedules.
 
 ```python
@@ -349,6 +352,7 @@ PathObject.animate(
     duration: float,
     at: float = 0,
     hold: bool = True,
+    compose: bool = False,
     breakpoints: tuple[float, ...] = (),
 ) -> Self
 ```
@@ -396,7 +400,7 @@ Type: `float`.
 
 ## PreparedHook
 
-*class* · [Source](../../kara_templater/scene.py#L664)
+*class* · [Source](../../kara_templater/scene.py#L704)
 
 Reusable snapshot for sequential exports at arbitrary positions and frame rates.
 
@@ -415,20 +419,52 @@ Package the scene shader and resources in a standalone libplacebo .hook.
 
 WGSL material functions are translated to GLSL by Naga at export time.
 Unsupported animations raise a compile error.
-Start is frame-aligned in seconds. mpv uses media PTS;
-the sequential clock in FFmpeg begins at start. Duration defaults to the remaining Scene;
-subsequent frames pass through. Render at the exported fps on an opaque
-SDR video with matching aspect ratio. Includes glyph masks and effects.
+The half-open window uses absolute media seconds. Hosts with only a frame
+counter use fps starting at start. Portable animation runs at media PTS.
+Opaque Python motion and rectangle callbacks are sampled at fps.
+Render on opaque SDR video with matching aspect ratio.
+overlay advertises the occupied region to transparent overlay hosts.
 max_bytes limits the complete file before replacing the destination.
 
 ```python
 PreparedHook.export(
     path: str | pathlib.Path,
     *,
-    fps: int = 60,
+    fps: float = 60,
     start: float = 0,
     duration: float | None = None,
     max_bytes: int | None = None,
+    overlay: bool = False,
+) -> None
+```
+
+### PreparedHook.export_continuous
+
+Write a standalone continuous-time Hook using the shared coverage cache.
+
+See Scene.export_continuous for the playback clock and window contract.
+
+```python
+PreparedHook.export_continuous(
+    path: str | pathlib.Path,
+    *,
+    start: float = 0,
+    duration: float | None = None,
+    source_fps: float | None = None,
+    max_bytes: int | None = None,
+) -> None
+```
+
+### PreparedHook.export_continuous_resources
+
+Write continuous-time resources using the same cache as other Hook exports.
+
+```python
+PreparedHook.export_continuous_resources(
+    directory: str | pathlib.Path,
+    *,
+    start: float = 0,
+    duration: float | None = None,
 ) -> None
 ```
 
@@ -443,7 +479,7 @@ row-aligned texture with dimensions given by textures.json.
 PreparedHook.export_resources(
     directory: str | pathlib.Path,
     *,
-    fps: int = 60,
+    fps: float = 60,
     start: float = 0,
     duration: float | None = None,
 ) -> None
@@ -466,6 +502,37 @@ Return named defaults and control declarations for the whole scene.
 
 ```python
 PreparedHook.paint_inputs() -> dict[str, PaintInput]
+```
+
+## PreparedLiveHook
+
+*class* · [Source](../../kara_templater/scene.py#L796)
+
+Evaluate a Scene on demand, with a shared coverage cache across frame queries.
+
+Normal and inherited rectangle clips and deformed paths use the original
+callbacks. Results belong to the requested instant. Use continuous export
+for portable motion and materials that should run on the GPU independently.
+
+```python
+PreparedLiveHook(
+    scene: Scene,
+)
+```
+
+### PreparedLiveHook.export_frame
+
+Write shader resources for one absolute time in seconds to a fresh directory.
+
+Pass the same time to the shader. Python callbacks use the Scene's
+original local clocks. The resource manifest records the sample time.
+
+```python
+PreparedLiveHook.export_frame(
+    directory: str | pathlib.Path,
+    *,
+    time: float,
+) -> None
 ```
 
 ## RectangleClip
@@ -586,7 +653,7 @@ RectangleKeyframes.sample(
 
 ## Scene
 
-*dataclass* · [Source](../../kara_templater/scene.py#L576)
+*dataclass* · [Source](../../kara_templater/scene.py#L581)
 
 A Document-backed composition of visual objects and already-lowered ASS dialogues.
 
@@ -641,20 +708,60 @@ Package the scene shader and resources in a standalone libplacebo .hook.
 
 WGSL material functions are translated to GLSL by Naga at export time.
 Unsupported animations raise a compile error.
-Start is frame-aligned in seconds. mpv uses media PTS;
-the sequential clock in FFmpeg begins at start. Duration defaults to the remaining Scene;
-subsequent frames pass through. Render at the exported fps on an opaque
-SDR video with matching aspect ratio. Includes glyph masks and effects.
+The half-open window uses absolute media seconds. Hosts with only a frame
+counter use fps starting at start. Portable animation runs at media PTS.
+Opaque Python motion and rectangle callbacks are sampled at fps.
+Render on opaque SDR video with matching aspect ratio.
+overlay advertises the occupied region to transparent overlay hosts.
 max_bytes limits the complete file before replacing the destination.
 
 ```python
 Scene.export(
     path: str | pathlib.Path,
     *,
-    fps: int = 60,
+    fps: float = 60,
     start: float = 0,
     duration: float | None = None,
     max_bytes: int | None = None,
+    overlay: bool = False,
+) -> None
+```
+
+### Scene.export_continuous
+
+Export a continuous-time standalone libplacebo Hook.
+
+start and duration are seconds and can fall between video frames.
+The shader uses media PTS. Set source_fps for constant-rate players
+that supply only a frame count, starting at start. Animation time
+remains continuous. max_bytes limits the full file before replacement.
+
+```python
+Scene.export_continuous(
+    path: str | pathlib.Path,
+    *,
+    start: float = 0,
+    duration: float | None = None,
+    source_fps: float | None = None,
+    max_bytes: int | None = None,
+) -> None
+```
+
+### Scene.export_continuous_resources
+
+Write continuous-time GLSL and textures to a new directory.
+
+Supply absolute song time in seconds to the PTS uniform. The manifest's
+time object gives the half-open export interval. Portable Scene rules
+are evaluated at playback time. Unsupported Python callbacks raise
+SceneCompileError. Use export_resources() to sample opaque callbacks.
+
+```python
+Scene.export_continuous_resources(
+    directory: str | pathlib.Path,
+    *,
+    start: float = 0,
+    duration: float | None = None,
 ) -> None
 ```
 
@@ -670,7 +777,7 @@ row-aligned texture with dimensions given by textures.json.
 Scene.export_resources(
     directory: str | pathlib.Path,
     *,
-    fps: int = 60,
+    fps: float = 60,
     start: float = 0,
     duration: float | None = None,
 ) -> None
@@ -684,12 +791,23 @@ Snapshot the scene for repeated window exports with a shared glyph cache.
 Scene.prepare_hook() -> PreparedHook
 ```
 
+### Scene.prepare_live_hook
+
+Prepare seekable frame queries that can execute original Python effects.
+
+```python
+Scene.prepare_live_hook() -> PreparedLiveHook
+```
+
 ### Scene.preview
 
 Write and open a self-contained HTML scene preview with WebGL 2.
 
 The player loops on demand and supports seeking and editing named material inputs.
-Frame rate and time windows follow export_resources(). If path is omitted,
+Render at actual elapsed seconds. The
+fps parameter sets the seek step and callback rate. Both values of the
+legacy continuous argument use the media clock.
+If path is omitted,
 write a temporary HTML file. Return the file path so it can be reopened or
 removed. Pass open_browser=False to save without launching a browser.
 If no browser can be opened, warn and return the saved path.
@@ -702,6 +820,7 @@ Scene.preview(
     start: float = 0,
     duration: float | None = None,
     open_browser: bool = True,
+    continuous: bool = True,
 ) -> pathlib.Path
 ```
 
@@ -802,7 +921,7 @@ SceneReferenceError(
 
 ## TextObject
 
-*dataclass* · [Source](../../kara_templater/scene.py#L384)
+*dataclass* · [Source](../../kara_templater/scene.py#L389)
 
 A text drawing with family name, pixel font size, shaping style, alignment, and inherited visual state.
 
@@ -877,7 +996,8 @@ TextObject(
 Return a new node with an animation bound at local seconds from birth.
 
 The same operation works on text, paths and groups. Existing clips are
-preserved; conflicting channels or a clip beyond the lifetime raise
+preserved. Set compose to apply this action to the current state in
+declaration order. Conflicting captured channels or a clip beyond the lifetime raise
 before changing anything. Use a timeline for longer schedules.
 
 ```python
@@ -887,6 +1007,7 @@ TextObject.animate(
     duration: float,
     at: float = 0,
     hold: bool = True,
+    compose: bool = False,
     breakpoints: tuple[float, ...] = (),
 ) -> Self
 ```
@@ -998,7 +1119,8 @@ VisualNode(
 Return a new node with an animation bound at local seconds from birth.
 
 The same operation works on text, paths and groups. Existing clips are
-preserved; conflicting channels or a clip beyond the lifetime raise
+preserved. Set compose to apply this action to the current state in
+declaration order. Conflicting captured channels or a clip beyond the lifetime raise
 before changing anything. Use a timeline for longer schedules.
 
 ```python
@@ -1008,6 +1130,7 @@ VisualNode.animate(
     duration: float,
     at: float = 0,
     hold: bool = True,
+    compose: bool = False,
     breakpoints: tuple[float, ...] = (),
 ) -> Self
 ```

@@ -60,7 +60,7 @@ GROUPS: dict[str, tuple[str, tuple[str, ...], str, str]] = {
     ),
     "animation": (
         "Animation and timing",
-        ("scene_animation", "easing", "parameters"),
+        ("scene_animation", "easing", "parameters", "fronts", "wgsl_motion"),
         "Pure state and property animation, easing curves, and typed composition on second-based clocks.",
         "[Animation and timing](../guides/animation.md) · [Core concepts](../concepts.md)",
     ),

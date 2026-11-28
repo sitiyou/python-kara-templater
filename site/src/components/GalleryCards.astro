@@ -1,5 +1,5 @@
 ---
-import {demos, localizeDemo, previewUrl, url} from "../lib/gallery";
+import {localizeDemo, previewUrl, recipes, url} from "../lib/gallery";
 import {getUi, type Locale} from "../lib/i18n";
 import CardPreview from "./CardPreview.astro";
 import PreviewGrid from "./PreviewGrid.astro";
@@ -10,7 +10,7 @@ interface Props {
 
 const {locale = "en"} = Astro.props;
 const ui = getUi(locale);
-const localized = demos.map((demo) => localizeDemo(demo, locale));
+const localized = recipes.map((demo) => localizeDemo(demo, locale));
 
 const categoryMap = new Map<string, {label: string; count: number}>();
 for (const demo of localized) {

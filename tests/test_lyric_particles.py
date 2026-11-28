@@ -131,3 +131,26 @@ def test_line_placement_budget_is_preflighted_and_silent_lines_are_skipped():
     for text in (r"{\k0}A", r"{\k50} "):
         _, silent = subject(text)
         assert LyricParticles(placement="line")(silent) is silent
+
+
+def test_particle_birth_uses_painted_reverse_nonuniform_pass():
+    from kara_templater import (
+        Highlight,
+        HighlightPass,
+        LyricHighlights,
+        Region,
+        StatePatch,
+        TimeSpan,
+    )
+
+    _, line = subject(r"{\k100}AB")
+    box = line.layout.body.range_bounds(0, 2)
+    sweep = HighlightPass(TimeSpan(1, 2), Region(box.left, box.right), rate=lambda p: p*p, reverse=True)
+    painted = LyricHighlights(highlights=(Highlight("reverse", 0, (sweep,), StatePatch(opacity=.75)),))(line)
+    births = []
+    def capture(context):
+        births.append(context)
+        return Sparkle()(context)
+    LyricParticles(factory=capture, rate=4)(painted)
+    assert [ctx.birth for ctx in births] == [1, 1.25, 1.5, 1.75]
+    assert [ctx.position.x for ctx in births] == pytest.approx([sweep.front(ctx.birth) for ctx in births])

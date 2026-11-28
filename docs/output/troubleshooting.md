@@ -52,8 +52,8 @@ Keep the full traceback and exception cause when debugging custom callbacks.
 
 | Symptom | Fix |
 | --- | --- |
-| `SceneCompileError` while compiling a shader | Shader rendering does not support `AssDialogue`, vector or inverse clips, group-local clips, deformed paths, gradients with more than 16 stops, overlapping varying animations on one node, or reference-dependent transforms. See [Play and render a Hook](hook.md). |
-| GPU work, atlas, or data texture limit exceeded | Reduce simultaneous overlapping planes, tighten motion bounds (check `ShaderMotion` Python poses), or export shorter frame-aligned intervals with `start` and `duration`. |
+| `SceneCompileError` while compiling a shader | Shader rendering does not support `AssDialogue`, vector or inverse clips, group-local clips, deformed paths, gradients with more than 16 stops, or reference-dependent transforms. See [Play and render a Hook](hook.md). |
+| GPU work, atlas, or data texture limit exceeded | Reduce simultaneous overlapping planes, tighten motion bounds (check `ShaderMotion` Python poses), or export shorter intervals with `start` and `duration`. |
 | Browser did not open or preview could not start | Open the HTML path returned by `scene.preview()` in a browser with WebGL 2 enabled. If a texture exceeds the GPU limit, preview a shorter time window. |
 | Lyrics draw twice in mpv or FFmpeg | Pass `--sub-auto=no` in mpv and do not load a fallback `.ass` on top of the Hook. |
 | Glow is cut off sharply at the wipe edge | Ensure `blend_glow=True` (the default on `LyricHighlights`) is still enabled and that both before and after `Glow` use the same `border` and positive `blur`. |

@@ -14,7 +14,7 @@ Related guides: [Particles, copies and echoes](../guides/particles.md) · [All p
 
 ## Emission
 
-*dataclass* · [Source](../../kara_templater/particles.py#L30)
+*dataclass* · [Source](../../kara_templater/particles.py#L31)
 
 A stable particle emission ID and nonnegative absolute birth time in seconds.
 
@@ -120,7 +120,7 @@ FollowObject.translated(
 
 ## LyricParticles
 
-*dataclass* · [Source](../../kara_templater/lyric_particles.py#L156)
+*dataclass* · [Source](../../kara_templater/lyric_particles.py#L157)
 
 Emit particles at the timing front or throughout the measured lyric line.
 
@@ -178,7 +178,7 @@ LyricParticles.__call__(
 
 ## ParticleContext
 
-*dataclass* · [Source](../../kara_templater/particles.py#L46)
+*dataclass* · [Source](../../kara_templater/particles.py#L47)
 
 Particle factory input with birth, seed, source position, optional origin, and named random channels.
 
@@ -244,7 +244,7 @@ ParticleContext.uniform(
 
 ## ParticleFactory
 
-*protocol* · [Source](../../kara_templater/particles.py#L87)
+*protocol* · [Source](../../kara_templater/particles.py#L88)
 
 A callable producing a normal Scene object or group from ParticleContext.
 
@@ -263,7 +263,7 @@ ParticleFactory.__call__(
 
 ## Petal
 
-*dataclass* · [Source](../../kara_templater/lyric_particles.py#L65)
+*dataclass* · [Source](../../kara_templater/lyric_particles.py#L66)
 
 A seeded falling petal with curved drift, rotation and projected flutter.
 
@@ -370,7 +370,7 @@ ReferenceFunction.translated(
 
 ## Ribbon
 
-*dataclass* · [Source](../../kara_templater/lyric_particles.py#L116)
+*dataclass* · [Source](../../kara_templater/lyric_particles.py#L117)
 
 A curved luminous strand whose tail follows its head along one path.
 
@@ -414,7 +414,7 @@ Ribbon.__call__(
 
 ## Sparkle
 
-*dataclass* · [Source](../../kara_templater/lyric_particles.py#L25)
+*dataclass* · [Source](../../kara_templater/lyric_particles.py#L26)
 
 A small four-point sparkle drifting upward while fading.
 
@@ -531,7 +531,7 @@ StateReference.translated(
 
 ## echoes
 
-*function* · [Source](../../kara_templater/particles.py#L163)
+*function* · [Source](../../kara_templater/particles.py#L179)
 
 Historical copies of complete animation/geometry, each with independent life.
 
@@ -553,13 +553,16 @@ echoes(
 
 ## emit_particles
 
-*function* · [Source](../../kara_templater/particles.py#L108)
+*function* · [Source](../../kara_templater/particles.py#L109)
 
 Validate the finite schedule before calling factories or the emitter.
 
 A stable emission id owns its random stream. Reordering or adding unrelated
 emissions doesn't change existing particles. Each factory controls geometry,
 state, animation and lifespan through the same normal scene object interface.
+Emitter positions use the parent coordinate system of the returned objects.
+With follow enabled, the particle also receives the emitter displacement
+since birth, applied after its own motion and sampled at absolute seconds.
 
 ```python
 emit_particles(
@@ -570,13 +573,14 @@ emit_particles(
     seed: int = 0,
     emitter: Callable[[float], Vec2] | None = None,
     origin: EventOrigin | None = None,
+    follow: bool = False,
     max_particles: int = 1000,
 ) -> tuple[SceneObject, ...]
 ```
 
 ## split_path
 
-*function* · [Source](../../kara_templater/particles.py#L293)
+*function* · [Source](../../kara_templater/particles.py#L309)
 
 Cut static filled geometry into local cells, retaining object origin.
 

@@ -85,6 +85,23 @@ def test_effects_share_program_and_keep_live_parameters_out_of_scene_data(tmp_pa
     assert all(f"//!PARAM {name}\n" in output.read_text() for name in slot["uniforms"])
 
 
+def test_windows_with_reversed_material_order_share_the_shader(tmp_path: Path) -> None:
+    scene = Scene(Document.create(width=32, height=32))
+    tint = MaterialClip(effect=Tint(0.5, Color(255, 0, 0)))
+    dim = MaterialClip(effect=Dim())
+    for i, effects in enumerate(((tint, dim), (dim, tint))):
+        scene.add(PathObject(
+            id=f"shape-{i}", lifetime=Lifetime(i, i + 1), path=VectorPath.rectangle(18, 18),
+            material_effects=effects,
+        ))
+    prepared = scene.prepare_hook()
+    first, second = tmp_path / "first", tmp_path / "second"
+    prepared.export_continuous_resources(first, start=0, duration=1)
+    prepared.export_continuous_resources(second, start=1, duration=1)
+    for name in ("scene.frag", "scene.vk.frag"):
+        assert (first / name).read_bytes() == (second / name).read_bytes()
+
+
 def test_scanline_strength_and_color_keep_the_prepared_coverage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

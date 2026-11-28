@@ -23,6 +23,8 @@ Horizontal ruby follows Aegisub's grouping rules:
 - Wide readings start at the group's left edge. Bare syllables absorb preceding overhang; if more room is needed, the next group shifts together with its body.
 - In code-authored documents (`Document.create`), `|!` starts a separate reading group and `|<` lets a wide reading spill equally left and right. See the [Aegisub furigana tutorial](https://aegisub.org/docs/latest/furigana_karaoke) for background on these rules.
 
+The [timed ruby example](../../examples/gallery_ruby.py) uses the same note boundaries for the body text and its readings.
+
 ## Add count-in cues to a Track
 
 Insert a cue marker in your timed line and register a matching `CuePreset` in `Track.cues`:
@@ -69,18 +71,40 @@ Choose a built-in cue factory based on the visual style you want:
 
 | Factory | Before the lyric starts | At the cue end |
 | --- | --- | --- |
+| `WipeCue` | One icon sweeps from waiting to sung color, continuously or in steps. The default is a circle swept from left to right. | The icon clears. |
 | `VolumeCue` | Descending columns pulse together (`flashes=3`), then fill to the highlight color left to right (`count=4`). | All columns clear. |
-| `SignalCue` | A row of shapes (`circle`, `square`, `rounded`, `star`, `note8`, `note16`, `notepair`, or a unit-square `VectorPath`) extinguishes step by step. | The last lamp clears. |
+| `SignalCue` | A row of icons extinguishes one at a time. It shares the same icon choices as `WipeCue`. | The last lamp clears. |
 | `BarsCue` | A descending bar countdown drops one bar per step. | The last bar clears. |
 | `TextCue` | Each step displays its text label (default `("3", "2", "1")`). | The last label clears. |
 
 ### Size, shape, and color inheritance
 
-- **Default size**: `VolumeCue` and `SignalCue` default to half (`size_ratio=0.5`) the authored font size at the marker (for example, 40 px for an 80 px font). `BarsCue` and `TextCue` default to the full authored font size (48 px without a host; `BarsCue` width is 1.5× height). Set `height` on `VolumeCue`, `size` on `SignalCue`, or `font_size` on `TextCue` for fixed script pixels.
+- **Default size**: `WipeCue`, `VolumeCue`, and `SignalCue` default to half (`size_ratio=0.5`) the authored font size at the marker (for example, 40 px for an 80 px font). `BarsCue` and `TextCue` default to the full authored font size (48 px without a host). `BarsCue` width is 1.5× height. Set `height` on `VolumeCue`, `size` on `WipeCue` or `SignalCue`, or `font_size` on `TextCue` for fixed script pixels.
 - **Volume column shape**: `column_width_ratio` sets column width relative to height (default `0.25`); `align` aligns shorter columns to `"center"` (default), `"top"`, or `"bottom"`; `transition` controls flash softness from `0` (hard blink) to `1` (default `0.67`).
 - **Lamp details**: `SignalCue` includes a subtle edge highlight that fades with each lamp (`edge_brightness=0` turns it off). Set `spacing` for extra pixels between lamps and `slide=Vec2(...)` to shift each lamp as it fades.
 - **Colors and effects**: When your track uses `KaraokeEffects`, `SignalCue` lamps inherit the highlight fill, outline, `SecondaryOutline`, and `glow`. `VolumeCue` columns switch from base paint (`before_fill`, `before_outline`, `secondary_outline`, `base_glow`, `base_material`) to highlight paint (`after_fill`, `after_outline`, `after_secondary_outline`, `glow`, `material`) as each column fills. Leading inline volume columns share the first nonblank singer's horizontal `LyricGradient` ramp. With `zoom_pulse` or `zoom_pulse_scanline`, lamps and columns pulse with the same curve level.
 - **Fixed palette**: Pass `CuePreset(colors=PaintPair(...))` to override automatic palette inheritance across tracks.
+
+### Combine an icon with a countdown
+
+`WipeCue` and `SignalCue` accept the same `shape` choices: `circle`, `star`, `petal`, `square`, `rounded`, `note8`, `note16`, `notepair`, or a custom vector path in the unit square. Use [`cue_icon()`](../reference/cues.md#cue_icon) to retrieve the geometry separately. A `CueMarker` determines inline or independent placement for either factory.
+
+```python
+from kara_templater import CueMarker, CuePreset, WipeCue
+
+presets = {
+    "intro": CuePreset(
+        factory=WipeCue(shape="star", progress="stepped", direction="right_to_left"),
+        lead=2,
+        duration=2,
+    )
+}
+marker = CueMarker("count-in", "intro", placement="inline")
+```
+
+Set `progress="continuous"` for a linearly moving front. With `"stepped"`, an equal portion changes color at the start of each `CuePreset.steps` interval, so the icon is fully colored in the final interval. The wipe can run left to right, right to left, top to bottom, or bottom to top. Set `before` and `after` on `WipeCue` to override the inherited fill colors. Use `SignalCue` to make icons disappear in sequence. Its `direction` selects the order and `transition` sets the fade portion of each step.
+
+In `compose_track()`, `wipe-cue` exposes `shape`, `progress`, `direction`, `placement`, `duration`, `before`, and `after`. Select `signal-cue` for disappearing icons. A Cue component supplies the automatic Cue for the first eligible line of each chapter. Authored markers on that line take precedence.
 
 ### Choose countdown direction
 
@@ -189,3 +213,5 @@ If you are composing a `Scene` directly without `Track`, bind individual lines w
 - [Choose and register fonts](fonts.md)
 - [Built-in karaoke effects](karaoke-effects.md)
 - [Lyric cues API reference](../reference/cues.md)
+
+A row built by `WipeCue(count=3, spacing=20)` exposes individual `cue_icon` targets to lyric rules. Its placement can be inline or independent. `FrontTarget.center` is measured in the layout parent, `position` is its projection onto the provider axis, and arrival seconds are relative to `time_origin`. Add actions directly with `on_crossing` or use the same `StateAnimation` through a lyric rule. [Shared fronts and ordered actions](animation.md#compose-actions-on-a-shared-front)

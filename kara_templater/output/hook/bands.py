@@ -1,15 +1,14 @@
 """Lower disjoint color strips to one GPU paint lookup per coverage plane."""
 
-from array import array
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from itertools import pairwise
-from math import ceil
 
 from ..._karaoke_motion import _LyricShaderMotion
 from ..._native_types import RasterImage
 from ..._scene_tree import SceneLeaf
 from ...scene import RectangleKeyframes, _ColorStripClip
+from .clock import HookClock
 from .motion import DrawSpan
 
 
@@ -61,17 +60,16 @@ def match_band(leaves: Sequence[SceneLeaf], orders: tuple[int, ...]) -> ColorBan
 
 
 def visible_windows(
-    keys: RectangleKeyframes, clock: float, fps: int, origin: int, count: int,
-) -> Iterator[tuple[int, int]]:
-    """Conservatively retain the frame ranges where a shader rectangle can have area."""
-    # Use the same float32 frame clock as the serialized rectangle. Multiple
-    # keys at one frame-clock value form a reset; the last key takes effect.
-    times = array("f", ((clock + t) * fps - origin for t, _ in keys.keyframes))
+    keys: RectangleKeyframes, origin: float, clock: HookClock,
+) -> Iterator[tuple[float, float]]:
+    """Conservatively retain time ranges where a shader rectangle can have area."""
+    first, last = clock.start, clock.end
+    times = tuple(clock.boundary(origin + time) for time, _ in keys.keyframes)
     bounds = [rect for _, rect in keys.keyframes]
-    entries = [(0, bounds[0]), *zip(times, bounds, strict=True), (count, bounds[-1])]
-    pending_start, pending_stop = 0, 0
+    entries = [(first, bounds[0]), *zip(times, bounds, strict=True), (last, bounds[-1])]
+    pending_start = pending_stop = first
     for (t, a), (u, b) in pairwise(entries):
-        start, stop = ceil(max(0, min(count, t))), ceil(max(0, min(count, u)))
+        start, stop = max(first, min(last, t)), max(first, min(last, u))
         if start >= stop or (a[0] == a[2] and b[0] == b[2]) or (a[1] == a[3] and b[1] == b[3]):
             continue
         if pending_start == pending_stop:
@@ -94,8 +92,10 @@ def _same_masks(a: tuple[RasterImage, ...] | None, b: tuple[RasterImage, ...] | 
 
 def same_band_span(first: DrawSpan, other: DrawSpan) -> bool:
     """Prove common geometry and motion; RGB and layer opacity may differ."""
+    if first.composed or other.composed:
+        return False
     a, b = first.draw, other.draw
-    if (first.first_frame != other.first_frame or first.stop_frame != other.stop_frame
+    if (first.first != other.first or first.stop != other.stop
             or a.shader_paint is not None or b.shader_paint is not None
             or a.material_effects or b.material_effects
             or a.side_shading is not None or b.side_shading is not None

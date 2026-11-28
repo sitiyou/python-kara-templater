@@ -202,6 +202,8 @@ class LyricLayout:
 
 
 def _shift(item: PositionedText, dx: float, dy: float = 0) -> PositionedText:
+    if dx == 0 and dy == 0:
+        return item
     return replace(
         item,
         object=item.object.copy(id=item.object.id, offset=Vec2(dx, dy)),

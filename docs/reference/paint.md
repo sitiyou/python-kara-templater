@@ -210,7 +210,7 @@ Glow.from_studio(
 
 ## Highlight
 
-*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L207)
+*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L269)
 
 A named paint contribution for one lyric unit, independent of Track streams.
 
@@ -256,7 +256,7 @@ Highlight.regions(
 
 ## HighlightArrival
 
-*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L1207)
+*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L1322)
 
 Bind common animations to measured character crossings before allocation.
 
@@ -303,7 +303,7 @@ HighlightArrival.__call__(
 
 ## HighlightPass
 
-*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L139)
+*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L160)
 
 One horizontal pass, with absolute seconds and measured line-local x.
 
@@ -447,10 +447,14 @@ type LyricGlow = Glow | Callable[[LyricLine, LyricTarget], Glow | None] | None
 
 ## LyricGradient
 
-*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L83)
+*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L85)
 
-Evenly spaced colors on measured lyrics. Vertical colors span each glyph.
+A fill or outline gradient on measured lyrics. Vertical colors span each glyph.
 Horizontal colors span all body glyphs sharing an ASS style and their readings.
+
+positions are fractions of the measured span in strictly increasing order.
+Colors are evenly spaced by default and held outside the first and last stops.
+channel selects the fill, primary outline or both.
 
 Pass as material to LyricHighlights.from_timing. Coordinates are derived
 from undecorated glyph bounds. This factory produces an
@@ -460,6 +464,8 @@ ordinary LinearGradient and inherits its renderer restrictions.
 LyricGradient(
     colors: tuple[Color, ...],
     axis: Literal['x', 'y'] = 'y',
+    positions: tuple[float, ...] | None = None,
+    channel: Literal['fill', 'outline', 'both'] = 'fill',
 )
 ```
 
@@ -469,10 +475,12 @@ LyricGradient(
 | --- | --- | --- |
 | `colors` | `tuple[Color, ...]` | `required` |
 | `axis` | `Literal['x', 'y']` | `'y'` |
+| `positions` | `tuple[float, ...] \| None` | `None` |
+| `channel` | `Literal['fill', 'outline', 'both']` | `'fill'` |
 
 ### LyricGradient.__call__
 
-Resolve a local fill gradient once during lyric preparation.
+Resolve a local gradient once during lyric preparation.
 
 ```python
 LyricGradient.__call__(
@@ -483,7 +491,7 @@ LyricGradient.__call__(
 
 ## LyricHighlights
 
-*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L646)
+*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L720)
 
 Build named union/priority/layer highlights with common visual objects.
 
@@ -735,7 +743,7 @@ PURPLE = Color(red=128, green=0, blue=128)
 
 ## Paint
 
-*dataclass* · [Source](../../kara_templater/composition.py#L105)
+*dataclass* · [Source](../../kara_templater/composition.py#L106)
 
 Resolved fill, outline, border width, opacity, and optional glow for one drawing.
 
@@ -866,6 +874,7 @@ RED = Color(red=255, green=0, blue=0)
 A solid outer lyric stroke. Width adds script pixels beyond the primary outline.
 
 A zero width hides the stroke. Its color is independent of fill, primary outline and glow.
+When present on highlighted lyrics, this outer stroke casts the glyph shadow.
 
 ```python
 SecondaryOutline(

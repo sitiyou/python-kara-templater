@@ -283,15 +283,17 @@ class VisualNode:
             raise TypeError("layer must be an integer")
         if self.material is not None and not isinstance(self.material, LinearGradient):
             raise TypeError("material must be a LinearGradient")
-        if (
-            isinstance(self.clip, (RectangleClip, VectorClip))
-            and self.clip.deform is not None
-            and any(
-                t < -self.time_origin or t > self.lifetime.end - self.time_origin
-                for t in self.clip.deform.breakpoints
-            )
-        ):
-            raise ValueError("clip breakpoint outside object lifetime")
+        if isinstance(self.clip, (RectangleClip, VectorClip)) and self.clip.deform is not None:
+            deform = self.clip.deform
+            if isinstance(deform, RectangleKeyframes):
+                # Construction already validates that all keys are ordered.
+                outside = (local_seconds(deform.keyframes[0][0], 0) < -self.time_origin
+                           or local_seconds(deform.keyframes[-1][0], 0) > local_seconds(self.lifetime.end, self.time_origin))
+            else:
+                limit = local_seconds(self.lifetime.end, self.time_origin)
+                outside = any(not -self.time_origin <= local_seconds(t, 0) <= limit for t in deform.breakpoints)
+            if outside:
+                raise ValueError("clip breakpoint outside object lifetime")
         if self.reference is not None:
             finite(*self.reference.breakpoints)
             if any(
@@ -325,24 +327,30 @@ class VisualNode:
         duration: float,
         at: float = 0,
         hold: bool = True,
+        compose: bool = False,
         breakpoints: tuple[float, ...] = (),
     ) -> Self:
         """Return a new node with an animation bound at local seconds from birth.
 
         The same operation works on text, paths and groups. Existing clips are
-        preserved; conflicting channels or a clip beyond the lifetime raise
+        preserved. Set compose to apply this action to the current state in
+        declaration order. Conflicting captured channels or a clip beyond the lifetime raise
         before changing anything. Use a timeline for longer schedules.
         """
         return replace(
             self,
             animations=(
                 *self.animations,
-                AnimationClip(at, duration, animation, hold, breakpoints),
+                AnimationClip(at, duration, animation, hold, breakpoints, compose),
             ),
         )
 
     def copy(self, *, id: str, offset: Vec2 | None = None, delay: float = 0) -> Self:
         """Independent immutable object; animation clocks stay relative to birth."""
+        if offset is None and not delay and self.reference is None:
+            return replace(self, id=id)
+        if offset is not None and not delay and not self.animations and self.reference is None:
+            return replace(self, id=id, state=replace(self.state, position=self.state.position + offset))
         return replace(
             self,
             id=id,
@@ -373,12 +381,9 @@ class VisualNode:
 
     def _retarget_copy(self, names: Mapping[str, str], delay: float) -> Self:
         """Retarget copied dependency metadata after the whole tree is known."""
-        return replace(
-            self,
-            reference=None
-            if self.reference is None
-            else self.reference.retarget(names, delay),
-        )
+        if self.reference is None:
+            return self
+        return replace(self, reference=self.reference.retarget(names, delay))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -486,8 +491,8 @@ class ObjectGroup(VisualNode):
         if self.material is not None:
             raise ValueError("group paint is not inherited; apply material to children")
         if (
-            self.state.fill != VisualState().fill
-            or self.state.outline != VisualState().outline
+            self.state.fill != VisualState.fill
+            or self.state.outline != VisualState.outline
             or self.state.border
             or self.state.blur
             or self.state.shadow != Vec2()
@@ -610,23 +615,24 @@ class Scene:
         return PreparedHook(self)
 
     def export(
-        self, path: str | Path, *, fps: int = 60, start: float = 0,
-        duration: float | None = None, max_bytes: int | None = None,
+        self, path: str | Path, *, fps: float = 60, start: float = 0,
+        duration: float | None = None, max_bytes: int | None = None, overlay: bool = False,
     ) -> None:
         """Package the scene shader and resources in a standalone libplacebo .hook.
 
         WGSL material functions are translated to GLSL by Naga at export time.
         Unsupported animations raise a compile error.
-        Start is frame-aligned in seconds. mpv uses media PTS;
-        the sequential clock in FFmpeg begins at start. Duration defaults to the remaining Scene;
-        subsequent frames pass through. Render at the exported fps on an opaque
-        SDR video with matching aspect ratio. Includes glyph masks and effects.
+        The half-open window uses absolute media seconds. Hosts with only a frame
+        counter use fps starting at start. Portable animation runs at media PTS.
+        Opaque Python motion and rectangle callbacks are sampled at fps.
+        Render on opaque SDR video with matching aspect ratio.
+        overlay advertises the occupied region to transparent overlay hosts.
         max_bytes limits the complete file before replacing the destination.
         """
-        self.prepare_hook().export(path, fps=fps, start=start, duration=duration, max_bytes=max_bytes)
+        self.prepare_hook().export(path, fps=fps, start=start, duration=duration, max_bytes=max_bytes, overlay=overlay)
 
     def export_resources(
-        self, directory: str | Path, *, fps: int = 60, start: float = 0,
+        self, directory: str | Path, *, fps: float = 60, start: float = 0,
         duration: float | None = None,
     ) -> None:
         """Write the GLSL scene shader and binary textures to a new directory.
@@ -637,14 +643,48 @@ class Scene:
         """
         self.prepare_hook().export_resources(directory, fps=fps, start=start, duration=duration)
 
+    def prepare_live_hook(self) -> PreparedLiveHook:
+        """Prepare seekable frame queries that can execute original Python effects."""
+        return PreparedLiveHook(self)
+
+    def export_continuous(
+        self, path: str | Path, *, start: float = 0, duration: float | None = None,
+        source_fps: float | None = None, max_bytes: int | None = None,
+    ) -> None:
+        """Export a continuous-time standalone libplacebo Hook.
+
+        start and duration are seconds and can fall between video frames.
+        The shader uses media PTS. Set source_fps for constant-rate players
+        that supply only a frame count, starting at start. Animation time
+        remains continuous. max_bytes limits the full file before replacement.
+        """
+        self.prepare_hook().export_continuous(
+            path, start=start, duration=duration, source_fps=source_fps, max_bytes=max_bytes,
+        )
+
+    def export_continuous_resources(
+        self, directory: str | Path, *, start: float = 0, duration: float | None = None,
+    ) -> None:
+        """Write continuous-time GLSL and textures to a new directory.
+
+        Supply absolute song time in seconds to the PTS uniform. The manifest's
+        time object gives the half-open export interval. Portable Scene rules
+        are evaluated at playback time. Unsupported Python callbacks raise
+        SceneCompileError. Use export_resources() to sample opaque callbacks.
+        """
+        self.prepare_hook().export_continuous_resources(directory, start=start, duration=duration)
+
     def preview(
         self, path: str | Path | None = None, *, fps: int = 60, start: float = 0,
-        duration: float | None = None, open_browser: bool = True,
+        duration: float | None = None, open_browser: bool = True, continuous: bool = True,
     ) -> Path:
         """Write and open a self-contained HTML scene preview with WebGL 2.
 
         The player loops on demand and supports seeking and editing named material inputs.
-        Frame rate and time windows follow export_resources(). If path is omitted,
+        Render at actual elapsed seconds. The
+        fps parameter sets the seek step and callback rate. Both values of the
+        legacy continuous argument use the media clock.
+        If path is omitted,
         write a temporary HTML file. Return the file path so it can be reopened or
         removed. Pass open_browser=False to save without launching a browser.
         If no browser can be opened, warn and return the saved path.
@@ -697,25 +737,27 @@ class PreparedHook:
         return values
 
     def export(
-        self, path: str | Path, *, fps: int = 60, start: float = 0,
-        duration: float | None = None, max_bytes: int | None = None,
+        self, path: str | Path, *, fps: float = 60, start: float = 0,
+        duration: float | None = None, max_bytes: int | None = None, overlay: bool = False,
     ) -> None:
         """Package the scene shader and resources in a standalone libplacebo .hook.
 
         WGSL material functions are translated to GLSL by Naga at export time.
         Unsupported animations raise a compile error.
-        Start is frame-aligned in seconds. mpv uses media PTS;
-        the sequential clock in FFmpeg begins at start. Duration defaults to the remaining Scene;
-        subsequent frames pass through. Render at the exported fps on an opaque
-        SDR video with matching aspect ratio. Includes glyph masks and effects.
+        The half-open window uses absolute media seconds. Hosts with only a frame
+        counter use fps starting at start. Portable animation runs at media PTS.
+        Opaque Python motion and rectangle callbacks are sampled at fps.
+        Render on opaque SDR video with matching aspect ratio.
+        overlay advertises the occupied region to transparent overlay hosts.
         max_bytes limits the complete file before replacing the destination.
         """
-        from .output.hook.export import export_hook
+        from .output.hook.export import export_continuous_hook
 
-        export_hook(self._frames, Path(path), fps, start, duration, max_bytes=max_bytes)
+        export_continuous_hook(self._frames, Path(path), start, duration, resources=False,
+                               source_fps=fps, callback_fps=fps, max_bytes=max_bytes, overlay=overlay)
 
     def export_resources(
-        self, directory: str | Path, *, fps: int = 60, start: float = 0,
+        self, directory: str | Path, *, fps: float = 60, start: float = 0,
         duration: float | None = None,
     ) -> None:
         """Write the GLSL scene shader and binary textures to a new directory.
@@ -723,9 +765,57 @@ class PreparedHook:
         The clock and rendering contract match export(). Each .bin contains a
         row-aligned texture with dimensions given by textures.json.
         """
-        from .output.hook.export import export_hook
+        from .output.hook.export import export_continuous_hook
 
-        export_hook(self._frames, Path(directory), fps, start, duration, resources=True)
+        export_continuous_hook(self._frames, Path(directory), start, duration, resources=True,
+                               source_fps=fps, callback_fps=fps)
+
+    def export_continuous(
+        self, path: str | Path, *, start: float = 0, duration: float | None = None,
+        source_fps: float | None = None, max_bytes: int | None = None,
+    ) -> None:
+        """Write a standalone continuous-time Hook using the shared coverage cache.
+
+        See Scene.export_continuous for the playback clock and window contract.
+        """
+        from .output.hook.export import export_continuous_hook
+
+        export_continuous_hook(
+            self._frames, Path(path), start, duration, resources=False, source_fps=source_fps, max_bytes=max_bytes,
+        )
+
+    def export_continuous_resources(
+        self, directory: str | Path, *, start: float = 0, duration: float | None = None,
+    ) -> None:
+        """Write continuous-time resources using the same cache as other Hook exports."""
+        from .output.hook.export import export_continuous_hook
+
+        export_continuous_hook(self._frames, Path(directory), start, duration, resources=True)
+
+
+class PreparedLiveHook:
+    """Evaluate a Scene on demand, with a shared coverage cache across frame queries.
+
+    Normal and inherited rectangle clips and deformed paths use the original
+    callbacks. Results belong to the requested instant. Use continuous export
+    for portable motion and materials that should run on the GPU independently.
+    """
+
+    def __init__(self, scene: Scene) -> None:
+        from .output.hook.draws import HookDrawResolver
+
+        self._frames = HookDrawResolver(scene, live=True)
+
+    def export_frame(self, directory: str | Path, *, time: float) -> None:
+        """Write shader resources for one absolute time in seconds to a fresh directory.
+
+        Pass the same time to the shader. Python callbacks use the Scene's
+        original local clocks. The resource manifest records the sample time.
+        """
+        from .output.hook.export import export_live_frame
+
+        export_live_frame(self._frames, Path(directory), time)
+
 
 @dataclass(frozen=True)
 class AssOutput:

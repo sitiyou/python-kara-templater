@@ -146,6 +146,7 @@ def validate(archive: Path, wheel: Path, output: Path, interpreter: str) -> None
         raise AssertionError(f"wheel is missing {compiler}")
     for relative in (
         "native/metrics.cpp",
+        "native/hook_index.cpp",
         "native/wgsl/Cargo.toml",
         "native/wgsl/Cargo.lock",
         "native/wgsl/src/main.rs",

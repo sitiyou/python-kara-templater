@@ -9,7 +9,7 @@ from ._karaoke_motion import HALO_STROKES, unit_hash
 from .composition import Color, Glow, Paint
 from .easing import ease_out
 from .geometry import Contour, CubicSegment, Vec2, VectorPath
-from .karaoke_cues import _note
+from .karaoke_cues import _note, _petal
 from .paint_fields import ColorRamp, ColorStop, LinearGradient
 from .particles import ParticleContext
 from .scene import Lifetime, PathObject
@@ -100,25 +100,7 @@ def sprite(kind: str) -> VectorPath:
     if kind == "note":
         return _note("note8", 1).map(lambda p: p - Vec2(0.5, 0.5))
     if kind == "petal":
-        return VectorPath(
-            (
-                Contour(
-                    Vec2(0, 0.37),
-                    (
-                        CubicSegment(
-                            Vec2(-0.11, 0.28), Vec2(-0.28, 0.02), Vec2(-0.23, -0.20)
-                        ),
-                        CubicSegment(
-                            Vec2(-0.20, -0.37), Vec2(-0.09, -0.35), Vec2(0, -0.26)
-                        ),
-                        CubicSegment(
-                            Vec2(0.09, -0.35), Vec2(0.20, -0.37), Vec2(0.23, -0.20)
-                        ),
-                        CubicSegment(Vec2(0.28, 0.02), Vec2(0.11, 0.28), Vec2(0, 0.37)),
-                    ),
-                ),
-            )
-        )
+        return _petal()
     if kind == "snow_solid":
         return VectorPath.polygon(
             *(

@@ -40,6 +40,7 @@ from .components import (
     ComponentTarget,
     ComponentValue,
     EffectComponent,
+    TemplateComponent,
     compose_track,
     effect_components,
 )
@@ -90,6 +91,15 @@ from .easing import (
     there_and_back,
 )
 from .fonts import LoadedFont, load_font
+from .fronts import (
+    Crossing,
+    CrossingFront,
+    FrontTarget,
+    KeyframeFront,
+    LyricFront,
+    OnCrossing,
+    SweepFront,
+)
 from .geometry import (
     Affine2D,
     Box,
@@ -102,7 +112,7 @@ from .geometry import (
     union_regions,
 )
 from .group_geometry import merge_geometry
-from .karaoke_cues import SignalCue, VolumeCue
+from .karaoke_cues import CueIcon, SignalCue, VolumeCue, WipeCue, cue_icon
 from .karaoke_effects import (
     KaraokeDecoration,
     KaraokeEffects,
@@ -212,6 +222,7 @@ from .scene import (
     ObjectGroup,
     PathObject,
     PreparedHook,
+    PreparedLiveHook,
     RectangleClip,
     RectangleFunction,
     RectangleKeyframes,
@@ -256,8 +267,10 @@ from .text.layout import (
 )
 from .text.measurement import text_extents
 from .text_geometry import TextOutline, outline_text, text_to_path
+from .wgsl_motion import wgsl_offset
 
 __all__ = [
+    "wgsl_offset",
     "ComponentCardData",
     "ComponentCatalog",
     "ComponentParameter",
@@ -266,10 +279,12 @@ __all__ = [
     "ComponentTarget",
     "ComponentValue",
     "EffectComponent",
+    "TemplateComponent",
     "EffectComponentData",
     "component_catalog",
     "component_preview_resource",
     "compose_track",
+    "cue_icon",
     "effect_components",
     "Animation", "Canvas", "Glyph", "LengthExpr", "Note", "TimeExpr",
     "KaraokeTheme", "KaraokeEffects", "KaraokeEntry", "KaraokeExit", "KaraokeHighlight", "KaraokeDecoration",
@@ -314,6 +329,14 @@ __all__ = [
     "BLUE",
     "BarsCue",
     "SignalCue",
+    "Crossing",
+    "CrossingFront",
+    "FrontTarget",
+    "LyricFront",
+    "KeyframeFront",
+    "OnCrossing",
+    "SweepFront",
+    "WipeCue",
     "VolumeCue",
     "Box",
     "CYAN",
@@ -327,6 +350,7 @@ __all__ = [
     "CueContent",
     "CueContext",
     "CueFactory",
+    "CueIcon",
     "CueMarker",
     "CuePlacement",
     "CuePreset",
@@ -403,6 +427,7 @@ __all__ = [
     "Region",
     "RubyText",
     "PreparedHook",
+    "PreparedLiveHook",
     "Scene",
     "AssBudget",
     "AssEstimate",

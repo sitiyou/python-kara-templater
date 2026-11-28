@@ -1,5 +1,6 @@
 [[demo]]
 id = "scanline-and-glow"
+components = ["sweep-color", "sweep-feather", "glow"]
 title = "Scanline & two-color glow"
 short = "Glow"
 category = "Timing"
@@ -48,11 +49,12 @@ details = "带时间轴的 ASS 文本使用 正文|读音 语法。每个音节�
 
 [[demo]]
 id = "sweep-particles"
+components = ["highlight-none", "sparkle"]
 title = "Sweep-front sparkles"
 short = "Sparkles"
 category = "Ornaments"
 summary = "Emit deterministic sparkles along the advancing lyric wipe."
-details = "The emitter tracks the measured sweep front of every syllable. A fixed seed keeps trajectories repeatable across runs. Switch to the petal variant in the script for a softer falling motion."
+details = "The cyan wipe keeps the sung letters legible, while a brief spray of sparkles marks the moving front. On the held note, watch the sparkles trail off before the next ones appear. The script also offers a pink wipe with falling petals and a drifting exit."
 source = "lyric_particles.py"
 guide = "guides/particles/"
 accent = "#a4ecdf"
@@ -64,15 +66,16 @@ title = "走字前沿星光粒子"
 short = "粒子"
 category = "装饰"
 summary = "沿走字前沿实时发射星光粒子。"
-details = "粒子发射器会跟踪每个音节实测的走字前沿，固定随机种子可确保每次播放轨迹完全一致。切换脚本中的 petal 变体还能得到飘落花瓣效果。"
+details = "青色扫过后，歌词仍清晰可读，短促的星光标出正在移动的走字前沿。留意长音上上一批星光消散和下一批发射的衔接。脚本还提供粉色走字搭配飘落花瓣与漂移退场的版本。"
 
 [[demo]]
 id = "pulse-and-drift"
+components = ["scale-pulse", "drift-out", "lyric-gradient"]
 title = "Note pulses & drift exit"
 short = "Pulse"
 category = "Motion"
 summary = "Scale each character on its note, then drift it away on release."
-details = "Two lyric rules bind motion directly to each character. The same normalized pulse fits both short notes and held notes, while a separate drift starts once each note ends."
+details = "A small pulse accents the start of a note. The cyan-to-pink wipe carries the emphasis across held notes, then the glyph drifts away after release. Compare the two short notes at the start with the held note at the end."
 source = "lyric_pulse_drift.py"
 guide = "tutorials/custom-animation/"
 accent = "#aaa9ff"
@@ -84,7 +87,7 @@ title = "音节脉冲与漂移退场"
 short = "脉冲"
 category = "动态"
 summary = "字符随音节轻弹放大，收音后漂移淡出。"
-details = "两条歌词规则直接将动画绑定到每个字符：同一套归一化缩放脉冲同时适配短音与长音，独立的漂移退场则在每个音节结束后自动触发。"
+details = "轻微放大强调起音，青粉渐变在长音中延续强调，字形在收音后漂移淡出。可以对照开头的两个短音和最后的长音。"
 
 [[demo]]
 id = "count-in"
@@ -154,3 +157,24 @@ short = "渐变"
 category = "材质"
 summary = "锁定在字形局部空间的平滑纵向渐变。"
 details = "两个色标均定义在对象的局部坐标空间中。观察缩放脉冲与漂移退场阶段，渐变始终紧贴文字本身，不会发生滑动偏移。"
+
+[[demo]]
+id = "gradient-outline-wipe"
+components = ["lyric-gradient", "secondary-outline"]
+title = "From blue outline to blue lettering"
+short = "Outline to fill"
+category = "Timing"
+summary = "A single wipe carries blue from the outline into the letters and reveals a fine white rim."
+details = "Pause halfway through a held syllable. Ahead of the front, a violet-to-blue stroke surrounds a white face, edged in black. Behind it, the face shifts from vivid blue to cyan, holding cyan across its lower strokes, inside a charcoal stroke and a hairline white rim. Both palettes use the same note timing. Each reading has its own vertical gradient, scaled to its smaller glyphs."
+source = "gallery_gradient_outline.py"
+guide = "guides/materials/"
+accent = "#39ccfa"
+duration = 5.3
+still = 2.0
+
+[demo.zh-cn]
+title = "蓝色从描边扫入字面"
+short = "描边换色"
+category = "计时"
+summary = "一道走字前沿把蓝色从描边换到字面，同时露出细白外圈。"
+details = "在长音「庭」中途暂停。前沿右侧是白字、紫蓝渐变主描边和黑外圈；左侧是亮蓝渐变字面，下部笔画保持青蓝，配炭黑主描边和一线白边。两套配色共享音节时间。注音按自己的字高铺满渐变，小字也能看清换色。"

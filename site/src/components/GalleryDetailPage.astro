@@ -1,8 +1,9 @@
 ---
 import {Code} from "@astrojs/starlight/components";
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import catalog from "../../../build/docs-site/components.json";
 import LivePreview from "./LivePreview.astro";
-import {demos, localizeDemo, previewUrl, type Demo} from "../lib/gallery";
+import {localizeDemo, previewUrl, recipes, type Demo} from "../lib/gallery";
 import {getUi, type Locale, url} from "../lib/i18n";
 
 interface Props {
@@ -14,14 +15,11 @@ const {demo: rawDemo, locale} = Astro.props;
 const demo = localizeDemo(rawDemo, locale);
 const ui = getUi(locale);
 
-const currentIndex = demos.findIndex((item) => item.id === demo.id);
-const related = [
-	demos[(currentIndex + 1) % demos.length],
-	demos[(currentIndex + 2) % demos.length],
-	demos[(currentIndex + 3) % demos.length],
-]
-	.filter((item) => item && item.id !== demo.id)
-	.map((item) => localizeDemo(item, locale));
+const cards: Record<string, {title: string; zh: string}> = catalog.cards;
+const components = demo.components ?? [];
+const related = components.length
+	? recipes.filter((item) => item.id !== demo.id).slice(0, 3).map((item) => localizeDemo(item, locale))
+	: [];
 ---
 
 <StarlightPage
@@ -34,10 +32,14 @@ const related = [
 	<article class="example-page">
 		<div class="example-header">
 			<p class="example-path">
-				<a href={url("gallery/", locale)}>{ui.gallery.breadcrumbHome}</a>
+				{components.length ? (
+					<a href={url("gallery/", locale)}>{ui.gallery.breadcrumbHome}</a>
+				) : (
+					<a href={url(demo.guide, locale)}>{ui.gallery.readGuide}</a>
+				)}
 				<span aria-hidden="true">/</span>
 				<span>{demo.category}</span>
-				<span class="example-spec">{demo.width}×{demo.height} · 30 fps</span>
+				<span class="example-spec">{demo.width}×{demo.height}</span>
 			</p>
 		</div>
 
@@ -49,6 +51,13 @@ const related = [
 			<section class="example-panel" aria-labelledby="how-it-works">
 				<h2 id="how-it-works">{ui.gallery.howItWorks}</h2>
 				<p>{demo.details}</p>
+				{components.length > 0 && (
+					<ul aria-label={ui.components.title}>
+						{components.map((id) => (
+							<li><a href={url(`components/#${id}`, locale)}>{locale === "zh-cn" ? cards[id].zh : cards[id].title}</a></li>
+						))}
+					</ul>
+				)}
 				<div class="example-links">
 					<a class="inline-action" href={url(demo.guide, locale)}>
 						<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -87,7 +96,7 @@ const related = [
 			<Code lang="python" code={demo.code} title={demo.source} />
 		</section>
 
-		<section class="example-related" aria-labelledby="related-heading">
+		{related.length > 0 && <section class="example-related" aria-labelledby="related-heading">
 			<h2 id="related-heading">{ui.gallery.relatedTitle}</h2>
 			<div class="related-grid">
 				{related.map((item) => (
@@ -102,6 +111,6 @@ const related = [
 					</a>
 				))}
 			</div>
-		</section>
+		</section>}
 	</article>
 </StarlightPage>

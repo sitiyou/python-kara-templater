@@ -93,6 +93,7 @@ class SecondaryOutline:
     """A solid outer lyric stroke. Width adds script pixels beyond the primary outline.
 
     A zero width hides the stroke. Its color is independent of fill, primary outline and glow.
+    When present on highlighted lyrics, this outer stroke casts the glyph shadow.
     """
 
     color: Color

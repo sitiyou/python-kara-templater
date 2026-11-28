@@ -1,10 +1,12 @@
 """Studio-style motion expressed through the existing StateAnimation protocol."""
 
-from dataclasses import dataclass, replace
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from functools import lru_cache, partial
 from math import cos, pi, pow, radians, sin, sqrt, tan
 
 from .easing import ease_out
-from .geometry import Vec2
+from .geometry import Affine2D, Vec2
 from .lyric_line import LyricAnimationContext, LyricTarget, _line_x
 from .scene_animation import (
     Channel,
@@ -15,6 +17,7 @@ from .scene_animation import (
     StateAnimation,
     Transform,
     VisualState,
+    _affine,
     smooth_rate,
 )
 from .scene_evaluation import compose_states
@@ -35,8 +38,64 @@ class RowSlide(Slide):
         return replace(self, offset=Vec2(-self.offset.x, 0)) if row else self
 
 
+@dataclass(frozen=True)
 class _LyricShaderMotion(ShaderMotion):
     """Geometry ignores paint; the shader multiplies the incoming opacity once."""
+
+
+
+    coverage: Callable[[VisualState], tuple[Affine2D, ...]] | None = field(
+        default=None, compare=False, repr=False,
+    )
+
+
+def _pivot_basis(base: VisualState, basis: Affine2D, pivot: Vec2, offset: Vec2 | None = None) -> Affine2D:
+    point = base.transform.apply(pivot) - basis.apply(pivot) + (offset or Vec2())
+    return replace(basis, tx=point.x, ty=point.y)
+
+
+def _stretch_coverage(
+    base: VisualState, pivot: Vec2, stretch: float, offset: tuple[float, ...] = (0,),
+) -> tuple[Affine2D, ...]:
+    return tuple(
+        _pivot_basis(
+            base, _affine(Vec2(), Vec2(base.scale.x * scale, base.scale.y), base.skew, base.rotation),
+            pivot, Vec2(dx, 0),
+        )
+        for scale in (1, stretch) for dx in offset
+    )
+
+
+def _spin_flip_coverage(base: VisualState, pivot: Vec2, entering: bool) -> tuple[Affine2D, ...]:
+    # v*tan((1-v)*pi/2) = v*cot(v*pi/2) <= 2/pi. The shader's
+    # angle cap reduces that bound further. Both coefficients enter linearly.
+    limit = (-1 if entering else 1) * 2 / pi
+    angle = radians(base.rotation)
+    plane = base.transform
+    return tuple(
+        _pivot_basis(base, Affine2D(
+            plane.a*scale - sin(angle)*base.scale.y*skew,
+            plane.b*scale + cos(angle)*base.scale.y*skew,
+            plane.c*scale, plane.d*scale,
+        ), pivot)
+        for scale in (0, 1) for skew in (0, limit)
+    )
+
+
+def _tilt_pop_coverage(base: VisualState, pivot: Vec2, center: Vec2) -> tuple[Affine2D, ...]:
+    # The growth factor is [0, 1.3] and the added angle is [-19, 4].
+    # Independent intervals for sine and cosine enclose all intermediate
+    # matrices. A zero scale plus the extreme nonzero matrices form a hull.
+    matrix = replace(base.transform, tx=0, ty=0)
+    anchor = base.transform.apply(pivot)
+    arm = matrix.apply(center - pivot) * 1.3
+    result = [Affine2D(0, 0, 0, 0, anchor.x, anchor.y)]
+    for c in (cos(radians(19)), 1.0):
+        for s in (sin(radians(-19)), sin(radians(4))):
+            basis = Affine2D(1.3*c, 1.3*s, -1.3*s, 1.3*c) @ matrix
+            point = anchor + arm - basis.apply(center)
+            result.append(replace(basis, tx=point.x, ty=point.y))
+    return tuple(result)
 
 
 def unit_hash(index: int, channel: int) -> float:
@@ -126,9 +185,11 @@ def glow_transition(entering: bool, pivot: Vec2, *, echo: float | None = None) -
         offset=None if echo is None else travel_at,
     )
     params = (pivot.x, pivot.y, float(entering))
+    offsets = (0,) if echo is None else tuple(sorted((0.0, echo * (1 if entering else 1.9) * 1.6)))
     return _LyricShaderMotion(
         motion.sample, motion.channels, _GLOW if echo is None else _GLOW_ECHO,
         params if echo is None else (*params, echo),
+        coverage=lambda base: _stretch_coverage(base, pivot, 1.6, offsets),
     )
 
 
@@ -152,6 +213,82 @@ def stretch(entering: bool, pivot: Vec2) -> ShaderMotion:
         alpha*=entering?min(1.,4.*p):1.-q;
     """,
         (pivot.x, pivot.y, float(entering)),
+        coverage=lambda base: _stretch_coverage(base, pivot, 3.2),
+    )
+
+
+def _scale_and_rotate(
+    base: VisualState, factor: float, opacity: float, pivot: Vec2, center: Vec2, rotation: float,
+) -> VisualState:
+    if type(base) is not VisualState:
+        scaled_state = Transform(scale=factor, opacity=opacity, pivot=pivot).sample(base, 0)
+        return Transform(rotation=rotation, pivot=center).sample(scaled_state, 0)
+    # The horizontal layout may scale about the baseline and rotate about the
+    # glyph center. Apply those two pivot corrections in the authored order.
+    scale = base.scale * factor
+    angle = base.rotation + 0.0
+    scaled = _affine(base.position, scale, base.skew, angle)
+    position = base.position + (base.transform.apply(pivot) - scaled.apply(pivot)) + Vec2()
+    scaled = replace(scaled, tx=position.x, ty=position.y)
+    angle += rotation
+    rotated = _affine(position, scale, base.skew, angle)
+    position += scaled.apply(center) - rotated.apply(center)
+    return replace(base, position=position + Vec2(), scale=scale, rotation=angle, opacity=base.opacity * opacity)
+
+
+def _scale_and_shear(
+    base: VisualState, factor: float, opacity: float, pivot: Vec2, shear: float,
+) -> VisualState:
+    if type(base) is not VisualState:
+        scaled_state = Transform(scale=factor, opacity=opacity, pivot=pivot).sample(base, 0)
+        if not shear:
+            return scaled_state
+        old = scaled_state.transform.apply(pivot)
+        sheared_state = replace(scaled_state, skew=scaled_state.skew + Vec2(0, shear))
+        return replace(sheared_state, position=sheared_state.position + old - sheared_state.transform.apply(pivot))
+    scale = base.scale * factor
+    angle = base.rotation + 0.0
+    scaled = _affine(base.position, scale, base.skew, angle)
+    position = base.position + (base.transform.apply(pivot) - scaled.apply(pivot)) + Vec2()
+    skew = base.skew
+    if shear:
+        scaled = replace(scaled, tx=position.x, ty=position.y)
+        skew += Vec2(0, shear)
+        sheared = _affine(position, scale, skew, angle)
+        position = position + scaled.apply(pivot) - sheared.apply(pivot)
+    return replace(base, position=position, scale=scale, rotation=angle, skew=skew, opacity=base.opacity * opacity)
+
+
+def _tilt_entry(pivot: Vec2, center: Vec2, base: VisualState, p: float) -> VisualState:
+    if p == 1:
+        return base
+    factor = 1.3 * p / 0.8 if p < 0.8 else 1 + 0.3 * (1 - p) / 0.2
+    angle = -19 * (1 - p) ** 2 + 4 * sin(pi * p)
+    return _scale_and_rotate(base, factor, min(1, p / 0.8), pivot, center, angle)
+
+
+def _spin_flip(center: Vec2, entering: bool, base: VisualState, p: float) -> VisualState:
+    visible = p if entering else 1 - p
+    slope = tan(min(radians(_DRIP_ANGLE_LIMIT), (1 - visible) * pi / 2)) if visible else 0.0
+    return _scale_and_shear(base, visible, visible, center, -slope if entering else slope)
+
+
+_AFFINE_OPACITY: frozenset[Channel] = frozenset({"position", "scale", "rotation", "skew", "opacity"})
+
+
+@lru_cache(maxsize=512)
+def _tilt_entry_program(center: Vec2, pivot: Vec2) -> _LyricShaderMotion:
+    return _LyricShaderMotion(
+        partial(_tilt_entry, pivot, center), _AFFINE_OPACITY, _TILT_POP,
+        (center.x, center.y, pivot.x, pivot.y), coverage=partial(_tilt_pop_coverage, pivot=pivot, center=center),
+    )
+
+
+@lru_cache(maxsize=512)
+def _spin_flip_program(center: Vec2, entering: bool) -> _LyricShaderMotion:
+    return _LyricShaderMotion(
+        partial(_spin_flip, center, entering), _AFFINE_OPACITY, _SPIN_FLIP,
+        (center.x, center.y, float(entering)), coverage=partial(_spin_flip_coverage, pivot=center, entering=entering),
     )
 
 
@@ -169,6 +306,10 @@ def transition(
     center = context.target.center
     if reading_edges is not None and kind not in {"utopia", "tilt_pop"}:
         center = Vec2(sum(reading_edges) / 2, center.y)
+    if kind == "tilt_pop" and entering:
+        return _tilt_entry_program(center, center if zoom_pivot or glyph_pivot else target._baseline_pivot)
+    if kind == "spin_flip":
+        return _spin_flip_program(center, entering)
     if kind in {"glow_in", "glow_out"}:
         return glow_transition(entering, center)
     em = target.em_size or max(1, center.y * 2)
@@ -230,7 +371,7 @@ def transition(
             return base
         q = smooth_rate(p)
         opacity = min(1, p * 4) if entering else 1 - q
-        offset, scale, rotation, shear = Vec2(), Vec2(1, 1), 0.0, 0.0
+        offset, scale, rotation = Vec2(), Vec2(1, 1), 0.0
         pivot = center
         match kind:
             case "scatter_out":
@@ -240,20 +381,14 @@ def transition(
             case "converge_out":
                 offset = Vec2(converge_distance * q, 0)
                 scale = Vec2(1, 1) * (1 - 0.2 * q)
-            case "char_drip" | "spin_flip":
+            case "char_drip":
                 visible = p if entering else 1 - p
                 slope = (
                     tan(min(radians(_DRIP_ANGLE_LIMIT), (1 - visible) * pi / 2)) if visible else 0.0
                 )
                 shear = slope if entering else -slope
-                if kind == "spin_flip":
-                    shear = -shear
-                    scale = Vec2(1, 1) * visible
-                    opacity = visible
-                else:
-                    opacity = float(visible > 0)
-                    # Vertical shear fixes the entire right edge regardless of pivot y.
-                    pivot = Vec2(drip_edge, 0)
+                # Vertical shear fixes the entire right edge regardless of pivot y.
+                return _scale_and_shear(base, 1, float(visible > 0), Vec2(drip_edge, 0), shear)
             case "utopia" | "tilt_pop":
                 pivot = utopia_pivot
                 if entering:
@@ -293,31 +428,9 @@ def transition(
         if kind == "tilt_pop":
             angle = -19 * (1 - p) ** 2 + 4 * sin(pi * p)
             transformed = Transform(rotation=angle, pivot=center).sample(transformed, p)
-        if shear:
-            old = transformed.transform.apply(pivot)
-            transformed = replace(transformed, skew=transformed.skew + Vec2(0, shear))
-            transformed = replace(
-                transformed,
-                position=transformed.position
-                + old
-                - transformed.transform.apply(pivot),
-            )
         return transformed
 
-    channels: frozenset[Channel] = frozenset(
-        {"position", "scale", "rotation", "skew", "opacity"}
-    )
-    if kind == "tilt_pop" and entering:
-        return _LyricShaderMotion(
-            sample,
-            channels,
-            _TILT_POP,
-            (center.x, center.y, utopia_pivot.x, utopia_pivot.y),
-        )
-    if kind == "spin_flip":
-        return _LyricShaderMotion(
-            sample, channels, _SPIN_FLIP, (center.x, center.y, float(entering))
-        )
+    channels: frozenset[Channel] = _AFFINE_OPACITY
     if kind == "char_drip":
         return _LyricShaderMotion(sample, frozenset({"position", "skew", "opacity"}),
                             _CHAR_DRIP, (drip_edge, 0, float(entering)))

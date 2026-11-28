@@ -22,6 +22,7 @@ from .scene_animation import (
     AnimationClip,
     Channel,
     StateFunction,
+    Transform,
     VisualState,
 )
 from .sources import EventOrigin
@@ -113,6 +114,7 @@ def emit_particles(
     seed: int = 0,
     emitter: Callable[[float], Vec2] | None = None,
     origin: EventOrigin | None = None,
+    follow: bool = False,
     max_particles: int = 1000,
 ) -> tuple[SceneObject, ...]:
     """Validate the finite schedule before calling factories or the emitter.
@@ -120,6 +122,9 @@ def emit_particles(
     A stable emission id owns its random stream. Reordering or adding unrelated
     emissions doesn't change existing particles. Each factory controls geometry,
     state, animation and lifespan through the same normal scene object interface.
+    Emitter positions use the parent coordinate system of the returned objects.
+    With follow enabled, the particle also receives the emitter displacement
+    since birth, applied after its own motion and sampled at absolute seconds.
     """
     if (
         not id
@@ -130,6 +135,8 @@ def emit_particles(
         raise ValueError(
             "particles require an id, integer seed and positive count budget"
         )
+    if follow and emitter is None:
+        raise ValueError("following a particle source requires an emitter")
     schedule: list[Emission] = []
     identities: set[str] = set()
     for emission in emissions:
@@ -156,6 +163,15 @@ def emit_particles(
             raise ValueError(
                 f"particle {context.id}: factory must preserve id and birth time"
             )
+        if follow and emitter is not None:
+            duration = node.lifetime.end - emission.birth
+            def displacement(p: float, sample: Callable[[float], Vec2] = emitter,
+                             birth: float = emission.birth, position: Vec2 = context.position,
+                             duration: float = duration) -> Vec2:
+                return sample(birth + duration * p) - position
+
+            node = node.animate(Transform(offset=displacement), at=emission.birth - node.time_origin,
+                                duration=duration, compose=True)
         objects.append(_stamp(node, origin))
     return tuple(objects)
 

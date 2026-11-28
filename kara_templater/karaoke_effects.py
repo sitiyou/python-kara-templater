@@ -539,7 +539,11 @@ class _HighlightPulse:
 
     def inverse_scale(self, elapsed: float) -> float:
         progress = min(1.0, max(0.0, elapsed / self.duration)) if self.duration else 0.0
-        return 1 / self.animation.sample(VisualState(), progress).scale.x
+        if isinstance(self.animation, ScalePulse):
+            return 1 / self.animation._factor(progress)
+        zoom = self.animation.scale
+        assert isinstance(zoom, ZoomScale)
+        return 1 / zoom(progress)
 
     def band_knots(self, width: float) -> Iterator[float]:
         """Split the reciprocal scale curve when a strip edge drifts over a quarter pixel."""
@@ -583,9 +587,8 @@ def _particle_ink(
     """Retain the source ramp and Studio's unweighted mean for solid silhouettes."""
     declared = _style_material(source, target.source_style)
     if isinstance(declared, LyricGradient):
-        colors = declared.colors
-        ramp = ColorRamp(tuple(ColorStop(i / (len(colors) - 1), c) for i, c in enumerate(colors)))
-        gradient = LinearGradient(axis=declared.axis, fill=ramp)
+        gradient = declared._between(0, 1)
+        colors = declared.colors if gradient.fill else (fallback,)
     else:
         field = painted.material if painted is not None else None
         if not isinstance(field, LinearGradient):
@@ -1076,6 +1079,14 @@ class KaraokeEffects:
     id: str = "karaoke"
 
     @property
+    def _independent_paint(self) -> bool:
+        # The highlighter has already resolved author material and glow factories.
+        # Solid scanlines and non-particle transitions need only those values.
+        return (self.decoration == "none" and not self.stroke_flash and self.scanline_mode == "color"
+                and self.scanline_material is None and self.entry not in _TRANSITION_COUNTS
+                and self.exit not in _TRANSITION_COUNTS)
+
+    @property
     def _secondary_width(self) -> float:
         return max((rim.width for rim in (self.secondary_outline, self.after_secondary_outline) if rim), default=0)
 
@@ -1303,7 +1314,9 @@ class KaraokeEffects:
         softness = round(8 * ratio) if self.scanline_softness is None else self.scanline_softness
         return width, softness
 
-    def _decorate(self, line: LyricLine) -> LyricLine:
+    def _decorate(
+        self, line: LyricLine, *, preview_paint: dict[str, Callable[[LyricLine], LyricLine]] | None = None,
+    ) -> LyricLine:
         if line.layout._vertical:
             # Studio draws the entire column through its line animator. Glyph
             # transitions, scanlines and particles belong to its horizontal painter.
@@ -1314,9 +1327,11 @@ class KaraokeEffects:
                 highlight="no_wipe" if self.highlight == "no_wipe" else "none",
                 decoration="none", stroke_flash=False,
             )._apply(line)
-        return self._apply(line)
+        return self._apply(line, preview_paint=preview_paint)
 
-    def _apply(self, line: LyricLine) -> LyricLine:
+    def _apply(
+        self, line: LyricLine, *, preview_paint: dict[str, Callable[[LyricLine], LyricLine]] | None = None,
+    ) -> LyricLine:
         marker = f"/{self.id}:"
         if any(marker in node.id for node in _walk(line)):
             raise ValueError("duplicate karaoke effect id")
@@ -1349,7 +1364,14 @@ class KaraokeEffects:
             )
         highlighter = self._highlighter()
         widths = highlighter._widths(line)
-        line, paint = highlighter._bind(line, widths)
+        prepared = highlighter._prepare_paint(line, widths)
+        line = prepared.line
+        defer_paint = (preview_paint is not None and line._fit_display and self.decoration == "none"
+                       and not self.stroke_flash and self.scanline_material is None
+                       and all(n.lifetime == line.lifetime for n in original.values() if isinstance(n, TextObject)))
+        paint = None
+        if not defer_paint:
+            line, paint = prepared.render()
         if line._fit_display:
             line = replace(
                 line, required_display=before.required_display,
@@ -1364,7 +1386,7 @@ class KaraokeEffects:
             for target, _, index, _ in line._glyph_regions(automatic=True):
                 unit = line.layout.lyrics.units[index]
                 if target.role == "character" and any(s.ruby for s in unit.segments):
-                    intervals = arrival(line, target)
+                    intervals = arrival._intervals(line, target, prepared.highlights)
                 else:
                     intervals = tuple(TimeSpan(s.start + target.delay, s.end + target.delay)
                                       for s in target._visual_timing() if s.end > s.start)
@@ -1374,9 +1396,18 @@ class KaraokeEffects:
         # The character-transition painter keeps the ordinary wipe and resumes
         # the luminous band on the frame after its inclusive entry window.
         timing_resume = line.lifetime.start + entry_total + 0.01 if first < entry_total else None
-        line = replace(
-            self, entry_duration=entry_total, exit_duration=exit_total
-        )._ornaments(line, original, pulses_by_target, timing_resume, widths, paint)
+        ornaments = replace(self, entry_duration=entry_total, exit_duration=exit_total)
+        if paint is None:
+            assert preview_paint is not None
+
+            def materialize(planned: LyricLine) -> LyricLine:
+                colored, layers = prepared.render()
+                colored = replace(planned, children=colored.children, targets=colored.targets, fronts=colored.fronts)
+                return ornaments._ornaments(colored, original, pulses_by_target, timing_resume, widths, layers)
+
+            preview_paint[line.id] = materialize
+        else:
+            line = ornaments._ornaments(line, original, pulses_by_target, timing_resume, widths, paint)
         reading_edges = _reading_edges(line)
         for entering, kind, total in (
             (True, self.entry, entry_total),

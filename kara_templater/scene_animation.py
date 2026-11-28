@@ -95,6 +95,14 @@ class TimeSpan:
         return self
 
 
+def _affine(position: Vec2, scale: Vec2, skew: Vec2, rotation: float) -> Affine2D:
+    theta = radians(rotation)
+    c, s = cos(theta), sin(theta)
+    sx, sy = scale.x, scale.y
+    return Affine2D(c*sx - s*skew.y*sy, s*sx + c*skew.y*sy,
+                    c*skew.x*sx - s*sy, s*skew.x*sx + c*sy, position.x, position.y)
+
+
 @dataclass(frozen=True)
 class VisualState:
     """Finite drawing state in script pixels, degrees, RGB colors, and opacity 0 through 1.
@@ -144,12 +152,7 @@ class VisualState:
     @cached_property
     def transform(self) -> Affine2D:
         """Local shear, axis scale, clockwise rotation, then translation."""
-        theta = radians(self.rotation)
-        c, s = cos(theta), sin(theta)
-        sx, sy = self.scale.x, self.scale.y
-        return Affine2D(c*sx - s*self.skew.y*sy, s*sx + c*self.skew.y*sy,
-                        c*self.skew.x*sx - s*sy, s*self.skew.x*sx + c*sy,
-                        self.position.x, self.position.y)
+        return _affine(self.position, self.scale, self.skew, self.rotation)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -257,7 +260,8 @@ class Transform:
     applying offset. Both therefore also write position. StateFunction remains
     available for custom behavior needing the complete incoming VisualState.
     An omitted pivot uses the local origin on direct objects; LyricRule resolves
-    it to the measured target center. Pass Vec2() to explicitly keep the origin.
+    it to the measured target center. With pivot_space="parent", scaling and
+    rotation act along parent axes about a fixed parent-space point. Pass Vec2() to explicitly keep the origin.
     """
 
     offset: Vec2 | Callable[[float], Vec2] | None = None
@@ -265,6 +269,12 @@ class Transform:
     rotation: float | Callable[[float], float] | None = None
     opacity: float | Callable[[float], float] | None = None
     pivot: Vec2 | None = None
+    pivot_space: Literal["local", "parent"] = "local"
+
+    def __post_init__(self) -> None:
+        if self.pivot_space not in ("local", "parent"):
+            raise ValueError("transform pivot space must be local or parent")
+
 
     @property
     def channels(self) -> frozenset[Channel]:
@@ -309,20 +319,27 @@ class Transform:
         factor = scale if isinstance(scale, Vec2) else Vec2(1, 1) * (
             1 if scale is None else scale
         )
-        transformed = replace(
-            base,
-            scale=Vec2(base.scale.x * factor.x, base.scale.y * factor.y),
-            rotation=base.rotation + (0 if rotation is None else rotation),
-            opacity=base.opacity * (1 if opacity is None else opacity),
-        )
-        shift = (
-            base.transform.apply(self.pivot or Vec2())
-            - transformed.transform.apply(self.pivot or Vec2())
-            if self.scale is not None or self.rotation is not None
-            else Vec2()
-        )
+        if self.pivot_space == "parent":
+            from .scene_evaluation import compose_states
+
+            pivot = self.pivot or Vec2()
+            parent = VisualState(scale=factor, rotation=rotation or 0, opacity=1 if opacity is None else opacity)
+            parent = replace(parent, position=pivot - parent.transform.apply(pivot) + (offset or Vec2()))
+            return compose_states(parent, base)
+        position = base.position
+        scaled = Vec2(base.scale.x * factor.x, base.scale.y * factor.y)
+        angle = base.rotation + (0 if rotation is None else rotation)
+        pivot = self.pivot or Vec2()
+        alpha = base.opacity * (1 if opacity is None else opacity)
+        if type(base) is not VisualState:
+            # A subclass can supply its own transform or normalize the new state.
+            transformed = replace(base, scale=scaled, rotation=angle, opacity=alpha)
+            shift = base.transform.apply(pivot) - transformed.transform.apply(pivot)
+            return replace(transformed, position=position + shift + (offset or Vec2()))
+        shift = base.transform.apply(pivot) - _affine(position, scaled, base.skew, angle).apply(pivot)
         return replace(
-            transformed, position=base.position + shift + (offset or Vec2())
+            base, position=position + shift + (offset or Vec2()), scale=scaled,
+            rotation=angle, opacity=alpha,
         )
 
 
@@ -475,8 +492,7 @@ class ScalePulse:
         """Scale and pivot compensation both participate in conflict detection."""
         return frozenset(("position", "scale"))
 
-    def sample(self, base: VisualState, progress: float) -> VisualState:
-        """Return the captured state at endpoints and preserve all other channels."""
+    def _factor(self, progress: float) -> float:
         finite(progress)
         phase = (
             progress / self.peak_at
@@ -488,8 +504,17 @@ class ScalePulse:
         factor = 1 + (self.peak - 1) * weight
         if factor <= 0:
             raise ValueError("pulse curve must retain positive scale")
+        return factor
+
+    def sample(self, base: VisualState, progress: float) -> VisualState:
+        """Return the captured state at endpoints and preserve all other channels."""
+        factor = self._factor(progress)
+        if factor == 1:
+            return base
         scaled = replace(base, scale=base.scale * factor)
-        pivot = self.pivot or Vec2()
+        pivot = self.pivot
+        if pivot is None or (pivot.x == 0 and pivot.y == 0):
+            return scaled
         shift = base.transform.apply(pivot) - scaled.transform.apply(pivot)
         return replace(scaled, position=base.position + shift)
 
@@ -619,8 +644,7 @@ class ShaderMotion(StateFunction):
     and mutable local channels pos, scale, skew, angle (degrees), alpha, pen
     (outline radius), fill and outline (RGB in 0..1).
     basisOf(scale, skew, angle) returns the local linear transform.
-    Supply the same motion in function throughout the clip. Hook export also
-    uses the Python pose to index geometry on the output frame grid.
+    Supply the same motion in function throughout the clip for CPU state capture.
     """
 
     source: str = ""
@@ -645,7 +669,9 @@ class ShaderMotion(StateFunction):
 class AnimationClip:
     """A positive-duration state animation starting at local clock seconds.
 
-    hold retains final written channels; breakpoints are offsets from the clip
+    compose applies the animation to the current state in declaration order,
+    after evaluating captured channel writes. Each composed clip retains its
+    own clock. hold retains final written channels; breakpoints are offsets from the clip
     start. Negative starts support visibility extended before a preserved clock
     origin. The owning node validates that the absolute start is nonnegative;
     nested sequences and Timeline still start at zero or later.
@@ -656,6 +682,7 @@ class AnimationClip:
     animation: StateAnimation
     hold: bool = True
     breakpoints: tuple[float, ...] = ()
+    compose: bool = False
 
     def __post_init__(self) -> None:
         if isinstance(self.animation, AnimationSequence):
@@ -717,7 +744,7 @@ def validate_clips(clips: tuple[AnimationClip, ...]) -> None:
                 local_seconds(clip.end, 0), local_seconds(other.end, 0)
             ):
                 conflict = clip.animation.channels & other.animation.channels
-                if conflict:
+                if conflict and not (clip.compose or other.compose):
                     raise ValueError(
                         f"overlapping animation channels: {sorted(conflict)}"
                     )
@@ -734,8 +761,31 @@ def evaluate_clips(
     if not clips:
         return base
     at = local_seconds(time, 0)
+    if any(clip.compose for clip in clips):
+        state = evaluate_clips(base, tuple(clip for clip in clips if not clip.compose), at)
+        for clip in clips:
+            if not clip.compose:
+                continue
+            elapsed = local_seconds(at, clip.start)
+            if elapsed < 0 or (not clip.hold and at >= local_seconds(clip.end, 0)):
+                continue
+            value = clip.animation.sample(state, min(1.0, elapsed / clip.duration))
+            state = merge_channels(state, value, clip.animation.channels)
+        return state
     ordered = sorted((clip for clip in clips if local_seconds(clip.start, 0) <= at),
                      key=lambda clip: clip.start)
+    if all(local_seconds(a.end, 0) <= local_seconds(b.start, 0)
+           for a, b in zip(ordered, ordered[1:], strict=False)):
+        # Sequential clips capture exactly the state left by earlier held
+        # clips. Replay each once, including at a seek into the last clip.
+        result = base
+        for clip in ordered:
+            finished = at >= local_seconds(clip.end, 0)
+            if finished and not clip.hold:
+                continue
+            progress = 1 if finished else min(1, local_seconds(at, local_seconds(clip.start, 0)) / clip.duration)
+            result = merge_channels(result, clip.animation.sample(result, progress), clip.animation.channels)
+        return result
     captured: list[VisualState] = []
 
     def evaluate_prefix(at: float, count: int) -> VisualState:
@@ -913,6 +963,8 @@ class AnimationSequence:
 
 def _resolve_pivot(animation: StateAnimation, center: Vec2) -> StateAnimation:
     """Resolve lyric geometry without adding an animation evaluator or wrapper."""
+    if isinstance(animation, Transform) and animation.pivot_space == "parent":
+        return animation
     if isinstance(animation, (Transform, ScalePulse, DriftOut, CurveIn)):
         return replace(animation, pivot=center) if animation.pivot is None else animation
     if isinstance(animation, AnimationSequence):

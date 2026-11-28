@@ -42,7 +42,24 @@ from kara_templater.lyrics.materials import _GlowMix
 from kara_templater.paint_fields import _PaintTrack
 
 
-def test_custom_shader_motion_indexes_only_reachable_tiles_for_each_window(tmp_path):
+def test_overlay_bounds_include_disjoint_objects_across_the_song(tmp_path):
+    scene = Scene(Document.create(width=640, height=640))
+    for i, x in enumerate((140, 332)):
+        scene.add(PathObject(
+            id=str(i), path=VectorPath.rectangle(10, 10), lifetime=Lifetime(i, i + 1),
+            state=VisualState(position=Vec2(x, 140)),
+        ))
+    path = tmp_path / "scene.hook"
+    scene.export(path)
+    assert "//!PARAM OVERLAY_LEFT" not in path.read_text()
+    scene.export(path, overlay=True)
+    hook = path.read_text()
+    for name, expected in (("LEFT", .2), ("TOP", .2), ("RIGHT", .6), ("BOTTOM", .3)):
+        value = hook.split(f"//!PARAM OVERLAY_{name}\n//!TYPE DYNAMIC float\n")[1].splitlines()[0]
+        assert float(value) == pytest.approx(expected)
+
+
+def test_custom_shader_motion_without_analytic_bounds_covers_every_tile(tmp_path):
     from kara_templater import ShaderMotion
     from kara_templater.output.hook.export import _TILE
 
@@ -71,11 +88,7 @@ def test_custom_shader_motion_indexes_only_reachable_tiles_for_each_window(tmp_p
             (int(data[index + 1 + 2 * key]), data[index + 2 + 2 * key] >= 0)
             for key in range(int(data[index]))
         )
-    assert occupied[0][0] == (0, True)
-    assert occupied[0][-1][1] is False
-    assert occupied[4][-1][1] is True
-    assert occupied[4][0] == (0, False)
-    assert max(occupied) < 6
+    assert occupied == dict.fromkeys(range(24), ((0, True),))
 
 
 @pytest.mark.parametrize(
@@ -102,9 +115,10 @@ def test_hook_rejects_excessive_fragment_work_before_writing(tmp_path, size, cop
 
 
 def test_large_hook_record_and_curve_addresses_survive_float32_storage():
+    from kara_templater.output.hook.clock import HookClock
     from kara_templater.output.hook.export import _HookRecordTable
 
-    table = _HookRecordTable()
+    table = _HookRecordTable(HookClock(0, 1))
     table.values = array("f", [0]) * (2**24 + 1)
     curve = table.add(0.0, 0.5, 1.0)
     references = table.add(curve, 4 + curve, -4 - curve)
@@ -196,6 +210,60 @@ fn shade(ink: vec4<f32>, context: KaraPaintContext) -> vec4<f32> {
     assert dim_red == render(Color(128, 0, 0))
     assert red == render(Color(255, 0, 0))
     assert any(r > 40 and g > 40 for r, g in zip(red[::3], red[1::3], strict=True))
+
+
+def test_repeated_placements_share_draw_records_across_parallel_export(tmp_path, monkeypatch):
+    from kara_templater.output.hook import parallel
+
+    if parallel.compiler_workers(2) < 2:
+        pytest.skip("requires the single-threaded Linux compiler with two CPUs")
+    scene = Scene(Document.create(width=640, height=360))
+    path = VectorPath.rectangle(8, 8)
+    for index in range(1600):
+        start = index / 12
+        scene.add(PathObject(id=str(index), path=path, lifetime=Lifetime(start, start + 0.5),
+                             state=VisualState(position=Vec2(64 + index % 500, 100))))
+    sizes = []
+    for workers in (5, 1):
+        monkeypatch.setattr(parallel, "compiler_workers", lambda _, count=workers: count)
+        output = tmp_path / str(workers)
+        scene.export_resources(output)
+        sizes.append((output / "KARADATA.bin").stat().st_size)
+    assert sizes[0] == sizes[1]
+
+
+def test_partitioned_glyphs_composite_like_serial_with_overlapping_motion_and_paint(tmp_path, vulkan, monkeypatch):
+    import os
+    import sys
+
+    from kara_templater.output.hook import parallel
+
+    if sys.platform != "linux" or len(os.listdir("/proc/self/task")) != 1:
+        pytest.skip("requires the single-threaded Linux compiler")
+    scene = Scene(Document.create(width=160, height=120))
+    class Red(MaterialEffect):
+        wgsl = """
+fn shade(ink: vec4<f32>, context: KaraPaintContext) -> vec4<f32> {
+    return vec4<f32>(1.0, 0.0, 0.0, ink.a);
+}
+"""
+    for index, letter in enumerate("HGJK"):
+        scene.add(TextObject(
+            id=letter, text=letter, font_size=40, lifetime=Lifetime(0, 1),
+            state=VisualState(position=Vec2(30 + 12 * index, 20), opacity=0.7),
+            material_effects=(MaterialClip(effect=Red()),) if index >= 2 else (),
+        ).animate(ScalePulse(peak=1.2), duration=1))
+    serial = _render_hook(scene, tmp_path, fps=4)
+
+    def partition(frames, clock, sample, callback_fps):
+        linked = parallel._lower_partitioned(frames, clock, callback_fps, 2)
+        assert linked is not None and len(linked[2]) == 2
+        return linked
+
+    monkeypatch.setattr(parallel, "lower_song", partition)
+    actual = _render_hook(scene, tmp_path, fps=4)
+    assert any(serial)
+    assert max(abs(a - b) for a, b in zip(actual, serial, strict=True)) <= 1
 
 
 def test_two_color_glow_does_not_mix_rgb_from_an_invisible_side(tmp_path, vulkan):
@@ -307,7 +375,7 @@ def vulkan():
         pytest.skip("FFmpeg/libplacebo with Vulkan unavailable")
 
 
-def test_exported_hook_runs_on_its_frame_grid(tmp_path, vulkan):
+def test_exported_hook_uses_constant_rate_frame_counter_when_pts_is_absent(tmp_path, vulkan):
     doc = Document.create(width=32, height=32)
     scene = Scene(doc).add(
         PathObject(
@@ -354,14 +422,15 @@ def test_exported_hook_runs_on_its_frame_grid(tmp_path, vulkan):
     ]
     assert frames[32 * 32 * 3 + offset + 1] < 30
     assert frames[32 * 32 * 3] < 30
-    assert not doc.lines
 
 
-@pytest.mark.parametrize("options", [{"fps": 0}, {"start": 0.007}, {"duration": 0}])
+@pytest.mark.parametrize("options", [{"fps": 0}, {"start": -0.007}, {"duration": 0}])
 def test_invalid_export_preserves_existing_file(tmp_path, options):
     output = tmp_path / "song.hook"
     output.write_bytes(b"previous")
-    scene = Scene(Document.create(width=32, height=32))
+    scene = Scene(Document.create(width=32, height=32)).add(PathObject(
+        id="box", lifetime=Lifetime(0, 1), path=VectorPath.rectangle(8, 8),
+    ))
     with pytest.raises(ValueError):
         scene.export(output, **options)
     assert output.read_bytes() == b"previous"
@@ -448,15 +517,16 @@ def test_parametric_motion_matches_the_scene_evaluator(
     from kara_templater.output.hook import export as hook
     from kara_templater.output.hook.motion import DrawSpan
 
-    def oracle(frames, leaf, fps, first, stop, *, visible=None):
-        for index in range(first, stop):
+    def oracle(frames, leaf, first, stop, *, visible=None, callback_fps=None, cache=None):
+        fps = 20
+        for index in range(round(first * fps), round(stop * fps)):
             if leaf.start <= index / fps < leaf.end:
                 draw = frames.draw_at(leaf, index / fps)
                 if draw is not None:
-                    yield DrawSpan(index, index + 1, draw)
+                    yield DrawSpan(index / fps, (index + 1) / fps, draw)
 
     with monkeypatch.context() as reference:
-        reference.setattr(hook, "iter_draw_spans", oracle)
+        reference.setattr(hook, "continuous_draw_spans", oracle)
         build(True).export(tmp_path / "sampled.hook", fps=20)
 
     def forbid_full_draw(*args):
@@ -622,7 +692,7 @@ def test_binary_preview_resources_match_standalone_hook(tmp_path):
     scene.export_resources(directory, start=0.5, duration=1, fps=30)
     mask, commands, shader = hook.read_text().split("\n\n", 2)
     metadata = json.loads((directory / "textures.json").read_text())
-    assert metadata["clock"] == [30, 15, 30]
+    assert metadata["time"] == {"version": 1, "start": .5, "end": 1.5}
     for block, name in ((mask, "KARAMASK"), (commands, "KARADATA")):
         payload = (directory / (name + ".bin")).read_bytes()
         assert payload == bytes.fromhex(block.splitlines()[-1])
@@ -659,7 +729,7 @@ def test_prepared_hook_reuses_masks_across_seeks_and_snapshots_scene(
     assert (tmp_path / "earlier.hook").read_bytes() == reference.read_bytes()
 
 
-def test_python_only_animation_reports_object_and_preserves_hook(tmp_path):
+def test_unsupported_paint_animation_reports_object_and_preserves_hook(tmp_path):
     from kara_templater import SceneCompileError
 
     scene = Scene(Document.create(width=32, height=32)).add(
@@ -668,7 +738,7 @@ def test_python_only_animation_reports_object_and_preserves_hook(tmp_path):
             path=VectorPath.rectangle(5, 3),
             lifetime=Lifetime(0, 1),
         ).animate(
-            StateFunction(lambda base, p: base, frozenset({"position"})), duration=1
+            StateFunction(lambda base, p: replace(base, blur=4*p), frozenset({"blur"})), duration=1
         )
     )
     output = tmp_path / "existing.hook"
@@ -857,8 +927,8 @@ def test_shader_wipe_matches_split_draws_in_playback(
     assert fused == split
 
 
-@pytest.mark.parametrize("reverse", [False, True])
-def test_shader_color_bands_match_gradient_scanline_strips(tmp_path, vulkan, monkeypatch, reverse):
+@pytest.mark.parametrize(("reverse", "wide_glow"), [(False, False), (True, False), (False, True)])
+def test_shader_color_bands_match_gradient_scanline_strips(tmp_path, vulkan, monkeypatch, reverse, wide_glow):
     from kara_templater import (
         BLUE,
         RED,
@@ -873,7 +943,7 @@ def test_shader_color_bands_match_gradient_scanline_strips(tmp_path, vulkan, mon
 
     doc = Document.create(width=192, height=112, styles=(Style(fontname="DejaVu Sans", fontsize=30, outline=2),))
     doc.records.append(Line(text=r"{\k35}M{\k40}i", start_time=700, end_time=1600))
-    scene = build_lyric_scene(doc, tracks=(Track(id="vocal", effects=(KaraokeEffects(
+    effects = KaraokeEffects(
         entry="tilt_pop", exit="spin_flip", highlight="utopia_scanline", reverse_wipe=reverse,
         scanline_width=12, scanline_softness=5, sweep_angle=19,
         scanline_material=LyricGradient((WHITE, BLUE)),
@@ -881,14 +951,27 @@ def test_shader_color_bands_match_gradient_scanline_strips(tmp_path, vulkan, mon
         secondary_outline=SecondaryOutline(RED, 1),
         base_glow=Glow(BLUE, blur=4, border=4, opacity=0.6),
         glow=Glow(RED, blur=4, border=4, opacity=0.4),
-    ),)),))
+    )
+    if wide_glow:
+        doc = Document.create(width=1920, height=1080, styles=(
+            Style(fontname="DejaVu Sans", fontsize=88, bold=True, outline=5, shadow=0),
+        ))
+        doc.records.append(Line(text=r"{\k90}Bright {\k110}light", start_time=503, end_time=2503))
+        effects = KaraokeEffects(
+            highlight="utopia_scanline", hook_feather=16, scanline_width=32, scanline_softness=12,
+            secondary_outline=SecondaryOutline(RED, 8), after_secondary_outline=SecondaryOutline(BLUE, 8),
+            base_glow=Glow(BLUE, blur=16, border=12), glow=Glow(RED, blur=18, border=14),
+        )
+    scene = build_lyric_scene(doc, tracks=(Track(id="vocal", effects=(effects,)),))
 
     band_opacity_modes = set()
+    partial_bands = set()
     original_paint = hook._BandedSpan.paint
 
     def record_band(band, table, *args):
         offset = original_paint(band, table, *args)
         band_opacity_modes.add(table.values[offset + 2])
+        partial_bands.add(band.layout.orders)
         return offset
 
     monkeypatch.setattr(hook._BandedSpan, "paint", record_band)
@@ -903,11 +986,15 @@ def test_shader_color_bands_match_gradient_scanline_strips(tmp_path, vulkan, mon
 
     packed = play("band.hook")
     monkeypatch.setattr(hook, "match_band", lambda *_: None)
-    monkeypatch.setattr(hook, "visible_windows", lambda *args: ((0, args[-1]),))
+    monkeypatch.setattr(hook, "visible_windows", lambda _keys, _origin, clock: ((clock.start, clock.end),))
     original = play("strips.hook")
 
     assert packed == original
     assert any(packed)
+    if wide_glow:
+        # A fully opaque centre can use another libass border bitmap. Its
+        # translucent neighbours must still share one lookup on either side.
+        assert any(max(left) + 2 == min(right) for left in partial_bands for right in partial_bands)
     assert band_opacity_modes and band_opacity_modes <= {0, 1}
     assert (tmp_path / "band.hook").stat().st_size <= (tmp_path / "strips.hook").stat().st_size
 
@@ -958,3 +1045,455 @@ def test_slanted_wipe_projects_color_boundary_in_playback(tmp_path, vulkan, angl
     y0, x0 = boundaries[4]
     y1, x1 = boundaries[-5]
     assert (x1 - x0) / (y1 - y0) == pytest.approx(-tan(radians(19 if angle is None else angle)), abs=0.08)
+
+
+def test_composed_parent_and_child_use_same_world_pose_in_hook(tmp_path, vulkan):
+    from kara_templater import FadeIn, Jump, Transform
+
+    lifetime = Lifetime(0, 1)
+    shape = PathObject(id="icon", lifetime=lifetime, path=VectorPath.rectangle(12, 12),
+                       state=VisualState(position=Vec2(60, 50), fill=WHITE, opacity=.6))
+    shape = shape.animate(Jump(8), duration=1, compose=True)
+    row = ObjectGroup(id="row", lifetime=lifetime, children=(shape,)).animate(
+        FadeIn(rate=lambda p: p), duration=1, compose=True,
+    ).animate(Transform(offset=lambda p: Vec2(40 * p * p, 0)), duration=1, compose=True)
+    reference = PathObject(id="reference", lifetime=lifetime, path=shape.path,
+                           state=VisualState(position=Vec2(20, 20), fill=WHITE, opacity=.3))
+    scene = Scene(Document.create(width=160, height=120)).add(row, reference)
+    pose = scene.evaluator().at("icon", .5)
+    assert pose.position == Vec2(70, 42)
+    assert pose.opacity == pytest.approx(.3)
+    frames = _render_hook(scene, tmp_path, fps=10)
+
+    def pixel(x, y):
+        address = ((5 * 120 + y) * 160 + x) * 3
+        return frames[address]
+
+    assert pixel(76, 48) == pytest.approx(pixel(26, 26), abs=2)
+    assert pixel(76, 48) > pixel(65, 55) + 20
+
+
+@pytest.mark.parametrize(("space", "reverse", "center"), (
+    ("parent", False, -20), ("parent", True, 0), ("local", False, 20), ("local", True, 20),
+))
+def test_composed_transform_follows_declaration_order(space, reverse, center):
+    from kara_templater import Transform
+
+    obj = PathObject(id="icon", lifetime=Lifetime(0, 1), path=VectorPath.circle(1),
+                     state=VisualState(position=Vec2(10, 0)))
+    operations = [Transform(offset=Vec2(10, 0)), Transform(rotation=180, pivot=Vec2(), pivot_space=space)]
+    for operation in reversed(operations) if reverse else operations:
+        obj = obj.animate(operation, duration=1, compose=True)
+    pose = obj.at(.5)
+    assert (pose.position.x, pose.position.y) == pytest.approx((center, 0))
+
+
+def test_continuous_declared_transform_order_places_each_row_at_its_own_center(tmp_path, vulkan):
+    from kara_templater import Transform
+
+    life = Lifetime(.003, 1.003)
+    scene = Scene(Document.create(width=128, height=64))
+    operations = (Transform(offset=Vec2(10, 0)), Transform(rotation=180, pivot=Vec2(), pivot_space="parent"))
+    for index, (ordered, height) in enumerate(((operations, 18), (reversed(operations), 46))):
+        dot = PathObject(id=f"dot-{index}", lifetime=life, path=VectorPath.circle(4),
+                         state=VisualState(position=Vec2(10, 0)))
+        for operation in ordered:
+            dot = dot.animate(operation, duration=1, compose=True)
+        scene.add(ObjectGroup(id=f"row-{index}", lifetime=life, children=(dot,),
+                              state=VisualState(position=Vec2(64, height))))
+    hook = tmp_path / "transform-order.hook"
+    scene.export_continuous(hook)
+    pixels = _hook_at_time(tmp_path, hook.read_bytes(), .503, 128, 64)
+    for index, (x, y) in enumerate(((44, 18), (64, 46))):
+        expected = scene.evaluator().at(f"dot-{index}", .503)
+        assert (expected.position.x, expected.position.y) == pytest.approx((x, y))
+        lit = [i % 128 for i, red in enumerate(pixels[::3]) if red > 127 and i // 128 == y]
+        assert lit and abs((min(lit) + max(lit) + 1) / 2 - x) <= .5
+
+
+def test_author_wgsl_offset_moves_ink_across_a_tile_boundary(tmp_path, vulkan):
+    from kara_templater import wgsl_offset
+
+    shake = wgsl_offset("""
+        fn shake(progress: f32, amplitude: f32) -> vec2<f32> {
+            let phase = 6.2831853 * progress;
+            return vec2<f32>(amplitude * sin(phase), 0.0);
+        }
+    """, 18, entry="shake")
+    shape = PathObject(id="third-party", lifetime=Lifetime(0, 1), path=VectorPath.rectangle(8, 8),
+                       state=VisualState(position=Vec2(60, 36), fill=WHITE))
+    scene = Scene(Document.create(width=160, height=120)).add(shape.animate(shake, duration=1, compose=True))
+    evaluator = scene.evaluator()
+    frames = _render_hook(scene, tmp_path, fps=4)
+    for frame, x in ((3, 42), (1, 78), (0, 60), (2, 60)):
+        assert evaluator.at(shape.id, frame / 4).position.x == pytest.approx(x, abs=1e-5)
+        address = ((frame * 120 + 40) * 160 + x + 4) * 3
+        assert frames[address] > 230
+
+
+def test_sampled_local_clip_uses_reachable_rows_outside_placeholder(tmp_path, vulkan):
+    from kara_templater import RectangleFunction
+
+    clip = RectangleClip(0, 0, 1, 1, space="local",
+                         deform=RectangleFunction(lambda t: (0, 10, 20*t, 20) if t > 0 else None))
+    shape = PathObject(id="clipped", lifetime=Lifetime(0, 1), path=VectorPath.rectangle(20, 20), clip=clip,
+                       state=VisualState(position=Vec2(30, 30), fill=WHITE))
+    pixels = _render_hook(Scene(Document.create(width=160, height=120)).add(shape), tmp_path, fps=2)
+    def at(x, y):
+        return pixels[((120 + y) * 160 + x) * 3]
+    assert at(34, 45) > 240
+    assert at(45, 45) < 5
+
+
+def test_parent_translation_and_child_pulse_have_independent_curves(tmp_path, vulkan):
+    from kara_templater import StatePatch, Tween
+
+    life = Lifetime(0, 1)
+    child = PathObject(id="child", lifetime=life, path=VectorPath.rectangle(8, 8),
+                       state=VisualState(position=Vec2(0, 32), fill=WHITE)).animate(
+        ScalePulse(peak=2, peak_at=.5), duration=1,
+    )
+    parent = ObjectGroup(id="parent", lifetime=life, children=(child,)).animate(
+        Tween(StatePatch(position=Vec2(80, 0)), rate=ease_in), duration=1,
+    )
+    scene = Scene(Document.create(width=160, height=120)).add(parent)
+    pose = scene.evaluator().at("child", .5)
+    assert pose.position == Vec2(20, 32) and pose.scale == Vec2(2, 2)
+    frames = _render_hook(scene, tmp_path, fps=4)
+    def pixel(x):
+        return frames[((2*120 + 39)*160 + x)*3]
+    assert pixel(33) > 240 and pixel(39) < 5
+
+
+def _hook_at_time(directory, source, time, width, height):
+    path = directory / "probe.hook"
+    path.write_bytes(source.replace(
+        b"//!MAXIMUM 10000000\n-1\n",
+        f"//!MAXIMUM 10000000\n{time}\n".encode(),
+        1,
+    ))
+    return subprocess.check_output([
+        "ffmpeg", "-v", "error", "-init_hw_device", "vulkan=vk",
+        "-f", "lavfi", "-i", f"color=black:s={width}x{height}",
+        "-vf", f"libplacebo=dithering=none:custom_shader_path={path}:format=rgb24",
+        "-frames:v", "1", "-pix_fmt", "rgb24", "-threads", "1", "-f", "rawvideo", "-",
+    ])
+
+
+def test_continuous_hook_uses_subframe_lifetimes_motion_and_clip_resets(tmp_path, vulkan):
+    from kara_templater import Tween
+    from kara_templater.scene_animation import StatePatch
+
+    scene = Scene(Document.create(width=160, height=48)).add(PathObject(
+        id="moving", lifetime=Lifetime(1.003, 2.003), path=VectorPath.rectangle(10, 10),
+        clip=RectangleClip(0, 0, 10, 10, space="local", deform=RectangleKeyframes((
+            (0, (0, 0, 10, 10)),
+            (0.366, (0, 0, 10, 10)),
+            (0.366, (0, 0, 5, 10)),
+        ))),
+        state=VisualState(position=Vec2(40, 8)),
+    ).animate(Tween(StatePatch(position=Vec2(120, 8))), duration=1))
+    original = tmp_path / "scene.hook"
+    scene.export_continuous(original, start=0.987, duration=1.2)
+    source = original.read_bytes()
+
+    def image(time):
+        pixels = _hook_at_time(tmp_path, source, time, 160, 48)
+        return tuple((i % 160, i // 160) for i, red in enumerate(pixels[::3]) if red > 127)
+
+    first = image(1.253)
+    later = image(1.261)
+    assert first and later and min(later)[0] == min(first)[0] + 1
+    assert not image(2.003)
+    assert not image(1.0029)
+    assert image(1.003)
+    assert len(image(1.3689)) == 2 * len(image(1.369))
+    assert image(1.253) == first
+
+
+def test_continuous_hook_rejects_opaque_python_without_replacing_export(tmp_path):
+    from kara_templater import RectangleFunction
+
+    scene = Scene(Document.create(width=160, height=80)).add(PathObject(
+        id="callback", path=VectorPath.rectangle(10, 10), lifetime=Lifetime(0, 1),
+        clip=RectangleClip(0, 0, 10, 10, deform=RectangleFunction(lambda t: (0, 0, t + 1, 1))),
+    ))
+    path = tmp_path / "scene.hook"
+    scene.export(path)
+    old = path.read_bytes()
+    with pytest.raises(SceneCompileError, match="live Python resolver"):
+        scene.export_continuous(path)
+    assert path.read_bytes() == old
+
+
+def test_continuous_composes_parent_motion_with_local_jump_wgsl_and_fade(tmp_path, vulkan):
+    from kara_templater import FadeIn, Jump, StatePatch, Tween, wgsl_offset
+
+    scene_time = .603
+    child = PathObject(
+        id="icon", lifetime=Lifetime(.103, 1.4), path=VectorPath.rectangle(8, 8),
+        state=VisualState(position=Vec2(52, 34)),
+    ).animate(Jump(8), at=.2, duration=.6, compose=True).animate(
+        wgsl_offset("fn offset(p: f32) -> vec2<f32> { return vec2<f32>(p*30.0,0.0); }"),
+        at=.1, duration=.8, compose=True,
+    )
+    parent = ObjectGroup(id="parent", lifetime=Lifetime(0, 1.4), children=(child,)).animate(
+        Tween(StatePatch(position=Vec2(30, 0)), rate=ease_in), at=.103, duration=1,
+    ).animate(FadeIn(), at=.103, duration=1, compose=True)
+    scene = Scene(Document.create(width=160, height=80)).add(parent)
+    expected = scene.evaluator().at(child.id, scene_time)
+    assert expected.position == pytest.approx(Vec2(74.5, 26))
+    assert expected.opacity == .5
+
+    hook = tmp_path / "scene.hook"
+    scene.export_continuous(hook, start=scene_time, duration=.01, source_fps=100)
+    pixels = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-init_hw_device", "vulkan=vk",
+        "-f", "lavfi", "-i", "color=black:s=160x80",
+        "-vf", f"libplacebo=dithering=none:custom_shader_path={hook}",
+        "-frames:v", "1", "-pix_fmt", "rgb24", "-threads", "1", "-f", "rawvideo", "-",
+    ])
+    assert pixels[(30*160+78)*3] > 100
+    assert pixels[(40*160+60)*3] < 3
+    assert max(pixels) < 210
+
+    glslc = shutil.which("glslc")
+    if glslc:
+        directory = tmp_path / "resources"
+        scene.export_continuous_resources(directory)
+        for source in ("scene.vert", "scene.vk.frag"):
+            target = tmp_path / (source + ".spv")
+            subprocess.run([glslc, str(directory / source), "-o", str(target)], check=True)
+            if compiler := shutil.which("spirv-val"):
+                subprocess.run([compiler, "--target-env", "vulkan1.0", str(target)], check=True)
+
+
+def test_live_hook_queries_path_and_parent_clip_callbacks_in_local_seconds(tmp_path):
+    from kara_templater import PathFunction, RectangleFunction
+
+    path_calls, clip_calls = [], []
+
+    def deform(base, now):
+        path_calls.append(now)
+        return VectorPath.rectangle(4 + 20 * now, 12)
+
+    def clip(now):
+        clip_calls.append(now)
+        return (0, 0, 90, 45) if now >= .1 else None
+
+    life = Lifetime(1.003, 2)
+    child = PathObject(id="shape", lifetime=life, path=VectorPath.rectangle(4, 12),
+                       deform=PathFunction(deform, max_points=10))
+    parent = ObjectGroup(
+        id="parent", lifetime=Lifetime(.9, 2), children=(child,),
+        clip=RectangleClip(0, 0, 90, 45, deform=RectangleFunction(clip)),
+    )
+    scene = Scene(Document.create(width=160, height=80)).add(parent)
+    live = scene.prepare_live_hook()
+    for index, time in enumerate((1.253, 1.261, 1.253)):
+        live.export_frame(tmp_path / str(index), time=time)
+    assert path_calls == [.25, .258, .25]
+    assert clip_calls == [.353, .361, .353]
+    assert (tmp_path / "0" / "KARAMASK.bin").read_bytes() == (tmp_path / "2" / "KARAMASK.bin").read_bytes()
+    assert (tmp_path / "0" / "KARADATA.bin").read_bytes() == (tmp_path / "2" / "KARADATA.bin").read_bytes()
+    assert (tmp_path / "0" / "KARAMASK.bin").read_bytes() != (tmp_path / "1" / "KARAMASK.bin").read_bytes()
+
+
+def test_continuous_resources_keep_submillisecond_events_after_one_hour(tmp_path):
+    from kara_templater.output.hook.clock import shader_seconds
+
+    lifetime = Lifetime(3600.003, 3600.0035)
+    scene = Scene(Document.create(width=128, height=64)).add(
+        PathObject(id="brief", lifetime=lifetime, path=VectorPath.rectangle(10, 10)),
+    )
+    directory = tmp_path / "resources"
+    scene.export_continuous_resources(directory, start=3600, duration=.01)
+    data = array("f")
+    data.frombytes((directory / "KARADATA.bin").read_bytes())
+    track = int(data[int(data[6])])
+    assert data[track] == 3
+    assert tuple(data[track + 1:track + 6:2]) == (
+        shader_seconds(3600), shader_seconds(lifetime.start), shader_seconds(lifetime.end),
+    )
+    assert data[track + 2] < 0 <= data[track + 4] and data[track + 6] < 0
+
+
+def test_continuous_hook_switches_at_adjacent_gpu_timestamps_after_one_hour(tmp_path, vulkan):
+    # These boundaries are exactly one float32 tick apart at 3600 seconds.
+    tick = 2 ** -12
+    start = 3600 + 12 * tick
+    boundary = start + tick
+    end = boundary + tick
+    scene = Scene(Document.create(width=32, height=32)).add(*(
+        PathObject(id=name, lifetime=life, path=VectorPath.rectangle(12, 12),
+                   state=VisualState(position=Vec2(8, 8), fill=color))
+        for name, life, color in (
+            ("old", Lifetime(start, boundary), Color(255, 0, 0)),
+            ("new", Lifetime(boundary, end), Color(0, 0, 255)),
+        )
+    ))
+    hook = tmp_path / "handoff.hook"
+    scene.export_continuous(hook, start=3600, duration=.01)
+    source = hook.read_bytes()
+    for time, expected in [(boundary, (0, 0, 255)), (end, (0, 0, 0)),
+                           (start, (255, 0, 0)), (start - tick, (0, 0, 0)),
+                           (boundary, (0, 0, 255))]:
+        frame = _hook_at_time(tmp_path, source, time, 32, 32)
+        center = (14 * 32 + 14) * 3
+        assert tuple(frame[center:center + 3]) == pytest.approx(expected, abs=2)
+
+
+def test_continuous_material_step_and_clip_reset_share_the_object_clock(tmp_path, vulkan):
+    class ChangeInk(MaterialEffect):
+        wgsl = """
+fn shade(ink: vec4<f32>, ctx: KaraPaintContext, v: f32) -> vec4<f32> {
+    return vec4<f32>(1.0-v, 0.0, v, ink.a);
+}
+"""
+
+        def _arguments(self):
+            return (_PaintTrack(((0, 0), (.125, 0), (.125, 1))),)
+
+    class TintBlue(MaterialEffect):
+        wgsl = """
+fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {
+    return vec4<f32>(ink.b, ink.b, 0.0, ink.a);
+}
+"""
+
+    full = (0, 0, 16, 16)
+    scene = Scene(Document.create(width=32, height=32)).add(PathObject(
+        id="ink", lifetime=Lifetime(.125, .5), path=VectorPath.rectangle(16, 16),
+        state=VisualState(position=Vec2(8, 8)),
+        clip=RectangleClip(*full, space="local", deform=RectangleKeyframes((
+            (0, full), (.125, full), (.125, (0, 0, 8, 16)),
+        ))),
+        material_effects=(MaterialClip(effect=ChangeInk()),
+                          MaterialClip(effect=TintBlue(), start=.125, duration=.0625)),
+    ))
+    hook = tmp_path / "material.hook"
+    scene.export_continuous(hook)
+    source = hook.read_bytes()
+    red, yellow, blue, black = (255, 0, 0), (255, 255, 0), (0, 0, 255), (0, 0, 0)
+    for time, left, right in [(0.2499, red, red), (.25, yellow, black),
+                              (.3125, blue, black), (.25, yellow, black)]:
+        pixels = _hook_at_time(tmp_path, source, time, 32, 32)
+        for x, expected in [(12, left), (20, right)]:
+            offset = (16 * 32 + x) * 3
+            assert tuple(pixels[offset:offset + 3]) == pytest.approx(expected, abs=2)
+
+
+def test_continuous_tile_bounds_match_full_screen_during_turn_and_stretch(tmp_path, vulkan, monkeypatch):
+    from kara_templater import StatePatch, Tween
+    from kara_templater._karaoke_motion import glow_transition
+    from kara_templater.output.hook import export
+
+    width, height, rate = 384, 192, 47
+    scene = Scene(Document.create(width=width, height=height))
+    life = Lifetime(.003, 1.003)
+    # Rotation, skew and an external pivot carry this soft fixed-width pen across tile edges.
+    path = PathObject(
+        id="stretch", path=VectorPath.rectangle(48, 16), lifetime=life, scale_border=False,
+        state=VisualState(position=Vec2(170, 70), rotation=24, skew=Vec2(.1, -.2),
+                          border=5, blur=3, outline=Color(0, 220, 180)),
+        clip=RectangleClip(-20, -12, 65, 30, space="local"),
+    ).animate(glow_transition(True, Vec2(-112, 17), echo=18), duration=1)
+    turning = PathObject(
+        id="turn", path=VectorPath.circle(11), lifetime=life,
+        state=VisualState(position=Vec2(35, 115), fill=Color(240, 40, 50)),
+    ).animate(Tween(StatePatch(position=Vec2(270, 112))), duration=.411).animate(
+        Tween(StatePatch(position=Vec2(116, 34))), at=.411, duration=.589)
+    scene.add(path, turning)
+
+    def render(name):
+        hook = tmp_path / name
+        scene.export_continuous(hook, start=life.start, duration=1, source_fps=rate)
+        return subprocess.check_output([
+            "ffmpeg", "-v", "error", "-init_hw_device", "vulkan=vk", "-f", "lavfi",
+            "-i", f"color=black:s={width}x{height}:r={rate}:d=1", "-vf",
+            f"libplacebo=dithering=none:custom_shader_path={hook}:format=rgb24",
+            "-pix_fmt", "rgb24", "-threads", "1", "-f", "rawvideo", "-",
+        ])
+
+    covered = []
+    bounded = export._tiles_in_bounds
+
+    def count_tiles(*args):
+        tiles = tuple(bounded(*args))
+        covered.append(len(tiles))
+        return tiles
+
+    monkeypatch.setattr(export, "_tiles_in_bounds", count_tiles)
+    indexed = render("indexed.hook")
+    full_count = (width // export._TILE) * (height // export._TILE)
+    assert 0 < sum(covered) < len(covered) * full_count
+    monkeypatch.setattr(export, "_tiles_in_bounds", lambda x0, y0, x1, y1, cols, rows, padding: range(cols * rows))
+    assert render("all-tiles.hook") == indexed
+    assert max(indexed[1::3]) > 150  # The green outline survives the local clip.
+    frame_size = width * height * 3
+    for index in (1, 12, 19, 20, 32, 46):
+        frame = indexed[index * frame_size:(index + 1) * frame_size]
+        state = scene.evaluator().at(turning.id, life.start + index / rate)
+        x, y = round(state.position.x), round(state.position.y)
+        pixel = 3 * (y * width + x)
+        assert frame[pixel] > 180 and frame[pixel + 1] < 100
+
+def test_continuous_star_cue_crosses_and_bounces_inside_moving_fading_row(tmp_path, vulkan):
+    from kara_templater import (
+        CueContext,
+        EventOrigin,
+        FadeIn,
+        Jump,
+        OnCrossing,
+        SourceRef,
+        StatePatch,
+        Tween,
+        WipeCue,
+    )
+
+    life = Lifetime(.103, 1.303)
+    context = CueContext("stars", life, (life.start, life.end), EventOrigin((SourceRef("lead"),), "cue"))
+    cue = WipeCue(shape="star", size=20, count=3, spacing=20,
+                  before=Color(0, 0, 255), after=Color(255, 0, 0),
+                  on_crossing=(OnCrossing(Jump(8), .2),))(context)
+    row = ObjectGroup(id="row", lifetime=life, children=cue.objects,
+                      state=VisualState(position=Vec2(10, 32))).animate(
+        Tween(StatePatch(position=Vec2(34, 32))), duration=1.2,
+    ).animate(FadeIn(), duration=1.2, compose=True)
+    scene = Scene(Document.create(width=160, height=80)).add(row)
+    path = tmp_path / "stars.hook"
+    scene.export_continuous(path)
+    source = path.read_bytes()
+    evaluator = scene.evaluator()
+
+    def sample(time, index, jumping):
+        pixels = _hook_at_time(tmp_path, source, time, 160, 80)
+        local = time - life.start
+        left = round(10 + 20 * local + 40 * index)
+        top = 24 if jumping else 32
+        state = evaluator.at(f"stars/icon:{index}/wipe:after", time)
+        assert (state.position.x, state.position.y) == pytest.approx((10 + 20 * local + 40 * index, top))
+        assert state.opacity == pytest.approx(local / 1.2)
+        colors = []
+        for y in range(80):
+            for x in range(left, left + 20):
+                pos = 3 * (y * 160 + x)
+                red, _, blue = pixels[pos:pos + 3]
+                if abs(red - blue) > 12:
+                    colors.append((x, y, red > blue))
+        assert colors and top - 1 <= min(y for _, y, _ in colors) <= top + 4
+        red_x = [x for x, _, red in colors if red]
+        blue_x = [x for x, _, red in colors if not red]
+        if jumping:
+            assert red_x and not blue_x
+        else:
+            assert red_x and blue_x
+            assert max(red_x) <= min(blue_x)
+            assert abs(min(blue_x) - (left + 10)) <= 1
+        return pixels
+
+    middle_hit = sample(.703, 1, False)
+    sample(1.203, 2, True)
+    sample(.303, 0, False)
+    sample(.803, 1, True)
+    assert sample(.703, 1, False) == middle_hit

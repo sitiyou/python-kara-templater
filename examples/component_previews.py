@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from dataclasses import replace
 from math import ceil, cos, pi, sin
 from pathlib import Path
-from typing import get_args
+from typing import cast, get_args
 
 from kara_templater import (
     CYAN,
@@ -19,6 +19,7 @@ from kara_templater import (
     Contour,
     CubicSegment,
     CueFactory,
+    CueIcon,
     CueMarker,
     CuePreset,
     CurveIn,
@@ -86,10 +87,12 @@ from kara_templater import (
     VectorPath,
     VisualState,
     VolumeCue,
+    WipeCue,
     WritePath,
     WritingStroke,
     build_lyric_scene,
     compose_track,
+    cue_icon,
     echoes,
 )
 
@@ -110,6 +113,7 @@ def lyrics(
     *effects: LyricEffect,
     text: str = WORDS,
     cue: CueFactory | None = None,
+    cue_inline: bool = False,
     extrusion: Extrusion | None = None,
     guide: VectorGuide | None = None,
     theme: KaraokeTheme = DEFAULT_THEME,
@@ -122,7 +126,8 @@ def lyrics(
         ),
     )
     if cue is not None:
-        text = CueMarker("intro", "count", placement="independent").markup() + text
+        placement = "inline" if cue_inline else "independent"
+        text = CueMarker("intro", "count", placement=placement).markup() + text
     doc.records.append(Line(start_time=1400, end_time=3400, text=text))
     options = (
         {
@@ -297,6 +302,8 @@ def sweep_comparison(name: str) -> Scene:
         case "front_tint":
             soft = replace(wipe, hook_feather=24)
             return sweep_pair(soft, replace(soft, front_color=CYAN))
+        case "soft_front":
+            return sweep_pair(wipe, replace(wipe, hook_feather=24, front_color=CYAN))
         case "angle":
             return sweep_pair(band, replace(band, sweep_angle=28))
         case "reverse":
@@ -500,6 +507,8 @@ def build(name: str) -> Scene:
             return lyrics(KaraokeEffects.duotone())
         case "stroke-flash":
             return lyrics(KaraokeEffects(highlight="none", stroke_flash=True))
+        case "soft-front":
+            return sweep_comparison("soft_front")
         case "karaoke-rows":
             return alternating_rows()
         case "vector-guide":
@@ -558,9 +567,21 @@ def build(name: str) -> Scene:
         case "text-cue":
             return lyrics(TINT, cue=TextCue(font_size=42))
         case "volume-cue":
-            return lyrics(TINT, cue=VolumeCue(height=38))
+            return lyrics(TINT, cue=VolumeCue(height=38), cue_inline=True)
         case "signal-cue":
-            return lyrics(TINT, cue=SignalCue(shape="star", size=30, spacing=5))
+            return lyrics(TINT, cue=SignalCue(size=30))
+        case "wipe-cue" | "cue-wipe-stepped":
+            return lyrics(
+                TINT, cue_inline=True,
+                cue=WipeCue(size=56, before=PURPLE, after=CYAN,
+                            progress="continuous" if name == "wipe-cue" else "stepped"),
+            )
+        case "cue-icon-circle" | "cue-icon-star" | "cue-icon-petal":
+            shape = cast("CueIcon", name.removeprefix("cue-icon-"))
+            return objects(PathObject(
+                id=name, lifetime=Lifetime(0, 1), path=cue_icon(shape, size=120),
+                state=VisualState(position=CENTER - Vec2(60, 60), fill=CYAN),
+            ))
         case "sparkle":
             return lyrics(TINT, LyricParticles(factory=Sparkle(size=9), rate=20))
         case "petal":
@@ -586,6 +607,13 @@ def build(name: str) -> Scene:
             return motion(FadeIn(), at=0)
         case "fade-out":
             return motion(FadeOut())
+        case "shake":
+            from kara_templater import wgsl_offset
+            return motion(wgsl_offset("""
+                fn offset(p: f32, amplitude: f32) -> vec2<f32> {
+                    return vec2<f32>(amplitude * sin(12.566371 * p), 0.);
+                }
+            """, 24))
         case "jump":
             return motion(Jump(height=70))
         case "scale-pulse":

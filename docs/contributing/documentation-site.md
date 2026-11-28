@@ -99,7 +99,9 @@ Open the URL printed by Astro. To edit Astro components and CSS with live reload
 
 The build writes static output to `build/docs-site/dist/`. Cards use silent video loops with JPEG fallback images. Gallery details use WebGL 2 for scrubbing and editing `PaintInput` values. `tools.check_docs_site` checks rendered Markdown, links and anchors, bilingual cards and media, source downloads, and shader resources.
 
-## Add an example to the gallery
+## Add a combination to the gallery
+
+The gallery presents combinations that work together in rendered output. Use a shared lyric or clock to show how the effects support each other. Check their timing, readability, and transitions in the standalone Hook. Use a component card for an individual effect and a guide example for an API or layout comparison.
 
 Create a self-contained runnable script in `examples/` with a `build()` function that returns a `Scene` and a CLI entry point that exports a standalone Hook.
 
@@ -108,6 +110,7 @@ Add an entry to [gallery.toml](../examples/gallery.toml) with both English field
 ```toml
 [[demo]]
 id = "example-slug"
+components = ["sweep-color", "glow"]
 title = "Short English title"
 category = "Timing"
 summary = "One-sentence card summary."
@@ -131,13 +134,13 @@ details = "提示读者观察哪个时间点。"
 strength = "特效强度"
 ```
 
-Choose `still` (in seconds) for the card poster and initial paused frame, and set `duration` to cover the full effect. The builder renders the card with FFmpeg and calls `scene.export_resources()` for the interactive WebGL preview. Play the card and scrub the example in the browser after building. See [Play and render a Hook](../output/hook.md).
+List the component card IDs in `components`. The site uses this list to include the example in the gallery and link to the individual effects. A guide demo can omit the list and keep its runnable preview page. Choose `still` (in seconds) for the card poster and initial paused frame, and set `duration` to cover the combination. The builder renders the card with FFmpeg and calls `scene.export_resources()` for the interactive WebGL preview. Play the card and scrub the example in the browser after building. See [Play and render a Hook](../output/hook.md).
 
 ## Add a component
 
 The [component manifest](../examples/components.toml) supplies bilingual labels for every public `KaraokeEffects` preset. The builder takes the preset values from their public types and requires a label for each value.
 
-For a reusable visual component, add an entry with an ID, a category, English and Chinese titles, and a reference anchor. Set `gallery` to reuse an existing clip, or add a case for the ID in [component_previews.py](../../examples/component_previews.py). Pick a short playback window and a poster that shows the effect. Use standalone Hook rendering where available. Label evaluator samples and standard ASS previews in the manifest so readers can identify how they were rendered.
+For a reusable visual component, add an entry with an ID, a category, English and Chinese titles, and a reference anchor. Keep the sample lyric and timing consistent across comparisons and vary one behavior or parameter at a time. Add a case in [component_previews.py](../../examples/component_previews.py), or set `gallery` to reuse an existing clip that demonstrates the same feature. Pick a short playback window and a poster that shows the effect. Use standalone Hook rendering where available. Label evaluator samples and standard ASS previews in the manifest so readers can identify how they were rendered. See [component coverage](../examples/component-coverage.md) for Cue, paint, geometry, and motion examples.
 
 ```sh
 uv run python -m examples.component_previews entry-wave-in build/wave.hook

@@ -100,7 +100,7 @@ For a single animation on an object, call `obj.animate(anim, duration=..., at=0,
 
 See [the timeline tween example](../../examples/scene_native_tween.py) for a full sequential and parallel `Timeline`.
 
-An `AnimationClip` holds its final value by default (`hold=True`); set `hold=False` to restore earlier channels when the clip ends. Overlapping writes to the same channel raise an error rather than depending on evaluation order.
+An `AnimationClip` holds its final value by default (`hold=True`); set `hold=False` to restore earlier channels when the clip ends. Overlapping captured writes to the same channel raise an error. Clips with `compose=True` apply in declaration order after captured writes.
 
 Local clocks normally start at `lifetime.start`. If you crop or extend an object's visibility without shifting its animations, set `clock_start` to keep the original absolute origin (`obj.time_origin` reports it). If visibility begins before `clock_start`, geometry and paint callbacks receive negative local seconds while clips stay unstarted until their local `start`.
 
@@ -133,7 +133,7 @@ Each field (`offset`, `scale`, `rotation`, `opacity`) accepts a constant or a pu
 When you need the full incoming `VisualState`, wrap a pure `(base, progress) -> VisualState` function in `StateFunction(function, channels=...)`. Keep callbacks deterministic with no previous-frame state or global randomness, and pass `breakpoints` for abrupt jumps.
 
 > [!IMPORTANT]
-> Arbitrary Python callbacks in `Transform` and `StateFunction` work in `SceneEvaluator`, but shader and ASS exports reject uncompilable Python callbacks. For custom equations in shader output, use `ProgressCurve` or `ShaderMotion` below.
+> Declare the channels your callback writes. Hook can sample position, scale, rotation, skew and opacity at the requested callback sampling rate. For GPU equations use `ProgressCurve`, `ShaderMotion` or `wgsl_offset`. Standard ASS export checks whether it can express the animation.
 
 ### Keep a cursor moving smoothly through a phrase
 
@@ -149,7 +149,7 @@ Check consecutive frames around short-to-long transitions and at the start and r
 
 ## Author a GPU motion
 
-Use `ShaderMotion` when you need custom equations that run directly on the GPU in preview and playback. Provide both a GLSL snippet (`source`) and a matching Python evaluator (`function`) for state capture and tile indexing on the output frame grid:
+Use `ShaderMotion` when you need custom equations that run directly on the GPU in preview and playback. Provide both a GLSL snippet (`source`) and a matching Python evaluator (`function`) for state capture:
 
 ```python
 from dataclasses import replace
@@ -201,6 +201,38 @@ The scene shader evaluates built-in animations (`FadeIn`, `FadeOut`, `Slide`, `S
 Animation evaluation and channel-conflict checks use a `1e-10` s tolerance, so adjacent clips such as `0.1 + 0.2` and `0.3` meet cleanly without false conflicts.
 
 For standard ASS export, enable `scene.ass.compile(native_tweens=True)` so eligible linear or eased `ScalePulse`, `DriftOut` and `Tween` clips emit compact native transforms on the 10 ms ASS grid. See [Export standard ASS](../output/ass.md) and [Play and render a Hook](../output/hook.md) for full backend rules and limits.
+
+## Compose actions on a shared front
+
+A sweep can provide two independent capabilities. A `SweepFront` samples an axis position at a local time. A `CrossingFront` can also report when that position passes a measured target. `KeyframeFront` supports both. Equal-time keys step across every intermediate center, a hold generates no arrivals, and reversing direction produces a new visit. The layout center stays fixed for triggering while an icon is moving.
+
+```python
+from kara_templater import Jump, KeyframeFront, OnCrossing, WipeCue
+
+cue = WipeCue(
+    shape="petal", count=3, size=20, spacing=20,
+    front=KeyframeFront(((0, 0), (1.2, 1), (2.4, 0))),
+    on_crossing=(OnCrossing(Jump(8), duration=0.2, occurrence="first"),),
+)
+```
+
+Cue front positions use normalized travel across the padded row. To attach a particle factory, supply `decorate(target, icon)`. Each `target.arrivals(action="spark")` supplies local seconds and travel direction. Add `target.time_origin` to obtain absolute birth times. The callback returns the icon group, which owns both color layers. A sample-only front can paint the cue while an explicit `icon.animate(..., at=...)` supplies an independent trigger. [Runnable three-circle scene](../../examples/effect_composition.py)
+
+Use `node.animate(action, duration=..., compose=True)` or `LyricRule(..., compose=True)` to apply an operation to the current pose. Captured animation channels establish the base. Composed actions then execute in declaration order, each on its own local clock. `Transform` offsets use parent pixels, opacity multiplies the incoming alpha, and `pivot_space="parent"` fixes a rotation or scale pivot in the parent coordinate system. Ancestor transforms and opacity subsequently apply to the result.
+
+```python
+from kara_templater import wgsl_offset
+
+shake = wgsl_offset("""
+    fn offset(progress: f32, amplitude: f32) -> vec2<f32> {
+        return vec2<f32>(amplitude * sin(12.566371 * progress), 0.);
+    }
+""", 8)
+```
+
+Use the same `shake` on an ordinary path, in a lyric rule, or in `OnCrossing`. The portable WGSL expression subset is documented in the [animation reference](../reference/animation.md#wgsl_offset). Naga validates the function and derives seekable CPU instructions for layout and tile bounds. The standalone Hook and WebGL player share the compiled GLSL and packed draw data. When affine or opacity curves overlap, the exporter evaluates portable compositions at the playback timestamp. Standard ASS keeps its native transform constraints.
+
+`LyricParticles(placement="front")` consumes measured passes when applied after the highlighter. Each particle factory receives the front position at its birth, including reverse and nonlinear travel. For a moving emitter, `emit_particles(..., follow=True)` also adds its displacement since birth to the particle's own motion.
 
 ## Next steps
 

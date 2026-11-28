@@ -1,18 +1,15 @@
 ---
 import LivePreview from "./LivePreview.astro";
-import {demos, localizeDemo, previewUrl, url} from "../lib/gallery";
+import {localizeDemo, previewUrl, recipes, url} from "../lib/gallery";
 import {detectLocale, getUi} from "../lib/i18n";
 
 const locale = detectLocale(Astro.locals.starlightRoute.locale);
 const ui = getUi(locale);
 
-const featuredIds = ["scanline-and-glow", "ruby-sweep", "sweep-particles"];
-const featuredList = featuredIds
-	.map((id) => demos.find((demo) => demo.id === id))
-	.filter((demo): demo is (typeof demos)[number] => Boolean(demo))
-	.map((demo) => localizeDemo(demo, locale));
+const featuredList = recipes.slice(0, 3).map((demo) => localizeDemo(demo, locale));
 
-const initial = featuredList[0] ?? localizeDemo(demos[0], locale);
+const [initial] = featuredList;
+if (!initial) throw new Error("The homepage needs a gallery combination");
 ---
 
 <section class="stage-hero">
@@ -95,12 +92,6 @@ const initial = featuredList[0] ?? localizeDemo(demos[0], locale);
 								<svg class="tab-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
 									<circle cx="8" cy="8" r="2.7" />
 									<path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M12.4 3.6l-1.2 1.2M4.8 11.2l-1.2 1.2" />
-								</svg>
-							)}
-							{demo.id === "ruby-sweep" && (
-								<svg class="tab-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-									<path d="M4.5 3.5h7" />
-									<path d="M3 7.5h10M8 7.5v6M5.2 13.5h5.6" />
 								</svg>
 							)}
 							{demo.id === "sweep-particles" && (

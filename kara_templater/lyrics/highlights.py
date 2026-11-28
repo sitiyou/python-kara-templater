@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
+from itertools import pairwise
 from math import hypot, radians, tan
 from typing import Literal
 
 from ..composition import _ASS_BLUR_TO_SIGMA, Color, Glow, SecondaryOutline
 from ..document_lyrics import LyricUnit
 from ..document_text import TimedTextSpan
+from ..fronts import Crossing, FrontTarget, LyricFront
 from ..geometry import Box, Region, Vec2, finite, union_regions
 from ..lyric_line import LyricLine, LyricTarget, _line_x
 from ..paint_fields import (
@@ -62,10 +64,10 @@ def _resolve_material(
     source = _style_material(source, target.source_style)
     value = source(line, target) if callable(source) else source
     if (character is not None and isinstance(source, LyricGradient)
-            and source.axis == "x" and isinstance(value, LinearGradient)):
+            and source.axis == "x" and isinstance(value, LinearGradient) and value.fill is not None):
         # A body-wide brush only needs its stops under this glyph's fill.
         # Include overhangs and an antialiasing pixel on either edge.
-        assert value.fill is not None and character.layout_scale is not None
+        assert character.layout_scale is not None
         ink = character.ink_bounds or character.bounds
         left, right = _line_x(character, ink.left, ink.right)
         left -= 1
@@ -82,8 +84,12 @@ def _resolve_material(
 
 @dataclass(frozen=True)
 class LyricGradient:
-    """Evenly spaced colors on measured lyrics. Vertical colors span each glyph.
+    """A fill or outline gradient on measured lyrics. Vertical colors span each glyph.
     Horizontal colors span all body glyphs sharing an ASS style and their readings.
+
+    positions are fractions of the measured span in strictly increasing order.
+    Colors are evenly spaced by default and held outside the first and last stops.
+    channel selects the fill, primary outline or both.
 
     Pass as material to LyricHighlights.from_timing. Coordinates are derived
     from undecorated glyph bounds. This factory produces an
@@ -92,15 +98,26 @@ class LyricGradient:
 
     colors: tuple[Color, ...]
     axis: Literal["x", "y"] = "y"
+    positions: tuple[float, ...] | None = None
+    channel: Literal["fill", "outline", "both"] = "fill"
 
     def __post_init__(self) -> None:
+        if self.channel not in ("fill", "outline", "both"):
+            raise ValueError("lyric gradient channel must be fill, outline or both")
+        positions = self.positions
+        if positions is not None and (
+            len(positions) != len(self.colors)
+            or any(not 0 <= p <= 1 for p in positions)
+            or any(a >= b for a, b in pairwise(positions))
+        ):
+            raise ValueError("lyric gradient needs one increasing position in [0, 1] per color")
         if self.axis not in ("x", "y"):
             raise ValueError("lyric gradient axis must be x or y")
         if len(self.colors) < 2 or not all(isinstance(c, Color) for c in self.colors):
             raise ValueError("lyric gradient needs at least two Color values")
 
     def __call__(self, line: LyricLine, target: LyricTarget) -> LinearGradient:
-        """Resolve a local fill gradient once during lyric preparation."""
+        """Resolve a local gradient once during lyric preparation."""
         left, right = 0.0, 2 * target.center.y
         if self.axis == "x":
             if target._line_x is None:
@@ -112,11 +129,15 @@ class LyricGradient:
         extent = right - left
         if extent <= 0:
             raise ValueError("lyric gradient needs a positive measured glyph extent")
+        positions = self.positions
+        ramp = ColorRamp(tuple(
+            ColorStop(left + (extent * positions[i] if positions is not None
+                              else extent * i / (len(self.colors) - 1)), color)
+            for i, color in enumerate(self.colors)
+        ))
         return LinearGradient(
-            fill=ColorRamp(tuple(
-                ColorStop(left + extent * index / (len(self.colors) - 1), color)
-                for index, color in enumerate(self.colors)
-            )),
+            fill=ramp if self.channel in ("fill", "both") else None,
+            outline=ramp if self.channel in ("outline", "both") else None,
             axis=self.axis, space="local",
         )
 
@@ -202,6 +223,47 @@ class HighlightPass:
         if not 0 <= fraction <= 1:
             raise ValueError("inverse_rate must return a time fraction in 0..1")
         return self.time.start + fraction * self.time.duration
+
+
+@dataclass(frozen=True)
+class _PassFront:
+    passes: tuple[HighlightPass, ...]
+    source_origin: float
+
+    def at(self, seconds: float, /) -> float:
+        t = seconds + self.source_origin
+        active = next((p for p in reversed(self.passes) if p.time.start <= t), self.passes[0])
+        return active.front(t)
+
+
+class _PassCrossings(_PassFront):
+    def crossings(self, position: float, /) -> tuple[Crossing, ...]:
+        events: list[Crossing] = []
+        for sweep in self.passes:
+            start, _ = sweep._edges(sweep.region)
+            if position != start and (arrival := sweep.arrival(position)) is not None:
+                events.append(Crossing(arrival - self.source_origin, -1 if sweep.reverse else 1))
+        return tuple(events)
+
+
+@dataclass(frozen=True)
+class _ProjectedFront:
+    span: HighlightPass
+    vertical: bool
+    cells: tuple[tuple[Box, Region, Region], ...]
+
+    def __call__(self, time: float) -> Vec2:
+        edge = self.span.front(time)
+        nearest = float("inf")
+        position = Vec2()
+        for cell, body, drawing in self.cells:
+            axis = drawing.left + (edge - body.left) * drawing.width / body.width
+            region = _sweep_axis(cell, self.vertical)
+            distance = max(region.left - axis, axis - region.right, 0)
+            if distance < nearest:
+                position = Vec2(cell.center, axis) if self.vertical else Vec2(axis, cell.middle)
+                nearest = distance
+        return position
 
 
 @dataclass(frozen=True)
@@ -643,6 +705,18 @@ class _GlyphPaint:
     highlights: tuple[_PaintLayers, ...]
 
 
+type _HighlightDrawing = tuple[
+    LyricTarget, PositionedText, int, Box, tuple[Highlight, ...], LinearGradient | None, Glow | None,
+]
+
+
+@dataclass(frozen=True)
+class _PreparedHighlights:
+    line: LyricLine
+    highlights: tuple[Highlight, ...]
+    render: Callable[[], tuple[LyricLine, dict[str, _GlyphPaint]]]
+
+
 @dataclass(frozen=True, kw_only=True)
 class LyricHighlights:
     """Build named union/priority/layer highlights with common visual objects.
@@ -780,16 +854,17 @@ class LyricHighlights:
         Pass times use original source seconds. A copied target's delay shifts
         both rendering and required_display; source timing spans stay unchanged.
         """
-        return self._bind(line, self._widths(line))[0]
+        return self._prepare_paint(line, self._widths(line)).render()[0]
 
     def _widths(self, line: LyricLine) -> dict[float, float]:
         layouts = (line.layout.body, *(reading.layout for reading in line.layout.ruby))
         sizes = {c.object.font_size for layout in layouts for c in layout.characters}
         return {s: _width(self.hook_feather, s, line.layout.script_height, f"{line.id}: hook_feather") for s in sizes}
 
-    def _bind(
+    def _prepare_paint(
         self, line: LyricLine, widths: dict[float, float],
-    ) -> tuple[LyricLine, dict[str, _GlyphPaint]]:
+    ) -> _PreparedHighlights:
+        """Reserve the time and resolve author brushes before constructing visual layers."""
         highlights = (
             self.highlights
             if isinstance(self.highlights, tuple)
@@ -805,9 +880,11 @@ class LyricHighlights:
             raise ValueError("sweep_angle requires horizontal lyrics")
         if self.sweep_angle and not automatic:
             raise ValueError("sweep_angle requires LyricHighlights.from_timing")
-        explicit_tilt = tan(radians(self.sweep_angle or 0))
-        italic_tilt = tan(radians(_ITALIC_SWEEP_ANGLE))
         drawings = tuple(line._glyph_regions(automatic=automatic))
+
+        by_unit: dict[int, list[Highlight]] = {}
+        for highlight in highlights:
+            by_unit.setdefault(highlight.unit, []).append(highlight)
 
         def shoulder(highlight: Highlight) -> float:
             return (
@@ -825,8 +902,7 @@ class LyricHighlights:
                     span.time.end + target.delay + shoulder(highlight),
                 )
                 for target, _, unit, _ in drawings
-                for highlight in highlights
-                if highlight.unit == unit
+                for highlight in by_unit.get(unit, ())
                 for span in highlight.passes
                 if span.time.duration > 0
             )
@@ -838,6 +914,41 @@ class LyricHighlights:
             end = max(line.lifetime.end, *(span.end for span in required))
             line = line.with_display(replace(line.lifetime, start=start, end=end))
             line = replace(line, required_display=(*line.required_display, *required))
+
+        def resolve_glyphs() -> Iterator[_HighlightDrawing]:
+            for target, character, unit, box in drawings:
+                chosen = tuple(by_unit.get(unit, ()))
+                if not chosen:
+                    continue
+                if target.role == "ruby":
+                    chosen = tuple(h for h in chosen if not isinstance(h, _SegmentHighlight) or h.reading in target.timing)
+                if isinstance(self.highlights, _TimingHighlights):
+                    chosen = tuple(self.highlights.for_target(h, target, character) for h in chosen)
+                chosen = tuple(
+                    replace(
+                        highlight,
+                        glow=_resolve_glow(highlight.glow, line, target),
+                        material=_resolve_material(highlight.material, line, target, character),
+                    )
+                    for highlight in chosen
+                )
+                before_material = _resolve_material(self.base_material, line, target, character)
+                base_glow = _resolve_glow(self.glow, line, target)
+                yield target, character, unit, box, chosen, before_material, base_glow
+
+        # Keep callbacks in source order, including on rows outside a preview.
+        return _PreparedHighlights(
+            line, highlights, partial(self._paint_glyphs, line, widths, highlights, tuple(resolve_glyphs())),
+        )
+
+    def _paint_glyphs(
+        self, line: LyricLine, widths: dict[float, float], highlights: tuple[Highlight, ...],
+        glyphs: tuple[_HighlightDrawing, ...],
+    ) -> tuple[LyricLine, dict[str, _GlyphPaint]]:
+        timing = self.highlights if isinstance(self.highlights, _TimingHighlights) else None
+        automatic = timing is not None
+        explicit_tilt = tan(radians(self.sweep_angle or 0))
+        italic_tilt = tan(radians(_ITALIC_SWEEP_ANGLE))
         replacements: dict[str, tuple[SceneObject, ...]] = {}
         paint: dict[str, _GlyphPaint] = {}
         aliases: dict[str, tuple[str, ...]] = {}
@@ -851,26 +962,15 @@ class LyricHighlights:
 
         collect(line)
 
+        # Each body glyph can have its own clearance and projected sweep range.
+        # Keep the layout map used for its paint so emitters share that geometry.
+        projections: dict[int, list[tuple[Box, Region, Region]]] = {}
+        front_targets: dict[str, FrontTarget] = {}
+
         def bind(
-            target: LyricTarget, character: PositionedText, unit: int, box: Box
+            target: LyricTarget, character: PositionedText, unit: int, box: Box,
+            chosen: tuple[Highlight, ...], before_material: LinearGradient | None, base_glow: Glow | None,
         ) -> None:
-            chosen = tuple(h for h in highlights if h.unit == unit)
-            if not chosen:
-                return
-            if target.role == "ruby":
-                chosen = tuple(h for h in chosen if not isinstance(h, _SegmentHighlight) or h.reading in target.timing)
-            if isinstance(self.highlights, _TimingHighlights):
-                chosen = tuple(self.highlights.for_target(h, target, character) for h in chosen)
-            chosen = tuple(
-                replace(
-                    highlight,
-                    glow=_resolve_glow(highlight.glow, line, target),
-                    material=_resolve_material(highlight.material, line, target, character),
-                )
-                for highlight in chosen
-            )
-            before_material = _resolve_material(self.base_material, line, target, character)
-            base_glow = _resolve_glow(self.glow, line, target)
             node = nodes[target.node_id]
             if node.clip is not None or node.material is not None or target.aliases:
                 raise ValueError(
@@ -899,6 +999,21 @@ class LyricHighlights:
                     box, character, slope, pivot_y,
                     single=source.start == character.start and source.end == character.end,
                 ), vertical)
+            # At the cell's mid-height the visible x is the projected edge
+            # minus the same shear used by the paint shader.
+            shift = slope * ((character.bounds.middle - pen.y) / scale.y - pivot_y) * scale.x
+            mid_axis = Region(draw_axis.left - shift, draw_axis.right - shift) if shift else draw_axis
+            if target.role == "character":
+                projections.setdefault(unit, []).append((character.bounds, body_axis, mid_axis))
+            if len(chosen) == 1:
+                passes = chosen[0].passes
+                provider = (_PassCrossings if all(p.rate is linear_rate or p.inverse_rate is not None
+                                                  or p.time.duration == 0 for p in passes) else _PassFront)
+                center = Vec2(character.bounds.center, character.bounds.middle)
+                axis = center.y if vertical else center.x
+                position = body_axis.left + (axis - mid_axis.left) * body_axis.width / mid_axis.width
+                front_targets[target.id] = FrontTarget(target.id, center, position,
+                    provider(passes, node.time_origin - target.delay), node.time_origin)
             base = _HighlightClipPlan(
                 chosen,
                 self.mode,
@@ -963,19 +1078,16 @@ class LyricHighlights:
                 ownership = replace(
                     base, highlight_id=None if highlight is None else highlight.id
                 )
-                piece = node.copy(id=identity)
-                if highlight is not None:
-                    piece = replace(piece, extrusion=None)
                 if highlight is None:
                     piece = replace(
-                        piece, state=self.base_paint.interpolate(piece.state, 1), material=before_material,
+                        node, id=identity, state=states[0], material=before_material,
                     )
                 else:
                     material = highlight.material
                     assert not callable(material) and not isinstance(material, Mapping)
                     piece = replace(
-                        piece,
-                        state=highlight.paint.interpolate(piece.state, 1),
+                        node, id=identity, extrusion=None,
+                        state=highlight.paint.interpolate(node.state, 1),
                         material=material,
                     )
                 feather = (
@@ -985,11 +1097,7 @@ class LyricHighlights:
                 )
                 drawings = tuple(
                     replace(
-                        piece.copy(
-                            id=identity
-                            if index == 0
-                            else f"{identity}/region:{index}"
-                        ),
+                        piece, id=identity if index == 0 else f"{identity}/region:{index}",
                         clip=_LyricPaintClip(
                             0,
                             0,
@@ -1045,7 +1153,6 @@ class LyricHighlights:
                                 front_color=self.front_color,
                             ),
                         )
-                    pieces.append(piece)
                     rim = self.secondary_outline if highlight is None else highlight.secondary_outline
                     glow = base_glow if highlight is None else highlight.glow
                     secondary = halo_layer = None
@@ -1056,16 +1163,20 @@ class LyricHighlights:
                                                before_outline=self.secondary_outline.color, before_gradient=None,
                                                front_color=None)
                         secondary = replace(
-                            piece.copy(id=f"{piece.id}/secondary-outline"),
+                            piece, id=f"{piece.id}/secondary-outline",
                             extrusion=None, material=None, filled=False, layer=piece.layer - 1, clip=rim_clip,
                             state=replace(piece.state, fill=rim.color, outline=rim.color, blur=0,
-                                          border=piece.state.border + rim.width, shadow=Vec2()),
+                                          border=piece.state.border + rim.width),
                         )
+                        # Cast the shadow from the outer silhouette, behind both strokes.
+                        if piece.state.shadow != Vec2():
+                            piece = replace(piece, state=replace(piece.state, shadow=Vec2()))
+                    pieces.append(piece)
+                    if secondary is not None:
                         pieces.append(secondary)
                     if isinstance(glow, Glow) and (not soften_glow or highlight is None):
-                        halo = piece.copy(id=f"{piece.id}/glow")
                         halo = replace(
-                            halo,
+                            piece, id=f"{piece.id}/glow",
                             extrusion=None,
                             clip=replace(
                                 piece.clip,
@@ -1101,9 +1212,6 @@ class LyricHighlights:
             aliases[node.id] = tuple(piece.id for piece in pieces[1:])
             replacements[node.id] = tuple(pieces)
 
-        for drawing in drawings:
-            bind(*drawing)
-
         def apply(node: SceneObject) -> SceneObject:
             if isinstance(node, ObjectGroup):
                 return replace(
@@ -1116,12 +1224,19 @@ class LyricHighlights:
                 )
             return node
 
+        for glyph in glyphs:
+            bind(*glyph)
         result = apply(line)
         assert isinstance(result, LyricLine)
         return replace(
             result,
+            fronts=tuple(
+                LyricFront(h.unit, span.time, _ProjectedFront(span, automatic and line.layout._vertical,
+                                                              tuple(projections[h.unit])))
+                for h in highlights if h.unit in projections for span in h.passes
+            ),
             targets=tuple(
-                replace(target, aliases=aliases.get(target.node_id, target.aliases))
+                replace(target, aliases=aliases.get(target.node_id, target.aliases), front=front_targets.get(target.id, target.front))
                 for target in line.targets
             ),
         ), paint
@@ -1235,16 +1350,19 @@ class HighlightArrival:
 
     def __call__(self, line: LyricLine, target: LyricTarget) -> tuple[TimeSpan, ...]:
         """Resolve this target's selected crossings and durations in absolute seconds."""
+        return self._intervals(line, target)
+
+    def _intervals(
+        self, line: LyricLine, target: LyricTarget, prepared: tuple[Highlight, ...] | None = None,
+    ) -> tuple[TimeSpan, ...]:
         geometry = _arrival_region(
             line, target, automatic=isinstance(self.highlights, _TimingHighlights),
         )
         if geometry is None:
             return ()
         unit_index, character, region = geometry
-        highlights = (
-            self.highlights
-            if isinstance(self.highlights, tuple)
-            else self.highlights(line)
+        highlights = prepared if prepared is not None else (
+            self.highlights if isinstance(self.highlights, tuple) else self.highlights(line)
         )
         if len({h.id for h in highlights}) != len(highlights):
             raise ValueError("duplicate highlight identities")

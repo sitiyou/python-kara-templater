@@ -24,7 +24,7 @@ python -m pip install .
 kara-templater examples/karaoke.ass karaoke.hook
 ```
 
-示例使用 1280 × 720 画布和 DejaVu Sans 字体，包含四个带振假名的计时音节。该命令会导出一个 60 fps 的 Hook 文件（`karaoke.hook`），按 `\k` 标记驱动走字（扫色）。
+示例使用 1280 × 720 画布和 DejaVu Sans 字体，包含四个带振假名的计时音节。该命令会导出一个按播放时间求值的 Hook 文件（`karaoke.hook`），按 `\k` 标记驱动走字（扫色）。
 
 想通过命令行调整唱前/唱后填充色、淡入淡出或音节脉冲，请参阅[命令行](guides/cli.md)。
 

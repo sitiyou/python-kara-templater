@@ -10,6 +10,7 @@ from .appearance import _DEFAULT_AFTER_FILL, _DEFAULT_BEFORE_FILL, PaintPair
 from .ass import Style
 from .composition import Color, Paint
 from .document_text import CueMarker
+from .fronts import FrontTarget, _FrontIcon
 from .geometry import Vec2, VectorPath, finite
 from .lyric_line import LyricLine
 from .lyrics.highlights import LyricGradient
@@ -69,6 +70,7 @@ class CueContent:
     width: float
     height: float
     ink_center_y: float | None = field(default=None, kw_only=True)
+    front_target: FrontTarget | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         finite(self.width, self.height, self.ink_center_y or 0)
@@ -370,6 +372,11 @@ def bind_cues(
     """
     _validate_bpm(bpm)
     markers = layout.source.cues if markers is None else markers
+    if not markers:
+        bounds = _union(tuple(item.bounds for item in layout.characters))
+        if bounds != layout.bounds or layout._cue_gradient_edge is not None:
+            layout = replace(layout, bounds=bounds, _cue_gradient_edge=None)
+        return CuedLayout(layout, (), (), ())
     if len({marker.id for marker in markers}) != len(markers):
         raise ValueError("duplicate cue identity")
     boundaries = {
@@ -458,11 +465,16 @@ def bind_cues(
         placement = CuePlacement(marker, content, preset, lifetime, position, context.host_height,
                                  context.host.font_size if context.host else None)
         placements.append(placement)
+        children = tuple(_stamp(node, origin) for node in content.objects)
+        if content.front_target is not None:
+            target = content.front_target
+            children = (_FrontIcon(id=target.id, lifetime=lifetime, children=children, target=target,
+                                   local_center=target.center, origin=origin),)
         group = ObjectGroup(
             id=identifier,
             lifetime=lifetime,
             state=VisualState(position=position),
-            children=tuple(_stamp(node, origin) for node in content.objects),
+            children=children,
             origin=origin,
         )
         (inline if marker.placement == "inline" else independent).append(group)
@@ -530,6 +542,8 @@ def _released[T: VisualNode](
             releases[time] = (
                 releases.get(time, Vec2()) + placement._advance(axis) * weight
             )
+    if not releases:
+        return node
     animations = list(node.animations)
     times = sorted(releases)
     for index, time in enumerate(times):
@@ -594,6 +608,11 @@ def bind_lyric_cues(
     the expanded body box; before a unit it moves ruby by the full width.
     """
     bound = bind_cues(layout.body, presets, markers=markers, bpm=bpm)
+    if not bound.inline:
+        bounds = _union((bound.text.bounds, *(ruby.layout.bounds for ruby in layout.ruby)))
+        if bound.text is not layout.body or layout.bounds != bounds:
+            layout = replace(layout, body=bound.text, bounds=bounds)
+        return CuedLyrics(layout, bound.cues, bound.inline, bound.independent)
     ruby_items: list[PositionedRuby] = []
     for ruby in layout.ruby:
         reservations = tuple(

@@ -1,6 +1,6 @@
 """Declarative controls and placement for composing built-in lyric effects."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from math import isfinite
 from re import fullmatch
@@ -9,7 +9,14 @@ from typing import Literal, cast, get_args
 from .composition import Color, Glow, SecondaryOutline
 from .cues import BarsCue, CueFactory, CuePreset, TextCue
 from .geometry import Vec2
-from .karaoke_cues import SignalCue, VolumeCue
+from .karaoke_cues import (
+    CueIcon,
+    SignalCue,
+    VolumeCue,
+    WipeCue,
+    _WipeDirection,
+    _WipeProgress,
+)
 from .karaoke_effects import (
     KaraokeDecoration,
     KaraokeEffects,
@@ -18,7 +25,7 @@ from .karaoke_effects import (
     KaraokeHighlight,
 )
 from .lyric_effects import LyricEcho
-from .lyric_line import LyricLine, LyricRule
+from .lyric_line import LyricLine, LyricRule, LyricTarget
 from .lyric_particles import LyricParticles, Petal, Sparkle
 from .lyrics.highlights import LyricGradient
 from .lyrics.placement import KaraokeRows, Layout
@@ -32,12 +39,14 @@ from .scene_animation import (
     Jump,
     ScalePulse,
     Slide,
+    StateAnimation,
     StatePatch,
+    TimeSpan,
     Tween,
 )
 
 type ComponentValue = str | bool | float
-type ComponentTarget = Literal["track", "body", "ruby"]
+type ComponentTarget = Literal["track", "body", "ruby", "cue_icon"]
 
 
 @dataclass(frozen=True)
@@ -88,8 +97,9 @@ class ComponentParameter:
 class EffectComponent:
     """An editable component's slot, permitted targets and parameter controls.
 
-    When repeatable is false, one selection occupies the slot per target.
-    A track-wide selection occupies its slot for both body and readings.
+    A non-repeatable selection occupies one slot per target. A track-wide
+    selection overlaps every target. Set slot_parameter to a non-live choice
+    to allocate a separate slot for each value, such as waiting and sung.
     """
 
     label: str
@@ -97,6 +107,13 @@ class EffectComponent:
     targets: tuple[ComponentTarget, ...] = ("track",)
     repeatable: bool = False
     parameters: Mapping[str, ComponentParameter] = field(default_factory=dict)
+    slot_parameter: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.slot_parameter is not None:
+            selector = self.parameters.get(self.slot_parameter)
+            if selector is None or selector.kind != "choice" or selector.live or selector.default not in selector.choices:
+                raise ValueError("slot_parameter must name a non-live choice with a declared default")
 
 
 @dataclass(frozen=True)
@@ -114,6 +131,19 @@ class ComponentSelection:
     values: Mapping[str, ComponentValue] = field(default_factory=dict)
     bindings: Mapping[str, str] = field(default_factory=dict)
     controls: Mapping[str, PaintControl] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class TemplateComponent:
+    """A template-owned control declaration and a builder for one lyric effect.
+
+    The builder receives the selection identity, target and resolved values
+    (including defaults, colors and live inputs). Register the same definition
+    with the editor and pass it to compose_track to reproduce saved selections.
+    """
+
+    spec: EffectComponent
+    build: Callable[[ComponentSelection, Mapping[str, ComponentValue | Color | PaintInput]], LyricEffect]
 
 
 def _number(label: str, default: float, lo: float, hi: float, unit: str = "",
@@ -209,7 +239,8 @@ def effect_components(*, script_height: int = 1080) -> dict[str, EffectComponent
             "after_outline": _color("Sung outline", "16192F"),
             "dual_outline": ComponentParameter("Sweep outline color", "boolean", True),
         }),
-        "outline": EffectComponent("Outer outline", "outer-stroke", parameters={
+        "outline": EffectComponent("Outer outline", "outer-stroke", slot_parameter="phase", parameters={
+            "phase": _choice("Timing", "waiting", "waiting", "sung"),
             "color": _color("Color", "1B233C"),
             "width": _number("Width", max(1, 3 * ratio), 0, max(1, 20 * ratio), pixel),
         }),
@@ -219,10 +250,13 @@ def effect_components(*, script_height: int = 1080) -> dict[str, EffectComponent
             "border": _number("Spread", max(1, 4 * ratio), 0, max(1, 32 * ratio), pixel, advanced=True),
             "opacity": _number("Opacity", 0.65, 0, 1, step=0.01),
         }),
-        "lyric-gradient": EffectComponent("Lyric gradient", "material", parameters={
+        "lyric-gradient": EffectComponent("Lyric gradient", "material", slot_parameter="phase", parameters={
             "start": _color("First color", "FFDC93"),
             "end": _color("Last color", "F49E70"),
             "axis": _choice("Direction", "y", "x", "y"),
+            "channel": _choice("Paint channel", "fill", "fill", "outline", "both"),
+            "start_position": _number("First stop", 0, 0, 1, step=0.01),
+            "end_position": _number("Last stop", 1, 0, 1, step=0.01),
             "phase": _choice("Timing", "sung", "waiting", "sung"),
         }),
         "extrusion": EffectComponent("Extruded letters", "extrusion", parameters={
@@ -259,23 +293,27 @@ def effect_components(*, script_height: int = 1080) -> dict[str, EffectComponent
             "duration": _number("Duration", 0.45, 0.05, 1.2, "s", step=0.01),
             "opacity": _number("Opacity", 0.35, 0, 0.9, step=0.01),
         }),
-        "jump": EffectComponent("Jump", "effects", glyphs, True, {
+        "shake": EffectComponent("Horizontal shake", "effects", (*glyphs, "cue_icon"), True, {
+            "amplitude": _number("Amplitude", 8 * ratio, 0, 100 * ratio, pixel),
+            "cycles": _number("Cycles", 2, 0.25, 12, step=0.25),
+        }),
+        "jump": EffectComponent("Jump", "effects", (*glyphs, "cue_icon"), True, {
             "height": _number("Height", max(1, 14 * ratio), 0, max(1, 100 * ratio), pixel),
         }),
         "scale-pulse": EffectComponent("Scale pulse", "effects", glyphs, True, {
             "scale": _number("Scale", 1.2, 0.5, 2.5, step=0.01),
         }),
-        "slide": EffectComponent("Slide", "entry", glyphs, parameters={
+        "slide": EffectComponent("Slide", "entry", glyphs, True, parameters={
             "offset": _number("Horizontal offset", -24, -200, 200, pixel),
             "duration": _number("Duration", 0.3, 0.01, 2, "s", step=0.01),
         }),
-        "fade-in": EffectComponent("Fade in", "entry", glyphs, parameters={
+        "fade-in": EffectComponent("Fade in", "entry", glyphs, True, parameters={
             "duration": _number("Duration", 0.3, 0.01, 2, "s", step=0.01),
         }),
-        "fade-out": EffectComponent("Fade out", "exit", glyphs, parameters={
+        "fade-out": EffectComponent("Fade out", "exit", glyphs, True, parameters={
             "duration": _number("Duration", 0.3, 0.01, 2, "s", step=0.01),
         }),
-        "drift-out": EffectComponent("Drift out", "exit", glyphs, parameters={
+        "drift-out": EffectComponent("Drift out", "exit", glyphs, True, parameters={
             "duration": _number("Duration", 0.35, 0.01, 2, "s", step=0.01),
             "offset": _number("Vertical offset", -16, -80, 80, pixel),
             "scale": _number("Scale", 0.96, 0.5, 2, step=0.01),
@@ -294,12 +332,28 @@ def effect_components(*, script_height: int = 1080) -> dict[str, EffectComponent
             "right_to_left": ComponentParameter("Right to left", "boolean", False, advanced=True),
         }),
     })
+    cue_timing = {
+        "duration": _number("Duration", 1.2, 0.2, 4, "s", step=0.01),
+        "placement": _choice("Placement", "independent", "inline", "independent"),
+    }
+    cue_color = _color("Color", "E8F4FF")
+    cue_shape = _choice("Icon", "circle", *get_args(CueIcon.__value__))
     for kind, label in (("bars", "Countdown bars"), ("volume", "Pulsing volume bars"),
-                        ("signal", "Countdown lamps"), ("text", "Text countdown")):
-        result[f"{kind}-cue"] = EffectComponent(label, "cue", parameters={
-            "duration": _number("Duration", 1.2, 0.2, 4, "s", step=0.01),
-            "color": _color("Color", "E8F4FF"),
-        })
+                        ("text", "Text countdown")):
+        result[f"{kind}-cue"] = EffectComponent(label, "cue", parameters={**cue_timing, "color": cue_color})
+    result["signal-cue"] = EffectComponent("Countdown lamps", "cue", parameters={
+        **cue_timing, "color": cue_color, "shape": cue_shape,
+        "direction": _choice("Order", "right_to_left", "left_to_right", "right_to_left"),
+        "transition": _number("Fade fraction", 0.67, 0, 1, step=0.01),
+    })
+    result["wipe-cue"] = EffectComponent("Color-wipe cue", "cue", parameters={
+        **cue_timing, "shape": cue_shape,
+        "count": ComponentParameter("Icon count", "integer", 1, (1, 32), 1),
+        "spacing": _number("Spacing", 0, 0, 128 * ratio, pixel),
+        "progress": _choice("Progress", "continuous", *get_args(_WipeProgress.__value__)),
+        "direction": _choice("Direction", "left_to_right", *get_args(_WipeDirection.__value__)),
+        "before": _color("Waiting color", "5B6173"), "after": _color("Sung color", "E8F4FF"),
+    })
     for kind, label in (("sparkle", "Sparkle emitter"), ("petal", "Falling petals")):
         result[kind] = EffectComponent(label, "particles", repeatable=True, parameters={
             "color": _color("Color", "FFD9EA"),
@@ -352,8 +406,19 @@ def _glyph_patch(target: Literal["character", "ruby"], patch: StatePatch) -> Lyr
     return apply
 
 
+def _onset_action(selection: ComponentSelection, animation: StateAnimation) -> LyricRule:
+    if selection.target == "cue_icon":
+        def center_arrival(line: LyricLine, target: LyricTarget) -> tuple[TimeSpan, ...]:
+            assert target.front is not None
+            return tuple(TimeSpan(t, t) for hit in target.front.arrivals(action=selection.id, occurrence="first")
+                         for t in (target.front.time_origin + hit.seconds,))
+        return LyricRule("cue_icon", center_arrival, animation, duration=.2, compose=True, hold=False)
+    return LyricRule("ruby" if selection.target == "ruby" else "character", "timing",
+                     animation, hold=False, compose=True)
+
+
 def compose_track(track: Track, selections: tuple[ComponentSelection, ...],
-                  *, script_height: int = 1080) -> Track:
+                  *, script_height: int = 1080, components: Mapping[str, TemplateComponent] | None = None) -> Track:
     """Apply editable components to a Track using normal lyric and scene builders.
 
     An existing KaraokeEffects provides defaults for its slots. Otherwise the
@@ -363,12 +428,16 @@ def compose_track(track: Track, selections: tuple[ComponentSelection, ...],
     of typography customization.
     """
     catalog = effect_components(script_height=script_height)
+    extensions = components or {}
+    if catalog.keys() & extensions.keys():
+        raise ValueError("template component IDs must be distinct from built-in IDs")
+    catalog.update((name, extension.spec) for name, extension in extensions.items())
     karaoke = next((effect for effect in track.effects if isinstance(effect, KaraokeEffects)),
                    KaraokeEffects(entry="none", exit="none", highlight="none"))
     other = [effect for effect in track.effects if not isinstance(effect, KaraokeEffects)]
     styles = list(track.styles)
     extra: list[LyricEffect] = []
-    occupied: set[tuple[str, ComponentTarget]] = set()
+    occupied: set[tuple[str, str | None, ComponentTarget]] = set()
     ids: set[str] = set()
     recipe_values: dict[str, object] = {}
     track_values: dict[str, object] = {}
@@ -376,17 +445,20 @@ def compose_track(track: Track, selections: tuple[ComponentSelection, ...],
         spec = catalog.get(selection.component)
         if spec is None or selection.target not in spec.targets:
             raise ValueError(f"invalid component or target {selection.component!r}/{selection.target}")
-        key = spec.slot, selection.target
-        target = selection.target
-        clash = not spec.repeatable and any(
-            slot == spec.slot and (scope == target or scope == "track" or target == "track")
-            for slot, scope in occupied
-        )
-        if not selection.id or selection.id in ids or clash:
-            raise ValueError(f"duplicate component ID or occupied slot: {selection.id!r}")
-        occupied.add(key)
-        ids.add(selection.id)
         values = _resolve(selection, spec)
+        partition = cast("str", values[spec.slot_parameter]) if spec.slot_parameter else None
+        target = selection.target
+        if not spec.repeatable:
+            if any(slot == spec.slot and part == partition and (scope == target or "track" in (target, scope))
+                   for slot, part, scope in occupied):
+                raise ValueError(f"occupied slot {spec.slot!r} for {selection.id!r}")
+            occupied.add((spec.slot, partition, target))
+        if not selection.id or selection.id in ids:
+            raise ValueError(f"duplicate component ID: {selection.id!r}")
+        ids.add(selection.id)
+        if extension := extensions.get(selection.component):
+            extra.append(extension.build(selection, values))
+            continue
         glyph_target = "ruby" if target == "ruby" else "character"
         match spec.slot:
             case "entry" | "exit" | "highlight" | "decoration":
@@ -401,10 +473,9 @@ def compose_track(track: Track, selections: tuple[ComponentSelection, ...],
                             cast("float", values.get("scale", 1)),
                         ),
                     }[selection.component]
-                    recipe_values[spec.slot] = "none"
                     extra.append(LyricRule(
                         target=glyph_target, anchor="enter" if entering else "exit",
-                        animation=animation, duration=cast("float", values["duration"]),
+                        animation=animation, duration=cast("float", values["duration"]), compose=True,
                     ))
                     continue
                 if selection.component.startswith("band-"):
@@ -433,6 +504,8 @@ def compose_track(track: Track, selections: tuple[ComponentSelection, ...],
                 recipe_values[property_name] = LyricGradient(
                     (cast("Color", values["start"]), cast("Color", values["end"])),
                     cast('Literal["x", "y"]', values["axis"]),
+                    positions=(cast("float", values["start_position"]), cast("float", values["end_position"])),
+                    channel=cast('Literal["fill", "outline", "both"]', values["channel"]),
                 )
             case "extrusion":
                 track_values["extrusion"] = Extrusion(
@@ -440,7 +513,8 @@ def compose_track(track: Track, selections: tuple[ComponentSelection, ...],
                     cast("Color", values["color"]), cast("Color", values["back"]),
                 )
             case "outer-stroke":
-                recipe_values["secondary_outline"] = SecondaryOutline(
+                property_name = "after_secondary_outline" if values["phase"] == "sung" else "secondary_outline"
+                recipe_values[property_name] = SecondaryOutline(
                     cast("Color", values["color"]), cast("float", values["width"]),
                 )
             case "typography":
@@ -466,14 +540,34 @@ def compose_track(track: Track, selections: tuple[ComponentSelection, ...],
                     alignment = cast('Literal["left", "center", "right", "alternating"]', values["alignment"])
                     track_values["layout"] = Layout(rows=cast("int", values["rows"]), alignment=alignment)
             case "cue":
-                color = cast("Color", values["color"])
-                cues: dict[str, CueFactory] = {
-                    "bars-cue": BarsCue(color=color), "volume-cue": VolumeCue(after=color),
-                    "signal-cue": SignalCue(color=color), "text-cue": TextCue(color=color),
-                }
+                cue_factory: CueFactory
+                if selection.component == "wipe-cue":
+                    cue_factory = WipeCue(
+                        count=cast("int", values["count"]), spacing=cast("float", values["spacing"]),
+                        shape=cast("CueIcon", values["shape"]),
+                        progress=cast("_WipeProgress", values["progress"]),
+                        direction=cast("_WipeDirection", values["direction"]),
+                        before=cast("Color", values["before"]), after=cast("Color", values["after"]),
+                    )
+                else:
+                    color = cast("Color", values["color"])
+                    if selection.component == "signal-cue":
+                        cue_factory = SignalCue(
+                            color=color, shape=cast("CueIcon", values["shape"]),
+                            direction=cast('Literal["left_to_right", "right_to_left"]', values["direction"]),
+                            transition=cast("float", values["transition"]),
+                        )
+                    else:
+                        cue_factory = {
+                            "bars-cue": BarsCue(color=color), "text-cue": TextCue(color=color),
+                            "volume-cue": VolumeCue(after=color),
+                        }[selection.component]
                 seconds = cast("float", values["duration"])
-                preset = CuePreset(factory=cues[selection.component], line_edge="above", duration=seconds, lead=seconds)
-                track_values.update(chapter_cue=selection.id, cues={**track.cues, selection.id: preset})
+                placement = values["placement"]
+                preset = CuePreset(factory=cue_factory, line_edge="above" if placement == "independent" else None,
+                                   duration=seconds, lead=seconds)
+                track_values.update(chapter_cue=selection.id, chapter_cue_placement=placement,
+                                    cues={**track.cues, selection.id: preset})
             case "particles":
                 color = cast("Color", values["color"])
                 size, duration = cast("float", values["size"]), cast("float", values["duration"])
@@ -497,14 +591,22 @@ def compose_track(track: Track, selections: tuple[ComponentSelection, ...],
                             count=cast("int", values["count"]), duration=cast("float", values["duration"]),
                             opacity=cast("float", values["opacity"]),
                         ))
+                    case "shake":
+                        from .wgsl_motion import wgsl_offset
+                        shake = wgsl_offset("""
+                            fn offset(p: f32, amplitude: f32, cycles: f32) -> vec2<f32> {
+                                return vec2<f32>(amplitude * sin(6.2831853 * p * cycles), 0.);
+                            }
+                        """, cast("float", values["amplitude"]), cast("float", values["cycles"]))
+                        extra.append(_onset_action(selection, shake))
                     case "jump":
                         height = values["height"]
                         assert isinstance(height, (int, float))
-                        extra.append(LyricRule(target=glyph_target, anchor="timing", animation=Jump(height)))
+                        extra.append(_onset_action(selection, Jump(height)))
                     case "scale-pulse":
                         scale = values["scale"]
                         assert isinstance(scale, (int, float))
-                        extra.append(LyricRule(target=glyph_target, anchor="timing", animation=ScalePulse(peak=scale)))
+                        extra.append(LyricRule(target=glyph_target, anchor="timing", animation=ScalePulse(peak=scale), compose=True))
                     case "tween-scale":
                         scale = cast("float", values["scale"])
                         extra.append(LyricRule(

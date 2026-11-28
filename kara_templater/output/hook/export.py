@@ -3,16 +3,17 @@
 import hashlib
 import json
 from array import array
-from collections import OrderedDict, defaultdict
+from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
-from heapq import merge
-from itertools import groupby
+from itertools import chain
 from math import ceil, floor, hypot, isfinite
 from pathlib import Path
+from struct import Struct
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 from typing import Protocol
 
+from ... import _text_native
 from ..._karaoke_motion import ZoomScale, _LyricShaderMotion
 from ..._karaoke_sprites import _ParticleMotion
 from ..._native_types import RasterImage
@@ -20,11 +21,20 @@ from ...easing import ProgressCurve
 from ...geometry import Affine2D, Vec2
 from ...lyrics.highlights import _FeatheredWipeClip
 from ...paint_fields import LinearGradient
-from ...scene import RectangleClip, RectangleKeyframes, SceneCompileError, _SweepClip
+from ...scene import (
+    RectangleClip,
+    RectangleKeyframes,
+    SceneCompileError,
+    VisualNode,
+    _SweepClip,
+)
+from ...scene_animation import VisualState
 from .bands import ColorBand, band_key, match_band, same_band_span, visible_windows
+from .clock import HookClock, next_shader_second, shader_seconds
+from .composed_motion import CHANNELS
 from .draws import DrawCommand, HookDrawResolver
 from .materials import MaterialPrograms
-from .motion import DrawSpan, ShaderInstance, iter_draw_spans
+from .motion import DrawSpan, GlyphMotionCache, ShaderInstance, continuous_draw_spans
 from .wipes import Wipe, match_wipe
 
 _WIDTH = 2048
@@ -33,7 +43,6 @@ _MAX_TILE_DRAWS = 1024
 _MAX_FRAME_DRAWS_PER_PIXEL = 128
 _FRAME_BUDGET_AREA = 1920 * 1080
 _GEOMETRY_CHANNELS = frozenset({"position", "scale", "rotation", "skew"})
-_COVERAGE_WINDOW_FRAMES = 8
 
 
 class _Writer(Protocol):
@@ -85,25 +94,34 @@ class _Atlas:
 
 
 class _HookRecordTable:
-    """Intern repeated frame, tile, material and draw records in one float texture."""
+    """Intern repeated timeline, tile, material and draw records in one float texture."""
 
-    def __init__(self) -> None:
+    def __init__(self, clock: HookClock) -> None:
+        self.clock = clock
         self.functions: dict[str, None] = {}
         self.paints: dict[str, int] = {}
         self.programs: dict[str, int] = {}
         self.materials = MaterialPrograms()
         self.has_materials = False
         self.has_feather = False
+        self.has_gradient = False
+        self.has_fixed_stroke = False
+        self.has_group_clip = False
         self.animated_colors = False
         self.has_motion = False
+        self.has_composed = False
         self.has_bands = False
         self.has_batches = False
         self.values = array("f")
         self.records: dict[bytes, int] = {}
+        # Material case numbers are finalized after all draws have been visited.
+        # Their records must never alias identical bytes used for geometry or paint.
+        self.material_invocations: dict[bytes, int] = {}
 
-    def add(self, *record: float) -> int:
+    def add(self, *record: float, material_invocation: bool = False) -> int:
+        pool = self.material_invocations if material_invocation else self.records
         packed = array("f", record).tobytes()
-        existing = self.records.get(packed)
+        existing = pool.get(packed)
         if existing is not None:
             return existing
         offset = len(self.values)
@@ -116,7 +134,7 @@ class _HookRecordTable:
         if padding:
             self.values.extend([0.0] * padding)
         self.values.frombytes(packed)
-        self.records[packed] = offset
+        pool[packed] = offset
         return offset
 
 
@@ -132,6 +150,7 @@ def _ramp_record(table: _HookRecordTable, mat: LinearGradient | None, kind: int)
     )
     if ramp is None:
         return -1
+    table.has_gradient = True
     return table.add(
         len(ramp.stops),
         *(
@@ -192,6 +211,7 @@ def _plane_record(
         )
     fixed = -1
     if draw.fixed_stroke is not None and kind in (1, 2):
+        table.has_fixed_stroke = True
         stroke = draw.fixed_stroke
         fx, fy, fw, fh, _, _, face = stroke.face
         mask = table.add(fx, fy, fw, fh, *atlas.add(fw, fh, face))
@@ -211,7 +231,7 @@ def _plane_record(
     materials = -1
     if draw.material_effects:
         try:
-            materials = table.materials.record(draw, kind, table.add, *table.values[:3])
+            materials = table.materials.record(draw, kind, table.add, table.clock)
         except (ValueError, OverflowError) as error:
             raise SceneCompileError(str(error), object_id=draw.object_id) from error
     paint = _paint_record(table, draw, kind, color, stops, feather, custom, materials)
@@ -229,6 +249,7 @@ def _draw_state_record(
     banded: bool,
     mode: int,
 ) -> tuple[float, ...]:
+    table.has_group_clip |= inherited >= 0
     table.has_motion |= motion >= 0
     table.has_bands |= banded
     m = draw.transform
@@ -296,21 +317,41 @@ type _IndexedPlane = tuple[int, _Plane, RasterImage, float]
 def _band_spans(
     band: ColorBand, spans: dict[int, list[DrawSpan]],
 ) -> dict[int, list[_SpanPaint]]:
-    representative = min(band.orders)
-    phases: dict[tuple[int, int], dict[int, DrawSpan]] = defaultdict(dict)
+    phases: dict[tuple[float, float], dict[int, DrawSpan]] = defaultdict(dict)
     for order, stream in spans.items():
         for span in stream:
-            phases[span.first_frame, span.stop_frame][order] = span
+            phases[span.first, span.stop][order] = span
     streams: dict[int, list[_SpanPaint]] = defaultdict(list)
+    positions = {order: i for i, order in enumerate(band.orders)}
+    layouts = {(0, len(band.orders)): band}
     for _, active in sorted(phases.items()):
-        first = active.get(representative)
-        if (first is not None and len(active) == len(band.orders)
-                and all(same_band_span(first, span) for order, span in active.items() if order != representative)):
-            strips = tuple(active[order] for order in band.orders)
-            streams[representative].append((first, _BandedSpan(band, strips)))
-        else:
-            for order, span in active.items():
-                streams[order].append((span, None))
+        pending = sorted(active)
+        # Drawing order must survive a strip with a different silhouette.
+        # Fuse only adjacent commands covering adjacent slots of the band.
+        i = 0
+        while i < len(pending):
+            representative = pending[i]
+            first = active[representative]
+            stop = i + 1
+            low = high = positions[representative]
+            while stop < len(pending) and pending[stop] == pending[stop - 1] + 1:
+                other = pending[stop]
+                index = positions[other]
+                if index not in (low - 1, high + 1) or not same_band_span(first, active[other]):
+                    break
+                low, high = min(low, index), max(high, index)
+                stop += 1
+            paint = None
+            if stop > i + 1:
+                key = (low, high + 1)
+                if key not in layouts:
+                    layouts[key] = ColorBand(tuple(
+                        (time, (*edges[:2], *edges[low + 2:high + 4])) for time, edges in band.keys
+                    ), band.orders[low:high + 1])
+                layout = layouts[key]
+                paint = _BandedSpan(layout, tuple(active[order] for order in layout.orders))
+            streams[representative].append((first, paint))
+            i = stop
     return streams
 
 
@@ -325,7 +366,51 @@ def _texture(
     out.write(b"00" * (rows * stride - len(data)) + b"\n\n")
 
 
-def _motion_record(table: _HookRecordTable, span: DrawSpan, fps: int, origin: int) -> int:
+def _curve_record(table: _HookRecordTable, curve: int | ProgressCurve | ZoomScale) -> int:
+    if isinstance(curve, ZoomScale):
+        return 8 + table.add(curve.note, curve.duration, curve.exponent)
+    if isinstance(curve, ProgressCurve):
+        return -4 - table.add(len(curve.knots), *(v for knot in curve.knots for v in knot))
+    return curve
+
+
+def _local_pose(table: _HookRecordTable, pose: VisualState) -> int:
+    return table.add(
+        pose.position.x, pose.position.y, pose.scale.x, pose.scale.y,
+        pose.skew.x, pose.skew.y, pose.rotation, pose.opacity, pose.border,
+        pose.fill.red / 255, pose.fill.green / 255, pose.fill.blue / 255,
+        pose.outline.red / 255, pose.outline.green / 255, pose.outline.blue / 255,
+    )
+
+
+def _composition_record(table: _HookRecordTable, span: DrawSpan) -> int:
+    layers = []
+    colors = 0
+    for layer in span.composed:
+        invocations = []
+        for call in layer.invocations:
+            program = call.program
+            table.functions[program.functions] = None
+            kind = table.programs.setdefault(program.source, len(table.programs))
+            args = table.add(*program.parameters) if program.parameters else -1
+            writes = sum(1 << i for i, name in enumerate(CHANNELS) if name in program.channels)
+            invocations.append(table.add(
+                kind, args, _local_pose(table, call.captured) if call.captured is not None else -1,
+                writes, call.start, call.duration,
+                program.progress_scale, program.progress_offset, _curve_record(table, call.rate),
+                table.clock.boundary(call.start + call.duration),
+            ))
+        captures = tuple(invocations)
+        layers.append(table.add(_local_pose(table, layer.base), len(captures), *captures))
+    for call in span.composed[-1].invocations:
+        colors |= int("fill" in call.program.channels) | 2 * int("outline" in call.program.channels)
+    table.has_composed = True
+    return table.add(0, 0, 0, -3, table.add(len(layers), colors, *layers))
+
+
+def _motion_record(table: _HookRecordTable, span: DrawSpan) -> int:
+    if span.composed:
+        return _composition_record(table, span)
     instance = span.shader
     if instance is not None:
         program = instance.program
@@ -363,8 +448,8 @@ def _motion_record(table: _HookRecordTable, span: DrawSpan, fps: int, origin: in
                base.outline.red/255, base.outline.green/255, base.outline.blue/255) if colors else ()),
         )
         return table.add(
-            instance.start * fps - origin,
-            instance.duration * fps,
+            instance.start,
+            instance.duration,
             0,
             -1,
             binding,
@@ -372,18 +457,12 @@ def _motion_record(table: _HookRecordTable, span: DrawSpan, fps: int, origin: in
     motion = span.motion
     if motion is None:
         return -1
-    curve = motion.curve
-    if isinstance(curve, ZoomScale):
-        curve = 8 + table.add(curve.note, curve.duration, curve.exponent)
-    elif isinstance(curve, ProgressCurve):
-        curve = table.add(len(curve.knots), *(v for knot in curve.knots for v in knot))
-        # Negative indices distinguish shared knot tables from the built-in rates.
-        curve = -4 - curve
+    curve = _curve_record(table, motion.curve)
     m = motion.end_state.transform
     end = table.add(m.a, m.b, m.c, m.d, m.tx, m.ty, motion.end_state.opacity)
     return table.add(
-        motion.start * fps - origin,
-        motion.duration * fps,
+        motion.start,
+        motion.duration,
         motion.peak_progress,
         curve,
         end,
@@ -407,14 +486,21 @@ def _tiles(
     padding: float = 0,
 ) -> Iterator[int]:
     x, y, w, h, *_ = image
-    corners = [
-        (m.a * s + m.c * t + m.tx, m.b * s + m.d * t + m.ty)
-        for m in transforms
-        for s in (x, x + w)
-        for t in (y, y + h)
-    ]
-    xs, ys = zip(*corners, strict=True)
-    yield from _tiles_in_bounds(min(xs), min(ys), max(xs), max(ys), cols, rows, padding)
+    right, bottom = x + w, y + h
+    left_min = top_min = float("inf")
+    right_max = bottom_max = -float("inf")
+    for m in transforms:
+        # Each screen axis is linear in the two local coordinates. Its
+        # coefficients pick the opposite corners that bound that axis.
+        ax, bx = (x, right) if m.a >= 0 else (right, x)
+        ay, by = (y, bottom) if m.c >= 0 else (bottom, y)
+        cx, dx = (x, right) if m.b >= 0 else (right, x)
+        cy, dy = (y, bottom) if m.d >= 0 else (bottom, y)
+        left_min = min(left_min, m.a * ax + m.c * ay + m.tx)
+        right_max = max(right_max, m.a * bx + m.c * by + m.tx)
+        top_min = min(top_min, m.b * cx + m.d * cy + m.ty)
+        bottom_max = max(bottom_max, m.b * dx + m.d * dy + m.ty)
+    yield from _tiles_in_bounds(left_min, top_min, right_max, bottom_max, cols, rows, padding)
 
 
 def _particle_tiles(
@@ -446,88 +532,89 @@ def _particle_tiles(
     )
 
 
-def _timeline(
+# Process-local transport to the native timeline linker. Each span header
+# precedes its tile/record/plane triples; no Python draw objects cross the pipe.
+_SPAN_HEADER = Struct("=ddiI")
+_TILE_COMMAND = Struct("=iii")
+
+
+type _SpanGroups = list[tuple[int, bytes]]
+
+
+def _lower_draws(
     frames: HookDrawResolver,
     atlas: _Atlas,
     table: _HookRecordTable,
-    fps: int,
-    origin: int,
-    count: int,
     cols: int,
     rows: int,
-) -> int:
-    pose_windows: OrderedDict[tuple[object, ...], tuple[Affine2D, ...]] = OrderedDict()
-
-    def motion_poses(instance: ShaderInstance, first: int, stop: int) -> tuple[Affine2D, ...]:
-        if not isinstance(instance.program, _LyricShaderMotion):
-            return instance.transforms(fps, first, stop)
-        # Built-in motion geometry ignores paint and opacity. The same
-        # animation on the face, outline and glow can share sampled bounds.
-        base = instance.base
-        key = (instance.program, instance.start, instance.duration, first, stop,
-               instance.outer.transform, base.position, base.scale, base.skew, base.rotation,
-               instance.inner.transform)
-        poses = pose_windows.get(key)
-        if poses is None:
-            poses = pose_windows[key] = instance.transforms(fps, first, stop)
-            if len(pose_windows) > 8192:
-                pose_windows.popitem(last=False)
-        return poses
-
+    sample: float | None, callback_fps: float | None, intervals: list[tuple[int, int]],
+) -> bytes:
+    clock = table.clock
+    glyph_motion = GlyphMotionCache()
+    coverage_poses: dict[tuple[object, ...], tuple[Affine2D, ...]] = {}
     def events(
         order: int, stream: Iterator[_SpanPaint],
-    ) -> Iterator[tuple[int, int, DrawSpan | None, tuple[Affine2D, ...], _BandedSpan | None]]:
+    ) -> Iterator[tuple[int, DrawSpan, tuple[Affine2D, ...], _BandedSpan | None]]:
         for span, band in stream:
             instance = span.shader
-            if (instance is not None and instance.program.channels & _GEOMETRY_CHANNELS
-                    and not isinstance(instance.program, _ParticleMotion)):
-                # The Hook plays on this same output grid. Evaluate a pose
-                # once per frame and reuse its bounds for every paint plane.
-                for first in range(span.first_frame, span.stop_frame, _COVERAGE_WINDOW_FRAMES):
-                    stop = min(first + _COVERAGE_WINDOW_FRAMES, span.stop_frame)
-                    yield first - origin, order, span, motion_poses(instance, first, stop), band
-            else:
-                yield span.first_frame - origin, order, span, (), band
-            yield span.stop_frame - origin, order, None, (), None
+            bounds = ()
+            if (instance is not None and isinstance(instance.program, _LyricShaderMotion)
+                    and (coverage := instance.program.coverage) is not None):
+                program = instance.program
+                if min(program.progress_offset, program.progress_offset + program.progress_scale) >= 0 and max(
+                    program.progress_offset, program.progress_offset + program.progress_scale,
+                ) <= 1:
+                    outer, inner = instance.outer.transform, instance.inner.transform
+                    # Catalog motion bounds depend on geometry alone. Paint aliases of
+                    # a glyph share its motion and affine basis but carry different inks.
+                    base = instance.base
+                    key = (coverage, outer, inner, base.position, base.scale, base.skew, base.rotation)
+                    cached = coverage_poses.get(key)
+                    if cached is None:
+                        cached = coverage_poses[key] = tuple(outer @ pose @ inner for pose in coverage(base))
+                    bounds = cached
+            yield order, span, bounds, band
 
-    def draw_spans(order: int, *, fused_wipe: bool = False) -> Iterator[DrawSpan]:
+    def draw_spans(
+        order: int, *, fused_wipe: bool = False,
+        band_window: tuple[tuple[float, float], ...] | None = None,
+    ) -> Iterator[DrawSpan]:
         leaf = frames.leaves[order]
+        if sample is not None:
+            draw = frames.draw_at(leaf, sample)
+            return iter((DrawSpan(clock.start, clock.end, draw),)) if draw is not None else iter(())
         clip = leaf.node.clip
-        if (not fused_wipe and isinstance(clip, RectangleClip)
-                and isinstance(clip.deform, RectangleKeyframes)):
-            return iter_draw_spans(
-                frames, leaf, fps, origin, origin + count,
-                visible=tuple(
-                    (a + origin, b + origin)
-                    for a, b in visible_windows(clip.deform, leaf.node.time_origin, fps, origin, count)
-                ),
-            )
-        return iter_draw_spans(frames, leaf, fps, origin, origin + count)
+        visible = band_window if band_window is not None else (
+            tuple(visible_windows(clip.deform, leaf.node.time_origin, clock))
+            if not fused_wipe and isinstance(clip, RectangleClip) and isinstance(clip.deform, RectangleKeyframes)
+            else None
+        )
+        return continuous_draw_spans(frames, leaf, clock.start, clock.end, cache=glyph_motion,
+                                     visible=visible, callback_fps=callback_fps)
 
     def clip_track(
-        keys: RectangleKeyframes, start: float, edge: int | None = None
+        keys: RectangleKeyframes, node: VisualNode, edge: int | None = None,
     ) -> int:
+        times = tuple(node.time_origin + time for time, _ in keys.keyframes)
         return table.add(
-            len(keys.keyframes),
-            *(
-                value
-                for time, bounds in keys.keyframes
-                for value in (
-                    (start + time) * fps - origin,
-                    table.add(*bounds) if edge is None else bounds[edge],
-                )
-            ),
+            len(times),
+            *(value for time, (_, bounds) in zip(times, keys.keyframes, strict=True)
+              for value in (time, table.add(*bounds) if edge is None else bounds[edge])),
         )
 
-    start, end = origin / fps, (origin + count) / fps
+    start, end = clock.start, clock.end
     streams = []
     wipes: dict[int, Wipe] = {}
-    band_tracks: dict[int, int] = {}
+    band_tracks: dict[tuple[int, ...], int] = {}
     clip_rows: dict[int, tuple[int, int]] = {}
 
     def track_rows(order: int) -> None:
         clip = frames.leaves[order].node.clip
         if not isinstance(clip, RectangleClip) or clip.space != "local":
+            return
+        if clip.deform is not None and not isinstance(clip.deform, RectangleKeyframes):
+            # Callable bounds may move anywhere in the mask. The constructor
+            # rectangle is only a placeholder until the output clock is known.
             return
         top, bottom = clip.top, clip.bottom
         if isinstance(clip.deform, RectangleKeyframes):
@@ -538,46 +625,50 @@ def _timeline(
         if isfinite(top) and isfinite(bottom):
             clip_rows[order] = floor(top), ceil(bottom)
 
-    i = 0
-    while i < len(frames.leaves):
-        leaf = frames.leaves[i]
-        if leaf.end > start - 1e-9 and leaf.start < end + 1e-9:
-            key = band_key(leaf)
-            if key:
-                j = i + 1
-                while j < len(frames.leaves) and band_key(frames.leaves[j]) == key:
-                    j += 1
-                orders = tuple(range(i, j))
-                band = match_band(frames.leaves, orders)
-                if band is not None:
-                    per_order = _band_spans(band, {order: list(draw_spans(order)) for order in orders})
-                    streams.extend(events(order, iter(spans)) for order, spans in per_order.items())
-                    for order in per_order:
-                        track_rows(order)
-                    i = j
-                    continue
-            if i + 1 < len(frames.leaves):
-                wipe = match_wipe(leaf, frames.leaves[i + 1])
-                if wipe is not None:
-                    i += 1
-                    wipes[i] = wipe
-            if i not in wipes:
-                track_rows(i)
-            streams.append(events(i, ((span, None) for span in draw_spans(i, fused_wipe=i in wipes))))
-        i += 1
-    stream = merge(*streams, key=lambda event: event[:2])
-    active_tiles: dict[int, tuple[int, ...]] = {}
-    tile_draws: list[dict[int, tuple[int, int]]] = [{} for _ in range(cols * rows)]
+    if sample is not None:
+        for order in frames.active_orders(sample):
+            streams.append(events(order, ((span, None) for span in draw_spans(order))))
+    for first_order, stop_order in intervals:
+        i = first_order
+        while sample is None and i < stop_order:
+            leaf = frames.leaves[i]
+            if leaf.end > start - 1e-9 and leaf.start < end + 1e-9:
+                key = band_key(leaf)
+                if key:
+                    j = i + 1
+                    while j < stop_order and band_key(frames.leaves[j]) == key:
+                        j += 1
+                    orders = tuple(range(i, j))
+                    band = match_band(frames.leaves, orders)
+                    if band is not None:
+                        envelope = RectangleKeyframes(tuple(
+                            (time, (edges[2], edges[0], edges[-1], edges[1]))
+                            for time, edges in band.keys
+                        ))
+                        window = tuple(visible_windows(envelope, leaf.node.time_origin, clock))
+                        per_order = _band_spans(band, {
+                            order: list(draw_spans(order, band_window=window)) for order in orders
+                        })
+                        streams.extend(events(order, iter(spans)) for order, spans in per_order.items())
+                        for order in per_order:
+                            track_rows(order)
+                        i = j
+                        continue
+                if i + 1 < stop_order:
+                    wipe = match_wipe(leaf, frames.leaves[i + 1])
+                    if wipe is not None:
+                        i += 1
+                        wipes[i] = wipe
+                if i not in wipes:
+                    track_rows(i)
+                streams.append(events(i, ((span, None) for span in draw_spans(i, fused_wipe=i in wipes))))
+            i += 1
     clip_records: dict[int, int] = {}
     inherited_records: dict[str, int] = {}
     group_masks: dict[str, int] = {}
-    timelines = [[0, -1] for _ in tile_draws]
-    width, height = frames.resolution
-    frame_budget = min(width * height, _FRAME_BUDGET_AREA) * _MAX_FRAME_DRAWS_PER_PIXEL
-    tile_areas = [min(_TILE, width - x * _TILE) * min(_TILE, height - y * _TILE)
-                  for y in range(rows) for x in range(cols)]
-    tile_counts = [0] * len(tile_draws)
-    pixel_checks = 0
+
+    last_order = -1
+    paint_planes: dict[tuple[object, ...], list[_IndexedPlane]] = {}
 
     def index_planes(
         order: int, span: DrawSpan, band: _BandedSpan | None,
@@ -589,27 +680,32 @@ def _timeline(
         clip_motion = clip_records.get(order, -1)
         band_track = -1
         if band is not None:
-            band_track = band_tracks.get(order, -1)
+            band_track = band_tracks.get(band.layout.orders, -1)
             if band_track < 0:
-                band_track = band_tracks[order] = table.add(
-                    len(band.layout.keys),
-                    *(value for time, bounds in band.layout.keys
-                      for value in ((node.time_origin + time) * fps - origin, table.add(*bounds))),
+                keys = band.layout.keys
+                times = tuple(node.time_origin + time for time, _ in keys)
+                band_track = band_tracks[band.layout.orders] = table.add(
+                    len(keys),
+                    *(value for time, (_, bounds) in zip(times, keys, strict=True)
+                      for value in (time, table.add(*bounds))),
                 )
         elif span.clip_keys and clip_motion < 0:
             clip_motion = clip_track(
-                span.clip_keys, node.time_origin, wipe.edge if wipe else None
+                span.clip_keys, node, wipe.edge if wipe else None
             )
             clip_records[order] = clip_motion
         inherited = inherited_records.get(node.id, -1)
         inherited_clips = frames.group_clips.get(node.id, ())
-        if inherited < 0 and inherited_clips:
+        if sample is not None and draw.inherited_clips:
+            masks = [table.add(table.add(*rect.bounds), -1) for rect in draw.inherited_clips]
+            inherited = table.add(len(masks), *masks)
+        elif inherited < 0 and inherited_clips:
             masks = []
             for group, rect in inherited_clips:
                 if group.id not in group_masks:
                     base = table.add(rect.left, rect.top, rect.right, rect.bottom)
                     track = (
-                        clip_track(rect.deform, group.time_origin)
+                        clip_track(rect.deform, group)
                         if isinstance(rect.deform, RectangleKeyframes)
                         else -1
                     )
@@ -626,9 +722,18 @@ def _timeline(
             mode = 1 if round((1 - draw.opacity * draw.face_opacity) * 255) == 0 else -1
             variants.append(span.alternate_masks)
         state = _draw_state_record(
-            table, draw, _motion_record(table, span, fps, origin), clip_motion,
+            table, draw, _motion_record(table, span), clip_motion,
             inherited, sweep, wipe, band is not None, mode,
         )
+        nonlocal last_order
+        if last_order != order:
+            paint_planes.clear()
+            last_order = order
+        # The pose record changes independently of the tinted bitmap and pen.
+        # Include band paint only when its animation has been resolved per strip.
+        paint = (draw.mask_planes, span.alternate_masks, draw.face_opacity, draw.border, draw.fixed_stroke)
+        if band is None and (reused := paint_planes.get(paint)) is not None:
+            return state, reused
         planes = []
         for variant, images in enumerate(variants):
             for index, image in enumerate(images):
@@ -648,127 +753,187 @@ def _timeline(
                 record = _plane_record(table, atlas, draw, image, sweep, wipe, band_paint)
                 padding = draw.border + 4 * stroke.sigma + 1 if stroke and image[4] in (1, 2) else 0
                 planes.append((variant, record, indexed_image, padding))
+        if band is None:
+            paint_planes[paint] = planes
         return state, planes
 
-    indexed: dict[int, tuple[DrawSpan, tuple[float, ...], list[_IndexedPlane]]] = {}
-    for i, changes in groupby(stream, key=lambda event: event[0]):
-        if i == count:
-            break
-        dirty: set[int] = set()
-        for _, order, span, poses, band in changes:
-            for tile in active_tiles.pop(order, ()):
-                del tile_draws[tile][order]
-                dirty.add(tile)
-            if span is None:
-                indexed.pop(order, None)
-                continue
-            draw = span.draw
-            transforms = (
-                (draw.transform,)
-                if span.motion is None
-                else (draw.transform, span.motion.end_state.transform)
-            )
-            previous = indexed.get(order)
-            if previous is None or previous[0] is not span:
-                previous = indexed[order] = (span, *index_planes(order, span, band))
-            _, state, planes = previous
-            batch: dict[int, tuple[list[_Plane], list[_Plane]]] = defaultdict(lambda: ([], []))
-            for variant, record, indexed_image, padding in planes:
-                if poses:
-                    tiles = _tiles(indexed_image, poses, cols, rows, padding + 1)
-                elif span.shader and isinstance(span.shader.program, _ParticleMotion):
-                    tiles = _particle_tiles(span.shader, span.shader.program, indexed_image, cols, rows, padding)
-                else:
-                    tiles = _tiles(indexed_image, transforms, cols, rows, padding)
-                for tile in tiles:
-                    batch[tile][variant].append(record)
-            active_tiles[order] = tuple(batch)
-            for tile, (primary, alternate) in batch.items():
+    spans = bytearray()
+    for order, span, poses, band in chain.from_iterable(streams):
+        draw = span.draw
+        composed_geometry = any(
+            invocation.program.channels & _GEOMETRY_CHANNELS
+            for layer in span.composed for invocation in layer.invocations
+        )
+        transforms = (
+            (draw.transform,)
+            if span.motion is None
+            else (draw.transform, span.motion.end_state.transform)
+        )
+        state, planes = index_planes(order, span, band)
+        batch: dict[int, tuple[list[_Plane], list[_Plane]]] = defaultdict(lambda: ([], []))
+        for variant, record, indexed_image, padding in planes:
+            if poses:
+                tiles = _tiles(indexed_image, poses, cols, rows, padding + 1)
+            elif span.shader and isinstance(span.shader.program, _ParticleMotion):
+                tiles = _particle_tiles(span.shader, span.shader.program, indexed_image, cols, rows, padding)
+            elif span.shader and span.shader.program.channels & _GEOMETRY_CHANNELS:
+                # An opaque shader program can change a pose between any
+                # two times. Use full conservative coverage until it has bounds.
+                tiles = range(cols * rows)
+            elif composed_geometry:
+                tiles = range(cols * rows)
+            else:
+                tiles = _tiles(indexed_image, transforms, cols, rows, padding)
+            for tile in tiles:
+                batch[tile][variant].append(record)
+        # Adjacent tiles usually contain the very same paint planes. Encode
+        # one command for each distinct batch and share its address.
+        commands_by_planes: dict[tuple[tuple[_Plane, ...], tuple[_Plane, ...]], int] = {}
+        spans.extend(_SPAN_HEADER.pack(span.first, span.stop, order, len(batch)))
+        for tile, (primary, alternate) in batch.items():
+            key = tuple(primary), tuple(alternate)
+            record = commands_by_planes.get(key)
+            if record is None:
                 if span.alternate_masks is None and len(primary) == 1:
                     record = table.add(*primary[0], *state)
                 else:
                     table.has_batches = True
-                    # Negative tags point to the shared state of a set of planes.
-                    # The -4 bias keeps aligned float32 addresses exact above 2**24.
                     record = table.add(
                         -4 - table.add(*state), len(primary), len(alternate),
                         *(table.add(*plane) for plane in (*primary, *alternate)),
                     )
-                tile_draws[tile][order] = record, len(primary) + len(alternate)
-                dirty.add(tile)
-        for tile in dirty:
-            draws = tile_draws[tile]
-            commands = [draws[order][0] for order in sorted(draws)]
-            count_in_tile = sum(planes for _, planes in draws.values())
-            if count_in_tile > _MAX_TILE_DRAWS:
-                heaviest = frames.leaves[max(draws, key=lambda order: draws[order][1])].node
-                raise SceneCompileError(
-                    f"Hook GPU work budget exceeded at {(origin + i) / fps:g}s: "
-                    f"tile ({tile % cols}, {tile // cols}) has {count_in_tile} draw "
-                    f"candidates (limit {_MAX_TILE_DRAWS}). Reuse masks or bound motion coverage.",
-                    object_id=heaviest.id, origin=heaviest.origin,
-                )
-            pixel_checks += (count_in_tile - tile_counts[tile]) * tile_areas[tile]
-            tile_counts[tile] = count_in_tile
-            record = table.add(len(commands), *commands) if commands else -1
-            timeline = timelines[tile]
-            if i == 0:
-                timeline[1] = record
-            elif record != timeline[-1]:
-                timeline.extend((i, record))
-        if pixel_checks > frame_budget:
-            raise SceneCompileError(
-                f"Hook GPU work budget exceeded at {(origin + i) / fps:g}s: "
-                f"{pixel_checks:,} per-pixel draw candidates (limit {frame_budget:,}). "
-                "Reuse masks or bound motion coverage."
-            )
-    return table.add(
-        *(
-            table.add(len(t) // 2, *t) if len(t) > 2 or t[1] >= 0 else -1
-            for t in timelines
-        )
+                commands_by_planes[key] = record
+            spans.extend(_TILE_COMMAND.pack(tile, record, len(primary) + len(alternate)))
+    return bytes(spans)
+
+
+def _finish_index(frames: HookDrawResolver, table: _HookRecordTable, groups: _SpanGroups) -> int:
+    width, height = frames.resolution
+    cols = ceil(width / _TILE)
+    start, end = table.clock.start, table.clock.end
+    frame_budget = min(width * height, _FRAME_BUDGET_AREA) * _MAX_FRAME_DRAWS_PER_PIXEL
+    encoded, directory, error = _text_native.hook_tile_index(
+        groups, width, height, _TILE, len(table.values), _MAX_TILE_DRAWS, frame_budget, start, end,
     )
+    if error is not None:
+        time, tile, owner, count = error
+        if tile >= 0:
+            node = frames.leaves[owner].node
+            raise SceneCompileError(
+                f"Hook GPU work budget exceeded at {time:g}s: "
+                f"tile ({tile % cols}, {tile // cols}) has {count} draw candidates (limit {_MAX_TILE_DRAWS}). "
+                "Reuse masks or bound motion coverage.", object_id=node.id, origin=node.origin,
+            )
+        raise SceneCompileError(
+            f"Hook GPU work budget exceeded at {time:g}s: {count:,} per-pixel draw candidates "
+            f"(limit {frame_budget:,}). Reuse masks or bound motion coverage."
+        )
+    table.values.frombytes(encoded)
+    return directory
 
 
-def export_hook(
+def export_continuous_hook(
     frames: HookDrawResolver,
     path: Path,
-    fps: int,
     start: float,
     duration: float | None,
     *,
-    resources: bool = False,
-    max_bytes: int | None = None,
+    resources: bool,
+    source_fps: float | None = None,
+    callback_fps: float | None = None,
+    max_bytes: int | None = None, overlay: bool = False,
 ) -> None:
     if max_bytes is not None and (type(max_bytes) is not int or max_bytes < 1):
         raise ValueError("Hook byte budget must be a positive integer")
-    if type(fps) is not int or not 1 <= fps <= 240:
-        raise ValueError("hook fps must be an integer in 1..240")
-    if not isfinite(start) or start < 0 or abs(start * fps - round(start * fps)) > 1e-7:
-        raise ValueError("hook start must be nonnegative and frame aligned")
-    length = frames.end - start if duration is None else duration
-    if not isfinite(length) or not 0 < length * fps <= 250000:
-        raise ValueError("hook interval must cover 1..250000 frames")
-    count = ceil(length * fps)
-    atlas, table = _Atlas(), _HookRecordTable()
-    table.has_materials = any(leaf.node.material_effects for leaf in frames.leaves)
+    if callback_fps is not None and (isinstance(callback_fps, bool) or not 1 <= callback_fps <= 240):
+        raise ValueError("hook fps must be in 1..240")
+    if source_fps is not None and (not isfinite(source_fps) or not 0 < source_fps <= 1e6):
+        raise ValueError("source_fps must be a positive finite video rate")
+    end = frames.end if duration is None else start + duration
+    if not (isfinite(start) and isfinite(end) and 0 <= start < end <= 10_000_000):
+        raise ValueError("continuous Hook needs a nonempty interval within 0..10000000 seconds")
+    if shader_seconds(start) >= shader_seconds(end):
+        raise ValueError("continuous Hook interval is too short for the shader clock")
+    _write_hook(
+        frames, path, HookClock(start, end), resources=resources,
+        max_bytes=max_bytes, source_fps=source_fps, callback_fps=callback_fps, overlay=overlay,
+    )
+
+
+def export_live_frame(frames: HookDrawResolver, path: Path, time: float) -> None:
+    if not isfinite(time) or not 0 <= time < 10_000_000:
+        raise ValueError("live frame time must be within 0..10000000 seconds")
+    start = shader_seconds(time)
+    if start >= 10_000_000:
+        raise ValueError("live frame rounds outside the shader clock")
+    clock = HookClock(start, max(1.175494351e-38, next_shader_second(start)))
+    _write_hook(frames, path, clock, resources=True, max_bytes=None, sample=time)
+
+
+def _overlay_source(source: str, tiles: array[float], width: int, height: int) -> str:
+    """Advertise conservative drawing bounds; ordinary players retain full-canvas UVs."""
+    cols = ceil(width / _TILE)
+    occupied = [i for i, track in enumerate(tiles) if track >= 0]
+    if not occupied:
+        return source
+    left = min(i % cols for i in occupied) * _TILE / width
+    top = (occupied[0] // cols) * _TILE / height
+    right = min(1., (max(i % cols for i in occupied) + 1) * _TILE / width)
+    bottom = min(1., (occupied[-1] // cols + 1) * _TILE / height)
+    if (left, top, right, bottom) == (0., 0., 1., 1.):
+        return source
+    params = "".join(
+        f"//!PARAM OVERLAY_{name}\n//!TYPE DYNAMIC float\n{value:.12f}\n\n"
+        for name, value in (("LEFT", left), ("TOP", top), ("RIGHT", right), ("BOTTOM", bottom),
+                            ("CANVAS_W", 0.), ("CANVAS_H", 0.))
+    )
+    return params + source.replace(
+        "return karaSceneAt(HOOKED_tex(HOOKED_pos), HOOKED_pos, time);",
+        """vec2 uv = HOOKED_pos;
+    vec2 canvas = vec2(OVERLAY_CANVAS_W, OVERLAY_CANVAS_H);
+    if (canvas.x > 0. && canvas.y > 0.) {
+        vec2 origin = round(vec2(OVERLAY_LEFT, OVERLAY_TOP) * canvas);
+        uv = (origin + floor(uv * HOOKED_size) + 0.5) / canvas;
+    }
+    return karaSceneAt(HOOKED_tex(HOOKED_pos), uv, time);""",
+    )
+
+
+def _write_hook(
+    frames: HookDrawResolver, path: Path, clock: HookClock, *, resources: bool,
+    max_bytes: int | None, source_fps: float | None = None, sample: float | None = None, callback_fps: float | None = None,
+    overlay: bool = False,
+) -> None:
+    atlas, table = _Atlas(), _HookRecordTable(clock)
+    table.has_materials = frames.has_materials
     w, h = frames.resolution
     cols, rows = ceil(w / _TILE), ceil(h / _TILE)
     # The header is uniform across fragments. Per-song constants in this
     # texture let preview sessions reuse a linked program across edits.
-    table.values.extend([fps, round(start * fps), count, w, h, cols, 0])
-    timeline = _timeline(
-        frames, atlas, table, fps, round(start * fps), count, cols, rows
-    )
+    table.values.extend([1, clock.start, clock.end, w, h, cols, 0])
+    from .parallel import lower_song
+    merged = lower_song(frames, clock, sample, callback_fps)
+    if merged is None:
+        spans = _lower_draws(frames, atlas, table, cols, rows, sample, callback_fps, [(0, len(frames.leaves))])
+        groups = [(0, spans)]
+        invocations = table.material_invocations.values()
+    else:
+        atlas, table, groups, joined_invocations = merged
+        invocations = joined_invocations
+    timeline = _finish_index(frames, table, groups)
     table.values[6] = timeline
     cases = "\n".join(
         f"case {kind}: {{ {body} }} break;" for body, kind in table.programs.items()
     )
-    material_source = table.materials.source
+    material_source = table.materials.finalize(table.values, invocations)
     sweep = table.materials.sweep() if table.has_feather else ""
     source = (
         _SHADER.replace("HAS_ANIMATED_COLORS", str(int(table.animated_colors)))
+        .replace("HAS_GRADIENT", str(int(table.has_gradient)))
+        .replace("HAS_FIXED_STROKE", str(int(table.has_fixed_stroke)))
+        .replace("HAS_GROUP_CLIP", str(int(table.has_group_clip)))
         .replace("HAS_MOTION", str(int(table.has_motion)))
+        .replace("HAS_COMPOSED", str(int(table.has_composed)))
         .replace("HAS_BANDS", str(int(table.has_bands)))
         .replace("HAS_BATCHES", str(int(table.has_batches)))
         .replace("MOTION_FUNCTIONS", "\n".join(table.functions))
@@ -781,7 +946,7 @@ def export_hook(
             int paint=refAt(p+8);
             if(paint>=0) {
                 float opacity=alpha*item(p+3);
-                applyPaint(paint,screen,local,coverage,(float(index)+item(1))/item(0),ink,opacity,pen);
+                applyPaint(paint,screen,local,coverage,time,ink,opacity,pen);
                 a=coverage*clamp(opacity,0.,1.);
             }
         """ if table.paints else "")
@@ -789,13 +954,15 @@ def export_hook(
             int materialList=refAt(p+11);
             if(materialList>=0 && coverage>0.) {
                 float opacity=a/coverage;
-                applyMaterials(materialList,local,screen,coverage,index,kind,ink,opacity);
+                applyMaterials(materialList,local,screen,coverage,time,kind,ink,opacity);
                 a=coverage*clamp(opacity,0.,1.);
             }
 """ if material_source else "")
         .replace("TILESIZE", str(_TILE))
         .replace("TEXWIDTH", str(_WIDTH))
     )
+    fallback = "-1." if source_fps is None else f"item(1) + float(frame-1)/{source_fps:.12e}"
+    source = source.replace("KARA_CLOCK", f"PTS >= 0. ? PTS : {fallback}")
     if resources:
         textures = (
             ("KARAMASK", atlas.data, _WIDTH),
@@ -816,17 +983,26 @@ def export_hook(
                 digest = hashlib.sha256(raw)
                 digest.update(padding)
                 hashes[name] = digest.hexdigest()
-            metadata: dict[str, object] = dict(sizes, clock=[fps, round(start * fps), count], hashes=hashes)
-            if parameters := table.materials.parameters():
+            metadata: dict[str, object] = dict(sizes)
+            metadata["time"] = {"version": 1, "start": clock.start, "end": clock.end}
+            metadata["hashes"] = hashes
+            parameters = table.materials.parameters()
+            if parameters:
                 metadata["parameters"] = parameters
+            shader = source.split("//!BIND KARADATA\n", 1)[1]
+            from .vulkan import write_vulkan_sources
+
+            metadata["vulkan"] = write_vulkan_sources(staging, shader, table.materials.symbols())
+            if sample is not None:
+                metadata["sample"] = sample
             (staging / "textures.json").write_text(
                 json.dumps(metadata), encoding="ascii"
             )
-            (staging / "scene.frag").write_text(
-                source.split("//!BIND KARADATA\n", 1)[1], encoding="utf-8"
-            )
+            (staging / "scene.frag").write_text(shader, encoding="utf-8")
             staging.rename(path)
         return
+    if overlay and not any(name.startswith("OVERLAY_") for name in table.materials.symbols()):
+        source = _overlay_source(source, table.values[timeline:timeline + cols * rows], w, h)
     with NamedTemporaryFile(dir=path.parent, delete=False) as out:
         temp = Path(out.name)
         try:
@@ -852,8 +1028,9 @@ _SHADER = """//!PARAM PTS
 //!BIND KARAMASK
 //!BIND KARADATA
 float item(int i) {
-    int n=i/4;
-    return texelFetch(KARADATA,ivec2(n%TEXWIDTH,n/TEXWIDTH),0)[i%4];
+    // Record addresses are nonnegative scalar offsets in an RGBA texture.
+    uint n=uint(i)>>2;
+    return texelFetch(KARADATA,ivec2(n%TEXWIDTHu,n/TEXWIDTHu),0)[i&3];
 }
 int refAt(int i) { return int(item(i)); }
 vec2 pairAt(int i) { return vec2(item(i),item(i+1)); }
@@ -908,11 +1085,14 @@ bool insideGroups(vec2 screen,int masks,float t) {
     }
     return true;
 }
-float weight(int motion, int index) {
-    float p=clamp((float(index)-item(motion))/item(motion+1),0.,1.);
+float curveWeight(int curve,float p);
+float weight(int motion, float time) {
+    float p=clamp((time-item(motion))/item(motion+1),0.,1.);
     float peak=item(motion+2);
     if(peak>0.) p=clamp(min(p/peak,(1.-p)/(1.-peak)),0.,1.);
-    int curve=refAt(motion+3);
+    return curveWeight(refAt(motion+3),p);
+}
+float curveWeight(int curve,float p) {
     if(curve==0) return p;
     if(curve==1) return p*p*(3.-2.*p);
     if(curve==2) return p*p*p*(p*(6.*p-15.)+10.);
@@ -939,6 +1119,7 @@ vec3 rampColor(int stops,float t) {
     return rgbAt(end-3);
 }
 vec3 paintColor(vec3 solid,int ramp,vec2 screen,vec2 local) {
+    if(HAS_GRADIENT==0) return solid;
     int stops=refAt(ramp);
     if(stops<0) return solid;
     vec2 pos=item(ramp+1)>0.?screen:local;
@@ -957,6 +1138,24 @@ MATERIAL_FUNCTIONSvoid applyPaint(int paint,vec2 screen,vec2 local,inout float c
     time-=item(paint+2);
     switch(refAt(paint)){PAINT_CASES}
 }
+void decomposeBasis(mat2 basis,out vec2 scale,out vec2 skew,out float angle) {
+    float sx=length(basis[0]);
+    if(sx==0.) {
+        scale=vec2(0.,length(basis[1]));
+        angle=scale.y==0. ? 0. : degrees(atan(-basis[1].x,basis[1].y));
+        skew=vec2(0.);
+        return;
+    }
+    vec2 axis=basis[0]/sx;
+    scale=vec2(sx,dot(vec2(-axis.y,axis.x),basis[1]));
+    skew=vec2(dot(axis,basis[1])/sx,0.);
+    angle=degrees(atan(axis.y,axis.x));
+}
+void runMotion(int kind,int data,int rate,float p,inout vec2 pos,inout vec2 scale,inout vec2 skew,
+               inout float angle,inout float alpha,inout float pen,inout vec3 fill,inout vec3 outline) {
+    float q=curveWeight(rate,p);
+    switch(kind) { MOTION_CASES }
+}
 void applyProgram(int b,float p,out mat2 basis,out vec2 position,out float alpha,out float pen,
                   out vec3 animatedFill,out vec3 animatedOutline,bool relativeAlpha) {
     int data=refAt(b+1);
@@ -972,7 +1171,7 @@ void applyProgram(int b,float p,out mat2 basis,out vec2 position,out float alpha
     #else
     vec3 fill=vec3(0.), outline=vec3(0.);
     #endif
-    switch(refAt(b)) { MOTION_CASES }
+    runMotion(refAt(b),data,0,p,pos,scale,skew,angle,alpha,pen,fill,outline);
     #if HAS_ANIMATED_COLORS
     animatedFill=(colors & 1)!=0 ? fill : vec3(-1.);
     animatedOutline=(colors & 2)!=0 ? outline : vec3(-1.);
@@ -1009,6 +1208,57 @@ float segmentDistanceSquared(vec2 delta,vec2 direction) {
     vec2 residual=delta-t*direction;
     return dot(residual,residual);
 }
+#if HAS_COMPOSED
+struct KaraPose {
+    vec2 pos,scale,skew;
+    float angle,alpha,pen;
+    vec3 fill,outline;
+};
+KaraPose readPose(int data) {
+    return KaraPose(pairAt(data),pairAt(data+2),pairAt(data+4),item(data+6),
+                    item(data+7),item(data+8),rgbAt(data+9),rgbAt(data+12));
+}
+void applyComposed(int list,float time,out mat2 basis,out vec2 pos,out float alpha,out float pen,
+                   out vec3 fill,out vec3 outline) {
+    basis=mat2(1.);
+    pos=vec2(0.);
+    alpha=1.;
+    pen=-1.;
+    fill=vec3(-1.);
+    outline=vec3(-1.);
+    int count=refAt(list), colors=refAt(list+1);
+    for(int i=0;i<count;i++) {
+        int layer=refAt(list+2+i);
+        KaraPose pose=readPose(refAt(layer));
+        int calls=refAt(layer+1);
+        for(int j=0;j<calls;j++) {
+            int call=refAt(layer+2+j), captured=refAt(call+2), writes=refAt(call+3);
+            KaraPose result=pose;
+            if(captured>=0) result=readPose(captured);
+            float p=time>=item(call+9) ? 1. : clamp((time-item(call+4))/item(call+5),0.,1.);
+            p=p*item(call+6)+item(call+7);
+            runMotion(refAt(call),refAt(call+1),refAt(call+8),p,result.pos,result.scale,result.skew,
+                      result.angle,result.alpha,result.pen,result.fill,result.outline);
+            if((writes&1)!=0) pose.pos=result.pos;
+            if((writes&2)!=0) pose.scale=result.scale;
+            if((writes&4)!=0) pose.skew=result.skew;
+            if((writes&8)!=0) pose.angle=result.angle;
+            if((writes&16)!=0) pose.alpha=result.alpha;
+            if((writes&32)!=0) pose.pen=result.pen;
+            if((writes&64)!=0) pose.fill=result.fill;
+            if((writes&128)!=0) pose.outline=result.outline;
+        }
+        pos+=basis*pose.pos;
+        basis*=basisOf(pose.scale,pose.skew,pose.angle);
+        alpha*=pose.alpha;
+        if(i==count-1) {
+            pen=pose.pen;
+            if((colors&1)!=0) fill=pose.fill;
+            if((colors&2)!=0) outline=pose.outline;
+        }
+    }
+}
+#endif
 float fixedCoverage(int stroke,int geom,vec2 local,mat2 basis,mat2 toLocal,int role,float faceAlpha) {
     float pen=item(stroke+2), sigma=item(stroke+3), pad=pen+1.+4.*sigma;
     float raster=sigma>0. ? sampleMask(geom,local) : 0.;
@@ -1050,18 +1300,13 @@ float fixedCoverage(int stroke,int geom,vec2 local,mat2 basis,mat2 toLocal,int r
     float localStroke=blurredStroke(side*sqrt(localNearest),pen,sigma,cutout);
     return clamp(raster+screenStroke-localStroke,0.,1.);
 }
-vec4 hook() {
-    vec4 bg=HOOKED_tex(HOOKED_pos);
-    // mpv supplies the media timestamp. FFmpeg can leave the parameter at -1.
-    int index = PTS >= 0.0
-        ? int(floor(PTS * item(0) + 0.001)) - refAt(1)
-        : frame - 1;
-    if(index<0 || index>=refAt(2)) return bg;
-    vec2 screen=HOOKED_pos*pairAt(3);
+vec4 karaSceneAt(vec4 bg, vec2 uv, float time) {
+    if(time<item(1) || time>=item(2)) return bg;
+    vec2 screen=uv*pairAt(3);
     ivec2 tile=ivec2(screen)/TILESIZE;
     int track=refAt(refAt(6)+tile.y*refAt(5)+tile.x);
     if(track<0) return bg;
-    int list=refAt(preceding(track,float(index))+1);
+    int list=refAt(preceding(track,time)+1);
     if(list<0) return bg;
     int count=refAt(list);
     for(int j=0;j<count;j++) {
@@ -1077,7 +1322,7 @@ vec4 hook() {
         const int mode=0;
         #endif
         int m=refAt(state);
-        if(!insideGroups(screen,refAt(state+5),float(index))) continue;
+        if(HAS_GROUP_CLIP==1 && !insideGroups(screen,refAt(state+5),time)) continue;
         mat2 basis=mat2(pairAt(m),pairAt(m+2));
         vec2 pos=pairAt(m+4);
         float alpha=item(state+2), pen=-1., reveal=0.;
@@ -1087,15 +1332,20 @@ vec4 hook() {
         bool relativeAlpha=colorBand>=0 && refAt(colorBand+2)>0;
         int motion=HAS_MOTION==1 ? refAt(state+3) : -1;
         if(motion>=0) {
+            #if HAS_COMPOSED
+            if(refAt(motion+3)==-3) {
+                applyComposed(refAt(motion+4),time,basis,pos,alpha,pen,animatedFill,animatedOutline);
+            } else
+            #endif
             if(refAt(motion+3)==-1) {
-                float phase=clamp((float(index)-item(motion))/item(motion+1),0.,1.);
+                float phase=clamp((time-item(motion))/item(motion+1),0.,1.);
                 applyProgram(refAt(motion+4),phase,basis,pos,alpha,pen,animatedFill,animatedOutline,relativeAlpha);
             } else {
-                float w=weight(motion,index);
+                float w=weight(motion,time);
                 int end=refAt(motion+4);
                 basis=mat2(mix(basis[0],pairAt(end),w),mix(basis[1],pairAt(end+2),w));
                 pos=mix(pos,pairAt(end+4),w);
-                reveal=item(motion+5)>0. ? clamp(4.*(float(index)-item(motion))/item(motion+1),0.,1.) : w;
+                reveal=item(motion+5)>0. ? clamp(4.*(time-item(motion))/item(motion+1),0.,1.) : w;
                 alpha=mix(alpha,item(end+6),reveal);
             }
         }
@@ -1105,14 +1355,16 @@ vec4 hook() {
         vec2 local=toLocal*(screen-pos);
         float edgeDistance=0.;
         bool waiting=false;
-        vec2 clipLocal=local;
+        // Roundoff in the inverse transform can put a pixel on either side of
+        // an exact clip edge. Use the same tie break for wipes, bands and rectangles.
+        vec2 clipLocal=local+vec2(0.00001);
         if(clip!=-1) {
             int projection=refAt(state+6);
             if(projection>=0) clipLocal.x+=item(projection)*(local.y-item(projection+1));
         }
         int bandSlot=-1;
         if(colorBand>=0) {
-            bandSlot=bandIndex(colorBand,clipLocal,float(index));
+            bandSlot=bandIndex(colorBand,clipLocal,time);
             if(bandSlot<0) continue;
             int band=colorBand+3+3*bandSlot;
             if(relativeAlpha) {
@@ -1124,16 +1376,16 @@ vec4 hook() {
             if(alpha<=0.) continue;
         } else if(clip < -1) {
             if(any(lessThan(clipLocal,vec2(-65536.))) || any(greaterThanEqual(clipLocal,vec2(65536.)))) continue;
-            int side=-2-clip, sweep=refAt(state+4), k=preceding(sweep,float(index));
+            int side=-2-clip, sweep=refAt(state+4), k=preceding(sweep,time);
             float edge=item(k+1);
-            if(k+2<sweep+1+2*refAt(sweep) && float(index)>item(k))
-                edge=mix(edge,item(k+3),(float(index)-item(k))/(item(k+2)-item(k)));
+            if(k+2<sweep+1+2*refAt(sweep) && time>item(k))
+                edge=mix(edge,item(k+3),(time-item(k))/(item(k+2)-item(k)));
             float coord=(side%2==0)?clipLocal.x:clipLocal.y;
             waiting=side<2 ? coord<edge : coord>=edge;
             edgeDistance=side<2 ? coord-edge : edge-coord;
         } else if(clip>=0) {
             vec2 pos=item(clip+4)>0.?clipLocal:screen;
-            vec4 rect=rectangleAt(clip,refAt(state+4),float(index));
+            vec4 rect=rectangleAt(clip,refAt(state+4),time);
             edgeDistance=min(pos.x-rect.x,rect.z-pos.x);
             if(!insideRect(pos,rect)) continue;
         }
@@ -1150,7 +1402,7 @@ vec4 hook() {
         #endif
             if(bandSlot>=0) p=refAt(refAt(plane+2)+3+3*bandSlot);
             int fixedStroke=refAt(g+6);
-            bool useFixed=fixedStroke>=0 && !isometry(basis);
+            bool useFixed=HAS_FIXED_STROKE==1 && fixedStroke>=0 && !isometry(basis);
             vec2 uv=local-pairAt(g), size=pairAt(g+2);
             if(!useFixed && (any(lessThan(uv,vec2(0))) || any(greaterThanEqual(uv,size)))) continue;
             int kind=refAt(p+9);
@@ -1184,5 +1436,9 @@ APPLY_MATERIALS            bg.rgb=mix(bg.rgb,ink,a);
         #endif
     }
     return bg;
+}
+vec4 hook() {
+    float time = KARA_CLOCK;
+    return karaSceneAt(HOOKED_tex(HOOKED_pos), HOOKED_pos, time);
 }
 """

@@ -27,7 +27,7 @@ source .venv/bin/activate
 python -m pip install .
 ```
 
-Apply the built-in CLI preset to the bundled sample lyrics to export a 60 fps Hook:
+Apply the built-in CLI preset to the bundled sample lyrics to export a continuous-time Hook:
 
 ```sh
 kara-templater examples/karaoke.ass karaoke.hook

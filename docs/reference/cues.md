@@ -6,13 +6,15 @@ Related guides: [Ruby readings and cues](../guides/text-and-cues.md) · [All pub
 
 ## Contents
 
-**Classes:** [`BarsCue`](#barscue) · [`CueContent`](#cuecontent) · [`CueContext`](#cuecontext) · [`CueFactory`](#cuefactory) · [`CuePlacement`](#cueplacement) · [`CuePreset`](#cuepreset) · [`CuedLayout`](#cuedlayout) · [`CuedLyrics`](#cuedlyrics) · [`SignalCue`](#signalcue) · [`TextCue`](#textcue) · [`VolumeCue`](#volumecue)
+**Classes:** [`BarsCue`](#barscue) · [`CueContent`](#cuecontent) · [`CueContext`](#cuecontext) · [`CueFactory`](#cuefactory) · [`CuePlacement`](#cueplacement) · [`CuePreset`](#cuepreset) · [`CuedLayout`](#cuedlayout) · [`CuedLyrics`](#cuedlyrics) · [`SignalCue`](#signalcue) · [`TextCue`](#textcue) · [`VolumeCue`](#volumecue) · [`WipeCue`](#wipecue)
 
-**Functions:** [`bind_cues`](#bind_cues) · [`bind_lyric_cues`](#bind_lyric_cues)
+**Functions:** [`bind_cues`](#bind_cues) · [`bind_lyric_cues`](#bind_lyric_cues) · [`cue_icon`](#cue_icon)
+
+**Types & constants:** [`CueIcon`](#cueicon)
 
 ## BarsCue
 
-*dataclass* · [Source](../../kara_templater/cues.py#L197)
+*dataclass* · [Source](../../kara_templater/cues.py#L199)
 
 A CueFactory producing a stepwise bar countdown from vector objects.
 
@@ -53,7 +55,7 @@ BarsCue.__call__(
 
 ## CueContent
 
-*dataclass* · [Source](../../kara_templater/cues.py#L60)
+*dataclass* · [Source](../../kara_templater/cues.py#L61)
 
 Local objects and reserved space. ink_center_y aligns visible ink for inline cues.
 
@@ -67,6 +69,7 @@ CueContent(
     height: float,
     *,
     ink_center_y: float | None = None,
+    front_target: FrontTarget | None = None,
 )
 ```
 
@@ -78,6 +81,7 @@ CueContent(
 | `width` | `float` | `required` |
 | `height` | `float` | `required` |
 | `ink_center_y` | `float \| None` | `None` |
+| `front_target` | `FrontTarget \| None` | `None` |
 
 ### CueContent.from_line
 
@@ -91,7 +95,7 @@ CueContent.from_line(
 
 ## CueContext
 
-*dataclass* · [Source](../../kara_templater/cues.py#L35)
+*dataclass* · [Source](../../kara_templater/cues.py#L36)
 
 Factory input containing a stable cue ID, absolute seconds lifetime, absolute step boundaries, and source origin.
 
@@ -138,7 +142,7 @@ CueContext(
 
 ## CueFactory
 
-*protocol* · [Source](../../kara_templater/cues.py#L96)
+*protocol* · [Source](../../kara_templater/cues.py#L98)
 
 A typed callable that maps CueContext to local CueContent.
 
@@ -156,9 +160,17 @@ CueFactory.__call__(
 ) -> CueContent
 ```
 
+## CueIcon
+
+*type alias*
+
+```python
+type CueIcon = Literal['circle', 'square', 'rounded', 'star', 'petal', 'note8', 'note16', 'notepair']
+```
+
 ## CuePlacement
 
-*dataclass* · [Source](../../kara_templater/cues.py#L291)
+*dataclass* · [Source](../../kara_templater/cues.py#L293)
 
 A bound marker, preset, content, and trigger placement in the lyric layout.
 
@@ -196,7 +208,7 @@ Type: `float`.
 
 ## CuePreset
 
-*dataclass* · [Source](../../kara_templater/cues.py#L108)
+*dataclass* · [Source](../../kara_templater/cues.py#L110)
 
 A cue factory with lead/duration in seconds, normalized step fractions, gap, position, and reservation policy.
 
@@ -257,7 +269,7 @@ CuePreset.resolve_timing(
 
 ## CuedLayout
 
-*dataclass* · [Source](../../kara_templater/cues.py#L318)
+*dataclass* · [Source](../../kara_templater/cues.py#L320)
 
 A plain-text layout after cue binding, with inline and independent cue groups.
 
@@ -294,7 +306,7 @@ CuedLayout.group(
 
 ## CuedLyrics
 
-*dataclass* · [Source](../../kara_templater/cues.py#L557)
+*dataclass* · [Source](../../kara_templater/cues.py#L571)
 
 Body/ruby with shared cue reservations; independent cues remain separate.
 
@@ -329,7 +341,7 @@ CuedLyrics.group(
 
 ## SignalCue
 
-*dataclass* · [Source](../../kara_templater/karaoke_cues.py#L371)
+*dataclass* · [Source](../../kara_templater/karaoke_cues.py#L591)
 
 A row of vector lamps extinguishing on cue steps, right to left by default.
 
@@ -341,7 +353,7 @@ Set countdown in seconds to keep all lamps lit before the active steps.
 ```python
 SignalCue(
     *,
-    shape: Literal['circle', 'square', 'rounded', 'star', 'note8', 'note16', 'notepair'] | VectorPath = 'circle',
+    shape: CueIcon | VectorPath = 'circle',
     direction: Literal['left_to_right', 'right_to_left'] = 'right_to_left',
     size: float | None = None,
     size_ratio: float = 0.5,
@@ -360,7 +372,7 @@ SignalCue(
 
 | Name | Type | Default |
 | --- | --- | --- |
-| `shape` | `Literal['circle', 'square', 'rounded', 'star', 'note8', 'note16', 'notepair'] \| VectorPath` | `'circle'` |
+| `shape` | `CueIcon \| VectorPath` | `'circle'` |
 | `direction` | `Literal['left_to_right', 'right_to_left']` | `'right_to_left'` |
 | `size` | `float \| None` | `None` |
 | `size_ratio` | `float` | `0.5` |
@@ -385,7 +397,7 @@ SignalCue.__call__(
 
 ## TextCue
 
-*dataclass* · [Source](../../kara_templater/cues.py#L246)
+*dataclass* · [Source](../../kara_templater/cues.py#L248)
 
 A CueFactory displaying configurable countdown text for each step.
 
@@ -422,7 +434,7 @@ TextCue.__call__(
 
 ## VolumeCue
 
-*dataclass* · [Source](../../kara_templater/karaoke_cues.py#L159)
+*dataclass* · [Source](../../kara_templater/karaoke_cues.py#L173)
 
 Descending inline columns. Flash together, then fill from left to right.
 
@@ -487,9 +499,75 @@ VolumeCue.__call__(
 ) -> CueContent
 ```
 
+## WipeCue
+
+*dataclass* · [Source](../../kara_templater/karaoke_cues.py#L444)
+
+Change an icon from its waiting color to its sung color during a count-in.
+
+Choose a built-in shape or supply a vector path in the unit square. Size is
+the side of that square in script pixels and defaults to size_ratio times the
+marker's lyric font size. Before and after colors inherit the cue palette
+when omitted. The outline follows that same palette.
+
+Count and spacing (script pixels) arrange icons on one shared axis. A custom
+front uses cue-local seconds and normalized travel across the padded row.
+Each crossing action binds to the layout center of an icon and moves both
+colors together.
+
+Continuous progress moves linearly over the cue lifetime. Stepped progress
+fills an equal part of the icon at the start of each CuePreset step, including
+nonuniform steps. Direction selects the moving edge. CueMarker placement is
+independent of the shape, progress and direction.
+
+```python
+WipeCue(
+    *,
+    shape: CueIcon | VectorPath = 'circle',
+    progress: Literal['continuous', 'stepped'] = 'continuous',
+    direction: Literal['left_to_right', 'right_to_left', 'top_to_bottom', 'bottom_to_top'] = 'left_to_right',
+    size: float | None = None,
+    size_ratio: float = 0.5,
+    before: Color | None = None,
+    after: Color | None = None,
+    count: int = 1,
+    spacing: float = 0,
+    front: SweepFront | None = None,
+    on_crossing: tuple[OnCrossing, ...] = (),
+    decorate: Callable[[FrontTarget, ObjectGroup], ObjectGroup] | None = None,
+)
+```
+
+### Fields
+
+| Name | Type | Default |
+| --- | --- | --- |
+| `shape` | `CueIcon \| VectorPath` | `'circle'` |
+| `progress` | `Literal['continuous', 'stepped']` | `'continuous'` |
+| `direction` | `Literal['left_to_right', 'right_to_left', 'top_to_bottom', 'bottom_to_top']` | `'left_to_right'` |
+| `size` | `float \| None` | `None` |
+| `size_ratio` | `float` | `0.5` |
+| `before` | `Color \| None` | `None` |
+| `after` | `Color \| None` | `None` |
+| `count` | `int` | `1` |
+| `spacing` | `float` | `0` |
+| `front` | `SweepFront \| None` | `None` |
+| `on_crossing` | `tuple[OnCrossing, ...]` | `()` |
+| `decorate` | `Callable[[FrontTarget, ObjectGroup], ObjectGroup] \| None` | `None` |
+
+### WipeCue.__call__
+
+Build two complementary local clips over the same icon geometry.
+
+```python
+WipeCue.__call__(
+    context: CueContext,
+) -> CueContent
+```
+
 ## bind_cues
 
-*function* · [Source](../../kara_templater/cues.py#L358)
+*function* · [Source](../../kara_templater/cues.py#L360)
 
 Bind input markers or equivalent Python values to the same object model.
 
@@ -509,7 +587,7 @@ bind_cues(
 
 ## bind_lyric_cues
 
-*function* · [Source](../../kara_templater/cues.py#L583)
+*function* · [Source](../../kara_templater/cues.py#L597)
 
 Reserve/release body space and translate associated ruby by the same rule.
 
@@ -525,4 +603,21 @@ bind_lyric_cues(
     markers: tuple[CueMarker, ...] | None = None,
     bpm: float | None = None,
 ) -> CuedLyrics
+```
+
+## cue_icon
+
+*function* · [Source](../../kara_templater/karaoke_cues.py#L394)
+
+Return cue geometry in a local square of the given size in script pixels.
+
+Built-in symbols share the same canvas and can be used as ordinary paths.
+Custom paths are scaled from unit-square coordinates without changing shape.
+
+```python
+cue_icon(
+    shape: CueIcon | VectorPath,
+    *,
+    size: float = 1,
+) -> VectorPath
 ```

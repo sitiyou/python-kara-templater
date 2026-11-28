@@ -53,7 +53,7 @@ class NativeBuild(build_ext):
     def build_windows(self, build):
         project = build / "native"
         project.mkdir(parents=True, exist_ok=True)
-        for name in ("meson.build", "meson.options", "metrics.cpp"):
+        for name in ("meson.build", "meson.options", "metrics.cpp", "hook_index.cpp"):
             shutil.copy2(ROOT / "native" / name, project / name)
         output = build / "meson"
         env = {**os.environ, "CC": "gcc", "CXX": "g++"}
@@ -80,7 +80,7 @@ setup(
     ext_modules=[
         Extension(
             "kara_templater._text_native",
-            ["native/metrics.cpp"],
+            ["native/metrics.cpp", "native/hook_index.cpp"],
             language="c++",
             extra_compile_args=["-std=c++17"],
         )

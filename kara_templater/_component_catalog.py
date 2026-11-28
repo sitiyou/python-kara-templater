@@ -35,6 +35,7 @@ class EffectComponentData(TypedDict):
     label: str
     slot: str
     targets: list[ComponentTarget]
+    slot_parameter: str | None
     repeatable: bool
     parameters: dict[str, ComponentParameterData]
 
@@ -126,6 +127,7 @@ def component_catalog(
         name: {
             "label": spec.label,
             "slot": spec.slot,
+            "slot_parameter": spec.slot_parameter,
             "targets": list(spec.targets),
             "repeatable": spec.repeatable,
             "parameters": {

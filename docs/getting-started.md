@@ -24,7 +24,7 @@ From the repository root, run the default preset against the bundled timed ASS s
 kara-templater examples/karaoke.ass karaoke.hook
 ```
 
-The sample uses a 1280 × 720 canvas with DejaVu Sans and four timed syllables with ruby readings. The command writes a 60 fps Hook (`karaoke.hook`) with a color wipe driven by the `\k` tags.
+The sample uses a 1280 × 720 canvas with DejaVu Sans and four timed syllables with ruby readings. The command writes a continuous-time Hook (`karaoke.hook`) with a color wipe driven by the `\k` tags.
 
 To customize wipe colors, fades, or syllable pulses from the command line, see [Command line](guides/cli.md).
 

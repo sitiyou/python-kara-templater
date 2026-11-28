@@ -13,7 +13,7 @@ uv run python -m examples.lyric_studies build/sweep.hook --effect sweep
 uv run python -m examples.lyric_studies build/echo.hook --effect echo
 ```
 
-命令行支持将 `sweep` 和 `echo` 两项研究直接导出为 Hook（`sweep` 同时也支持导出为 ASS）。八项研究的完整场景都可以在 Python 中调用 `examples.lyric_studies.build(effect)` 构建并检查。
+七项研究可直接导出为 Hook。`curve` 使用变形的 Ribbon 路径，可以通过 `examples.lyric_studies.build("curve")` 检查场景。`sweep` 也可以导出为标准 ASS。
 
 ## 八项研究对照
 
@@ -87,9 +87,6 @@ reveal = LyricHighlights.from_timing(
 ```
 
 高亮层基于原始可见字形叠加高亮着色，因此把 `base_paint` 的不透明度设为 `0` 不会隐藏走字扫出的部分。`base_paint` 只接受着色与不透明度字段，不能修改位置、缩放或旋转。
-
-> [!NOTE]
-> 在 `lyric_studies.py` 的八组样本中，`sweep` 与 `echo` 可直接导出为 Hook（`sweep` 亦可编译为 ASS）。其余六组结合了 Python `Transform`、`AnimationSequence`、可变路径 `Ribbon` 或与整行淡入淡出重叠的粒子，用于演示场景级组合；若需导出 Hook，请改用 `ShaderMotion` 或 `KaraokeEffects` 预设。
 
 ## 独立的装饰时钟与文本时钟
 

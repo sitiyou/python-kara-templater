@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import dataclass, replace
+from functools import cached_property
 from math import log, sqrt
 
 from ..._contour_stroke import ContourStroke, contour_grid
@@ -94,22 +95,14 @@ class _ExtrusionSide(SceneLeaf):
     """A second paint pass sharing the face's scene identity and animation clock."""
 
 
+def _text_key(node: TextObject) -> tuple[object, ...]:
+    return (node.text, node.font, node.font_size, node.bold, node.italic,
+            node.spacing, node.alignment, node.encoding)
+
+
 def _shape_key(leaf: SceneLeaf, state: VisualState) -> tuple[object, ...]:
     node = leaf.node
-    shape = (
-        (
-            node.text,
-            node.font,
-            node.font_size,
-            node.bold,
-            node.italic,
-            node.spacing,
-            node.alignment,
-            node.encoding,
-        )
-        if isinstance(node, TextObject)
-        else (node.path,)
-    )
+    shape = _text_key(node) if isinstance(node, TextObject) else (node.path,)
     if isinstance(leaf, _ExtrusionSide):
         assert node.extrusion is not None
         return ("extrusion", *shape, node.filled, state.border, state.blur, node.extrusion.offset,
@@ -125,17 +118,12 @@ type _CachedCoverage = tuple[tuple[RasterImage, ...], tuple[float, ...] | None]
 
 
 def _coverage(
-    leaf: SceneLeaf, state: VisualState, pixel_budget: int, screen_space_stroke: bool
+    leaf: SceneLeaf, state: VisualState, pixel_budget: int, screen_space_stroke: bool, path: VectorPath | None,
 ) -> _CachedCoverage:
     node = leaf.node
     if isinstance(node.shader_paint, ContourStroke):
         # Coverage is evaluated from geometry by the fragment shader.
         return ((*node.shader_paint.bounds, 1, 0, b""),), None
-    path = (
-        outline_text(node, max_points=200_000).path
-        if isinstance(node, TextObject)
-        else node.path
-    )
     if path is None:
         return (), None
     if screen_space_stroke and any(not contour.closed for contour in path.contours):
@@ -154,7 +142,7 @@ def _coverage(
 class HookDrawResolver:
     """Seekable draws using SceneEvaluator and bounded, reusable native coverage."""
 
-    def __init__(self, scene: Scene, *, cache_bytes: int = 64 * 1024 * 1024) -> None:
+    def __init__(self, scene: Scene, *, cache_bytes: int = 64 * 1024 * 1024, live: bool = False) -> None:
         if type(cache_bytes) is not int or cache_bytes < 1:
             raise ValueError("GPU scene cache budget must be a positive integer")
         self._evaluator = scene.evaluator()
@@ -172,7 +160,7 @@ class HookDrawResolver:
         for leaf in leaves:
             node = leaf.node
             reason = None
-            if isinstance(node, PathObject) and node.deform is not None:
+            if not live and isinstance(node, PathObject) and node.deform is not None:
                 reason = "deformed paths"
             elif node.clip is not None and (
                 not isinstance(node.clip, RectangleClip) or node.clip.inverse
@@ -198,7 +186,7 @@ class HookDrawResolver:
                     or clip.inverse
                     or clip.space != "screen"
                     or (
-                        clip.deform is not None
+                        not live and clip.deform is not None
                         and not isinstance(clip.deform, RectangleKeyframes)
                     )
                 ):
@@ -226,10 +214,15 @@ class HookDrawResolver:
             leaf.node.layer + sum(p.layer for p in leaf.parents),
             0 if isinstance(leaf, _ExtrusionSide) else 1,
         )))
+        self.has_materials = any(leaf.node.material_effects for leaf in self.leaves)
         self._cache: OrderedDict[tuple[object, ...], _CachedCoverage] = (
             OrderedDict()
         )
+        self._paint_leaf: SceneLeaf | None = None
+        self._paint_variants: dict[tuple[object, ...], DrawCommand] = {}
         self._bytes = 0
+        self._outlines: OrderedDict[tuple[object, ...], tuple[VectorPath, int]] = OrderedDict()
+        self._outline_points = 0
         self._limit = cache_bytes
         self.resolution = (scene.document.meta.res_x, scene.document.meta.res_y)
         self.end = max((leaf.end for leaf in leaves), default=0.0)
@@ -238,13 +231,38 @@ class HookDrawResolver:
     def cached_bytes(self) -> int:
         return self._bytes
 
+    @cached_property
+    def _lifetime_index(self) -> tuple[list[int], list[tuple[float, float]]]:
+        # Adjacent leaves in this tree have nearby start times. Each internal
+        # node bounds its entire subtree, including long-lived overlays.
+        order = sorted(range(len(self.leaves)), key=lambda i: self.leaves[i].start)
+        count = len(order)
+        bounds = [(0.0, 0.0)] * count + [(self.leaves[i].start, self.leaves[i].end) for i in order]
+        for parent in range(count - 1, 0, -1):
+            left, right = bounds[2 * parent], bounds[2 * parent + 1]
+            bounds[parent] = min(left[0], right[0]), max(left[1], right[1])
+        return order, bounds
+
+    def active_orders(self, time: float) -> list[int]:
+        order, bounds = self._lifetime_index
+        pending = [1] if order else []
+        active: list[int] = []
+        while pending:
+            index = pending.pop()
+            start, end = bounds[index]
+            if start <= time < end:
+                if index >= len(order):
+                    active.append(order[index - len(order)])
+                else:
+                    pending.extend((2 * index, 2 * index + 1))
+        active.sort()
+        return active
+
     def at(self, time: float) -> tuple[DrawCommand, ...]:
         finite(time)
         result = []
-        for leaf in self.leaves:
-            if not leaf.start <= time < leaf.end:
-                continue
-            draw = self.draw_at(leaf, time)
+        for order in self.active_orders(time):
+            draw = self.draw_at(self.leaves[order], time)
             if draw is not None:
                 result.append(draw)
         return tuple(result)
@@ -267,8 +285,35 @@ class HookDrawResolver:
             if screen_clip is None:
                 return None
             inherited.append(screen_clip)
+        if isinstance(node, PathObject) and node.deform is not None:
+            path = node.path_at(time)
+            if path is None:
+                return None
+            leaf = replace(leaf, node=replace(node, path=path, deform=None))
         draw = self.draw_state(leaf, state, clip)
         return replace(draw, inherited_clips=tuple(inherited)) if inherited else draw
+
+    def _coverage_path(self, node: TextObject | PathObject) -> VectorPath | None:
+        if isinstance(node.shader_paint, ContourStroke):
+            return None
+        if isinstance(node, PathObject):
+            return node.path
+        key = _text_key(node)
+        cached = self._outlines.get(key)
+        if cached is not None:
+            self._outlines.move_to_end(key)
+            return cached[0]
+        path = outline_text(node, max_points=200_000).path
+        # Face, outline and glow masks use the same local glyph outline.
+        # Bound retained geometry by control points, including on small caches.
+        budget = min(32_768, self._limit // 256)
+        if path is not None and 0 < (points := path.point_count) <= budget:
+            while self._outline_points + points > budget:
+                _, (_, removed) = self._outlines.popitem(last=False)
+                self._outline_points -= removed
+            self._outlines[key] = path, points
+            self._outline_points += points
+        return path
 
     def draw_state(
         self, leaf: SceneLeaf, state: VisualState, clip: GpuClip | None, *,
@@ -283,10 +328,25 @@ class HookDrawResolver:
             and not isinstance(node.shader_paint, ContourStroke)
             and (varying_basis or not _isometry(state.transform))
         )
+        # Each interval of one leaf reuses its paint until a color, pen or
+        # cutout changes. Position and motion opacity stay on the draw command.
+        if leaf is not self._paint_leaf or len(self._paint_variants) >= 8:
+            self._paint_leaf = leaf
+            self._paint_variants.clear()
+        paint = (state.fill, state.outline, state.border, state.blur, state.shadow,
+                 state.face_opacity, state.shadow_opacity, cutout_border(state, node.filled), screen_space_stroke)
+        previous = self._paint_variants.get(paint)
+        if previous is not None:
+            return DrawCommand(
+                node.id, previous.mask_planes, state.transform, state.opacity, node.material, clip,
+                node.shader_paint, node.time_origin, state.border, previous.side_shading,
+                fixed_stroke=previous.fixed_stroke, face_opacity=state.face_opacity,
+                material_effects=node.material_effects, time_end=node.lifetime.end, solid_backing=solid_backing,
+            )
         key = (*_shape_key(leaf, state), screen_space_stroke)
         cached = self._cache.get(key)
         if cached is None:
-            cached = _coverage(leaf, state, self._limit, screen_space_stroke)
+            cached = _coverage(leaf, state, self._limit, screen_space_stroke, self._coverage_path(node))
             images, grid = cached
             size = sum(len(image[6]) for image in images) + (8 * len(grid) if grid else 0)
             if size > self._limit:
@@ -334,9 +394,10 @@ class HookDrawResolver:
             color = rgb.red << 24 | rgb.green << 16 | rgb.blue << 8 | (color & 255)
             tinted.append((x, y, w, h, kind, color, data))
         material = node.material
-        return DrawCommand(
+        result = self._paint_variants[paint] = DrawCommand(
             node.id, tuple(tinted), state.transform, state.opacity, material, clip,
             node.shader_paint, node.time_origin, state.border, shading, fixed_stroke=stroke,
             face_opacity=state.face_opacity, material_effects=node.material_effects,
             time_end=node.lifetime.end, solid_backing=solid_backing,
         )
+        return result

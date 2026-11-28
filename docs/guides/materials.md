@@ -19,6 +19,8 @@ When fill, outline and glow need independent lifetimes, animation clocks or colo
 
 Apply `LyricGradient` as `material` (highlight state) or `base_material` (waiting state) on `KaraokeEffects` or `LyricHighlights.from_timing`. You do not need to measure glyph boxes manually.
 
+Use `channel="outline"` for the primary stroke or `"both"` for the face and stroke together. For example, `positions=(0.18, 0.63)` on a vertical two-color gradient holds the first color through 18% of each glyph and the last color from 63% to the bottom, including on smaller readings.
+
 ```python
 from kara_templater import Color, LyricGradient, LyricHighlights, StatePatch
 

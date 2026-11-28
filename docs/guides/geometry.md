@@ -107,7 +107,7 @@ For custom procedural bounds in `SceneEvaluator`, pass `RectangleFunction(functi
 For shader rendering, a normal screen-space `RectangleClip` (static or `RectangleKeyframes`) on an `ObjectGroup` intersects the clip of every descendant drawing, including lyric colour layers and extrusion sides. The group's keyframes run on the group's own clock while each child keeps its own clip coordinates and clock.
 
 > [!NOTE]
-> The scene shader supports normal screen-space and local `RectangleClip` masks, `RectangleKeyframes`, and screen-space group rectangles. `VectorClip`, `inverse=True`, group-local clips and `RectangleFunction` callbacks are not supported by Hook export; see [Play and render a Hook](../output/hook.md) and [Export standard ASS](../output/ass.md) for backend details.
+> The scene shader supports normal screen-space and local `RectangleClip` masks, `RectangleKeyframes`, and screen-space group rectangles. It also samples a drawing’s local `RectangleFunction` at the requested callback rate. `VectorClip`, `inverse=True` and group-local clips are not supported by Hook export; see [Play and render a Hook](../output/hook.md) and [Export standard ASS](../output/ass.md) for backend details.
 
 ## Path trails, writing and morphing
 

@@ -27,7 +27,7 @@ To inspect a chorus or generate a preview on a headless machine, pass a filename
 scene.preview("chorus.html", start=36, duration=8, open_browser=False)
 ```
 
-`start` and `duration` are in seconds. Align `start` to the requested frame rate. Material edits apply to the open preview. See [Export a time interval](hook.md#export-a-time-interval) for frame-rate and window limits.
+`start` and `duration` are in seconds. Preview accepts a start between frames, for example 36.003 seconds. See [Continuous-time export](hook.md#continuous-time-export). Material edits apply to the open preview. See [Export a time interval](hook.md#export-a-time-interval) for frame-rate and window limits.
 
 ## Shader rendering and standard ASS capabilities
 
@@ -45,7 +45,7 @@ Preview a Hook over your video in mpv without burning subtitles into the file. D
 mpv --vo=gpu-next --sub-auto=no --glsl-shader=karaoke.hook video.mp4
 ```
 
-Burn the Hook into a finished video with FFmpeg at the matching export frame rate (60 fps by default):
+To burn a Hook into a 60 fps video using FFmpeg’s frame counter:
 
 ```sh
 ffmpeg -init_hw_device vulkan=vk -i video.mp4 \

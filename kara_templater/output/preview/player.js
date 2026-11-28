@@ -152,10 +152,16 @@ function createPreview(gl, data, frag, mask, table) {
       }
     }
     for (const slot of parameters) setParameter(slot, slot.defaults);
-    const [fps, firstFrame, frames] = data.clock;
+    const continuous = data.time?.version === 1;
+    const [fps, start, duration, frames] = continuous
+      ? [data.previewSeekRate ?? 60, data.time.start, data.time.end - data.time.start,
+        Math.ceil((data.time.end - data.time.start) * (data.previewSeekRate ?? 60))]
+      : [data.clock[0], data.clock[1] / data.clock[0], data.clock[2] / data.clock[0], data.clock[2]];
     return {
       fps,
       frames,
+      continuous,
+      duration,
       parameters,
       setParameter,
       dispose,
@@ -166,7 +172,7 @@ function createPreview(gl, data, frag, mask, table) {
           gl.activeTexture(gl.TEXTURE0 + unit);
           gl.bindTexture(gl.TEXTURE_2D, texture);
         }
-        gl.uniform1f(timeLocation, (firstFrame + frame) / fps);
+        gl.uniform1f(timeLocation, continuous ? start + frame / fps : (data.clock[1] + frame) / fps);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       },
     };
@@ -283,14 +289,14 @@ class LivePreview extends HTMLElement {
         ? await loadPreview(this.gl, this.dataset.resources, signal)
         : loadEmbeddedPreview(this.gl, this);
       signal.throwIfAborted();
-      const {fps, frames} = scene;
-      const duration = frames / fps;
+      const {fps, frames, continuous, duration} = scene;
 
       function draw(next) {
         frame = next;
         scene.draw(frame);
-        seek.value = String(frame);
-        const pct = frames > 1 ? (frame / (frames - 1)) * 100 : 0;
+        seek.value = String(Math.min(Math.floor(frame), frames - 1));
+        const pct = continuous ? (frame / fps / duration) * 100
+          : frames > 1 ? (frame / (frames - 1)) * 100 : 0;
         seek.style.setProperty("--progress", `${pct.toFixed(2)}%`);
         const time = (frame / fps).toFixed(2);
         seek.setAttribute("aria-valuetext", `${time}${secondsUnit}`);
@@ -301,7 +307,8 @@ class LivePreview extends HTMLElement {
         const start = performance.now() - (frame * 1000) / fps;
         setPlaying(true);
         function tick(now) {
-          const next = Math.max(0, Math.floor(((now - start) * fps) / 1000)) % frames;
+          const elapsed = Math.max(0, (now - start) / 1000);
+          const next = continuous ? (elapsed % duration) * fps : Math.floor(elapsed * fps) % frames;
           if (next !== frame) draw(next);
           animation = requestAnimationFrame(tick);
         }

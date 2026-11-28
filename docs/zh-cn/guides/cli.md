@@ -71,7 +71,7 @@ kara-templater input.ass output.hook --effect my_scene.py
 
 ## 选择输出格式与预算上限
 
-命令行默认以 60 fps 将着色器与纹理打包为 `.hook`，供 mpv 或 FFmpeg 使用。用 `--fps`（`1`–`240`）指定交付帧率，或加上 `--ass` 改为编译标准 ASS。
+命令行默认将着色器与纹理打包为 `.hook`，供 mpv 或 FFmpeg 使用。用 `--fps`（`1`–`240`）指定帧计数宿主的输入帧率和 Python 回调采样率，或加上 `--ass` 改为编译标准 ASS。
 
 ```sh
 kara-templater input.ass output.hook --fps 30
@@ -82,7 +82,7 @@ kara-templater input.ass output.ass --ass
 
 | 选项 | 适用格式 | 默认值 | 用途 |
 | --- | --- | --- | --- |
-| `--fps N` | Hook | `60` | 输出帧率（`1`–`240`）。 |
+| `--fps N` | Hook | `60` | 帧计数换算和回调采样率（`1`–`240`）。 |
 | `--max-bytes N` | Hook 与 `--ass` | 不限（Hook）/ 10 MiB（ASS） | 限制完整 Hook 文件或编译后 ASS 的字节上限。 |
 | `--max-events N` | 仅 `--ass` | `10,000` | 限制生成的 ASS 事件数上限。 |
 | `--max-active N` | 仅 `--ass` | `1,000` | 限制同时显示的 ASS 事件数上限。 |

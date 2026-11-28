@@ -108,6 +108,12 @@ class SceneEvaluator:
             for name, node in self._nodes.items()
             if node.reference is not None
         }
+        self._breaks: dict[str, tuple[float, ...]] = {}
+        self._dependent: dict[str, bool] = {}
+        if not self._declared:
+            # The containment walk already validated this tree. Most Hook
+            # draws supply their own motion clocks and never ask for a timeline.
+            return
         edges: dict[str, set[str]] = {}
         for name, node in self._nodes.items():
             dependencies = set(
@@ -124,7 +130,7 @@ class SceneEvaluator:
                     )
             edges[name] = dependencies
         remaining = {name: set(deps) for name, deps in edges.items()}
-        self._order: list[str] = []
+        order: list[str] = []
         while remaining:
             ready = [name for name, deps in remaining.items() if not deps]
             if not ready:
@@ -134,46 +140,50 @@ class SceneEvaluator:
                     object_id=name,
                     origin=self._nodes[name].origin,
                 )
-            self._order.extend(ready)
+            order.extend(ready)
             for name in ready:
                 del remaining[name]
             completed = set(ready)
             for dependencies in remaining.values():
                 dependencies.difference_update(completed)
-        self._breaks: dict[str, tuple[float, ...]] = {}
-        self._dependent: dict[str, bool] = {}
-        for name in self._order:
+        for name in order:
             node = self._nodes[name]
-            points = {node.lifetime.start, node.lifetime.end}
-            for clip in node.animations:
-                points.update(
-                    node.time_origin + t
-                    for t in (
-                        clip.start,
-                        clip.end,
-                        *(clip.start + t for t in clip.breakpoints),
-                    )
-                )
-            if name in self._parents:
-                points.update(self._breaks[self._parents[name]])
+            self._breaks[name] = self._node_breakpoints(name, node)
             reference = node.reference
-            if reference is not None:
-                points.update(reference.breakpoints)
-                if isinstance(reference, FollowObject):
-                    points.update(
-                        t + reference.delay for t in self._breaks[reference.target]
-                    )
-            self._breaks[name] = tuple(sorted(points))
             self._dependent[name] = reference is not None or (
                 name in self._parents and self._dependent[self._parents[name]]
             )
 
+    def _node_breakpoints(self, name: str, node: SceneObject) -> tuple[float, ...]:
+        points = {node.lifetime.start, node.lifetime.end}
+        for clip in node.animations:
+            points.update((node.time_origin + clip.start, node.time_origin + clip.end))
+            points.update(node.time_origin + (clip.start + t) for t in clip.breakpoints)
+        if name in self._parents:
+            points.update(self._breaks[self._parents[name]])
+        reference = node.reference
+        if reference is not None:
+            points.update(reference.breakpoints)
+            if isinstance(reference, FollowObject):
+                points.update(t + reference.delay for t in self._breaks[reference.target])
+        return tuple(sorted(points))
+
     def referenced(self, name: str) -> bool:
         """Whether a node has effective animation dependencies requiring world-state evaluation."""
+        if not self._declared:
+            if name not in self._nodes:
+                raise KeyError(name)
+            return False
         return self._dependent[name]
 
     def breakpoints(self, name: str) -> tuple[float, ...]:
         """Return declared absolute-seconds boundaries relevant to a node and its dependencies."""
+        if name not in self._breaks:
+            chain = [name]
+            while (parent := self._parents.get(chain[-1])) is not None and parent not in self._breaks:
+                chain.append(parent)
+            for identity in reversed(chain):
+                self._breaks[identity] = self._node_breakpoints(identity, self._nodes[identity])
         return self._breaks[name]
 
     def at(self, name: str, time: float) -> VisualState:

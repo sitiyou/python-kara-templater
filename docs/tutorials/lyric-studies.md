@@ -13,7 +13,7 @@ uv run python -m examples.lyric_studies build/sweep.hook --effect sweep
 uv run python -m examples.lyric_studies build/echo.hook --effect echo
 ```
 
-The command-line interface exports the `sweep` and `echo` studies to Hook (`sweep` also exports to ASS). All eight studies are constructible in Python through `examples.lyric_studies.build(effect)` for scene inspection.
+Seven studies export to Hook. The `curve` study uses a deforming ribbon and can be inspected with `examples.lyric_studies.build("curve")`. The `sweep` study also exports to standard ASS.
 
 ## Compare the eight studies
 
@@ -87,9 +87,6 @@ reveal = LyricHighlights.from_timing(
 ```
 
 The highlighted layer starts from the original visible glyph before applying its highlight paint, so setting `opacity=0` on `base_paint` reveals the text cleanly as the front moves. `base_paint` accepts paint and opacity fields only, not position, scale, or rotation.
-
-> [!NOTE]
-> Among the eight fixtures in `lyric_studies.py`, `sweep` and `echo` export directly to Hook (`sweep` also compiles to ASS). The other six combine Python `Transform`, `AnimationSequence`, deformed `Ribbon` paths, or overlapping line fades with particles to study scene-level composition; for Hook export, use `ShaderMotion` or `KaraokeEffects` presets instead.
 
 ## Independent ornament and text clocks
 

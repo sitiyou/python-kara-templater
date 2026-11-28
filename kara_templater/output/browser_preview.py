@@ -21,6 +21,8 @@ def preview_in_browser(
     scene: Scene, path: str | Path | None, *, fps: int, start: float,
     duration: float | None, open_browser: bool,
 ) -> Path:
+    if type(fps) is not int or not 1 <= fps <= 240:
+        raise ValueError("preview seek steps per second must be an integer in 1..240")
     target = None if path is None else Path(path).absolute()
     template = (_ASSETS / "index.html").read_text(encoding="utf-8")
     head, _, tail = template.partition("<!-- preview data -->")
@@ -42,6 +44,8 @@ def preview_in_browser(
                 output.write(head.encode())
                 for key, filename in (("manifest", "textures.json"), ("shader", "scene.frag")):
                     raw = (resources / filename).read_text(encoding="utf-8")
+                    if key == "manifest":
+                        raw = json.dumps(dict(json.loads(raw), previewSeekRate=fps))
                     data = (json.dumps(raw) if key == "shader" else raw).replace("<", r"\u003c")
                     output.write(f'<script type="application/json" data-preview-asset="{key}">'.encode())
                     output.write(data.encode())

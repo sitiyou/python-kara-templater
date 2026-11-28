@@ -836,6 +836,8 @@ def test_zoom_curve_matches_studio_on_both_sides_of_peak(level, mid_attack, mid_
 
 @pytest.mark.parametrize("highlight_width", [None, 0, 6])
 def test_secondary_outline_adds_to_body_and_ruby_primary_width(highlight_width):
+    from kara_templater import Vec2
+
     rim = SecondaryOutline(Color(20, 40, 60), width=3)
     highlight_rim = replace(rim, width=highlight_width) if highlight_width is not None else None
     scene = subject(entry="none", exit="none", highlight="none",
@@ -848,11 +850,16 @@ def test_secondary_outline_adds_to_body_and_ruby_primary_width(highlight_width):
         outer = nodes[target.node_id + "/secondary-outline"]
         assert outer.state.border == face.state.border + 3
         assert outer.layer < face.layer
+        shadow = Vec2(1, 1) if target.role == "ruby" else Vec2(2, 2)
+        assert outer.state.shadow == shadow
+        assert face.state.shadow == Vec2()
         highlight = [nodes[name] for name in target.aliases if "/highlight:" in name and name.endswith("/secondary-outline")]
         if highlight_width == 0:
             assert not highlight
+            assert any(nodes[name].state.shadow == shadow for name in target.aliases if "/highlight:" in name)
         else:
             assert len(highlight) == 1
+            assert highlight[0].state.shadow == shadow
             assert highlight[0].state.border == face.state.border + (3 if highlight_width is None else highlight_width)
 
 

@@ -71,7 +71,7 @@ Export either `tracks` or `build`, not both. Because `build` controls input sele
 
 ## Choose output format and budgets
 
-By default, the CLI packages the shader and textures as a `.hook` for mpv or FFmpeg at 60 fps. Pass `--fps` (`1`–`240`) to match your delivery frame rate, or pass `--ass` to compile standard ASS instead.
+By default, the CLI packages the shader and textures as a `.hook` for playback at media PTS. Pass `--fps` (`1`–`240`) to match your delivery frame rate, or pass `--ass` to compile standard ASS instead.
 
 ```sh
 kara-templater input.ass output.hook --fps 30
@@ -82,7 +82,7 @@ For real-time browser preview of a scene built in Python, see [Preview and expor
 
 | Flag | Applies to | Default | Purpose |
 | --- | --- | --- | --- |
-| `--fps N` | Hook | `60` | Output frame rate (`1`–`240`). |
+| `--fps N` | Hook | `60` | Frame-counter and Python callback sampling rate (`1`–`240`). |
 | `--max-bytes N` | Hook and `--ass` | unlimited (Hook) / 10 MiB (ASS) | Limit the complete Hook file or compiled ASS output in bytes. |
 | `--max-events N` | `--ass` only | `10,000` | Limit generated ASS events. |
 | `--max-active N` | `--ass` only | `1,000` | Limit simultaneously active ASS events. |

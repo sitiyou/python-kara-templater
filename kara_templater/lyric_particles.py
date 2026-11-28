@@ -1,12 +1,13 @@
 """Measured karaoke emitters and reusable ordinary Scene particle factories."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from math import ceil, cos, pi, sin
 from typing import Literal
 
 from .appearance import _DEFAULT_AFTER_FILL
 from .composition import Color
-from .geometry import Contour, CubicSegment, Vec2, VectorPath, finite
+from .geometry import Box, Contour, CubicSegment, Vec2, VectorPath, finite
 from .lyric_line import LyricLine
 from .particles import Emission, ParticleContext, ParticleFactory, emit_particles
 from .path_animation import TrailPath
@@ -194,7 +195,7 @@ class LyricParticles:
 
     def __call__(self, line: LyricLine) -> LyricLine:
         """Preflight all emissions, then construct visuals and reserve their tails."""
-        plans = []
+        plans: list[tuple[int, int, float, float, int, Box, Callable[[float], Vec2] | None]] = []
         total = 0
         if self.placement == "line":
             target = line.query("line")[0]
@@ -209,7 +210,25 @@ class LyricParticles:
             if duration * self.rate > self.max_particles:
                 raise ValueError("lyric particle budget exceeded before factory execution")
             count = ceil(round(duration * self.rate, 10))
-            plans.append((0, 0, start, duration, count, box))
+            plans.append((0, 0, start, duration, count, box, None))
+        elif line.fronts is not None:
+            delay = line.query("line")[0].delay
+            next_segment: dict[int, int] = {}
+            for front in line.fronts:
+                index = next_segment.get(front.unit, 0)
+                next_segment[front.unit] = index + 1
+                duration = front.time.duration
+                if duration == 0:
+                    continue
+                count = ceil(round(duration * self.rate, 10))
+                total += count
+                if total > self.max_particles:
+                    raise ValueError("lyric particle budget exceeded before factory execution")
+                unit = line.layout.lyrics.units[front.unit]
+                box = line.layout.body.range_bounds(unit.start, unit.end)
+                def point(time: float, sample: Callable[[float], Vec2] = front.point) -> Vec2:
+                    return sample(time - delay)
+                plans.append((front.unit, index, front.time.start + delay, duration, count, box, point))
         else:
             units = ((index, unit) for index, unit in enumerate(line.layout.lyrics.units)
                      if unit.start != unit.end)
@@ -228,10 +247,10 @@ class LyricParticles:
                     total += count
                     if total > self.max_particles:
                         raise ValueError("lyric particle budget exceeded before factory execution")
-                    plans.append((unit_index, segment_index, span.start + target.delay, duration, count, box))
+                    plans.append((unit_index, segment_index, span.start + target.delay, duration, count, box, None))
 
         generated = []
-        for unit, segment, start, duration, count, box in plans:
+        for unit, segment, start, duration, count, box, point_at in plans:
             def emitter(time: float, start: float = start, duration: float = duration,
                         left: float = box.left, width: float = box.width,
                         middle: float = box.middle) -> Vec2:
@@ -253,7 +272,7 @@ class LyricParticles:
 
             generated.extend(emit_particles(
                 (Emission(str(index), round(start + index / self.rate, 2)) for index in range(count)),
-                factory, seed=self.seed, emitter=emitter, origin=line.origin,
+                factory, seed=self.seed, emitter=point_at or emitter, origin=line.origin,
                 id=f"{line.id}/{self.id}:{unit}:{segment}", max_particles=self.max_particles,
             ))
         if not generated:

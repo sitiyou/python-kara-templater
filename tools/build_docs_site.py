@@ -45,6 +45,7 @@ class DemoTranslation(TypedDict, total=False):
 
 class Demo(TypedDict):
     id: str
+    components: NotRequired[list[str]]
     title: str
     short: NotRequired[str]
     category: str

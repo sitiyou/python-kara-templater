@@ -429,7 +429,7 @@ layout_characters(
 
 ## layout_document_lyrics
 
-*function* · [Source](../../kara_templater/lyrics/layout.py#L458)
+*function* · [Source](../../kara_templater/lyrics/layout.py#L460)
 
 Bind body/ruby without changing original timing or decoded source ranges.
 
@@ -459,7 +459,7 @@ layout_document_lyrics(
 
 ## layout_document_text
 
-*function* · [Source](../../kara_templater/text/layout.py#L456)
+*function* · [Source](../../kara_templater/text/layout.py#L465)
 
 Bind a plain line; use layout_document_lyrics for ruby/continuations.
 
@@ -475,7 +475,7 @@ layout_document_text(
 
 ## layout_lyrics
 
-*function* · [Source](../../kara_templater/lyrics/layout.py#L502)
+*function* · [Source](../../kara_templater/lyrics/layout.py#L504)
 
 Measure structured or parsed lyrics using Document styles and resolution.
 

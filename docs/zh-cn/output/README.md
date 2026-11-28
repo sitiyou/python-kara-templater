@@ -27,7 +27,7 @@ preview_path = scene.preview()
 scene.preview("chorus.html", start=36, duration=8, open_browser=False)
 ```
 
-`start` 和 `duration` 以秒为单位，`start` 必须与导出帧率对齐。浏览器里的参数调整仅作用于当前预览。分段导出与帧率限制见[播放与渲染 Hook](hook.md#导出指定时间段)。
+`start` 和 `duration` 以秒为单位。默认预览可从 36.003 秒这样的帧间时刻开始。浏览器里的参数调整仅作用于当前预览。参见[连续时间导出](hook.md#连续时间导出)。分段导出与帧率限制见[播放与渲染 Hook](hook.md#导出指定时间段)。
 
 ## 着色器与标准 ASS 的能力对比
 
@@ -45,7 +45,7 @@ scene.preview("chorus.html", start=36, duration=8, open_browser=False)
 mpv --vo=gpu-next --sub-auto=no --glsl-shader=karaoke.hook video.mp4
 ```
 
-用 FFmpeg 按匹配的导出帧率（默认 60 fps）将 Hook 烧录进成品视频：
+以下 FFmpeg 命令使用帧计数器将 Hook 烧录进 60 fps 成品视频：
 
 ```sh
 ffmpeg -init_hw_device vulkan=vk -i video.mp4 \

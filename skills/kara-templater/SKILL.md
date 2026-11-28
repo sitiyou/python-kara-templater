@@ -11,8 +11,6 @@ Use the default two-row karaoke layout that alternates left and right. Change th
 
 **Optical font size varies across typefaces.** Identical nominal `fontsize` values do not guarantee matching visual ink height across different font families or scripts (for instance, playful display faces can appear 20–30% smaller than bold pop or gothic faces at the same `fontsize`, especially between Latin and CJK/kana). When pairing multiple fonts (such as distinct fonts per vocal track), calibrate each font's `fontsize` independently against rendered ink height and verify them side-by-side rather than sharing a single size value. When multiple tracks share a screen region, watch for cross-track overlap warnings from `build_lyric_scene` and inspect track handoffs directly.
 
-**Optical font size varies across typefaces.** Identical nominal `fontsize` values do not guarantee matching visual ink height across different font families or scripts (for instance, playful display faces can appear 20–30% smaller than bold pop or gothic faces at the same `fontsize`, especially between Latin and CJK/kana). When pairing multiple fonts (such as distinct fonts per vocal track), calibrate each font's `fontsize` independently against rendered ink height and verify them side-by-side rather than sharing a single size value. When multiple tracks share a screen region, watch for cross-track overlap warnings from `build_lyric_scene` and inspect track handoffs directly.
-
 The CLI applies presets or effect files to timed ASS. Scripts and applications can build a scene, preview it in a browser with `scene.preview()`, and export for the target player. [CLI guide](../../docs/guides/cli.md) · [Preview and export](../../docs/output/README.md)
 
 ## Read the guide for the change
@@ -29,6 +27,8 @@ When exploring a design, start with the [example index by visual goal](../../doc
 | Renderer constraints | [Preview and export](../../docs/output/README.md) and [troubleshooting](../../docs/output/troubleshooting.md) |
 
 For configurable glyph styles, lyric layout and built-in effects, query `effect_components(script_height=...)` and apply ordered `ComponentSelection` entries with `compose_track()`. Set the base styles and layout on the `Track`, then use selections for specific overrides and effects. Reuse a binding name to link controls with matching types, defaults, and settings. Keep numeric overrides inside the declared range. For custom WGSL, declare inputs with `PaintInput` and provide bounds or units with `PaintControl`. Use `scene.preview()` to try values offline and reset them. Rebuild the `Scene` with your chosen values before exporting a Hook. [Component coverage](../../docs/examples/component-coverage.md) · [Live material inputs](../../docs/guides/materials.md#live-parameters-with-paintinput)
+
+For countdowns that react to a moving wipe, bind an action to the icon center with `OnCrossing`. Use the same front for paint and timing, then choose the icon shape and placement independently. [Action composition and a runnable example](../../docs/guides/animation.md#compose-actions-on-a-shared-front)
 
 ## Verify on representative lyrics
 

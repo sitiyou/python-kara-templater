@@ -107,7 +107,7 @@ mask = RectangleClip(
 在 Hook 导出中，给 `ObjectGroup` 添加正向画布空间 `RectangleClip`（静态或 `RectangleKeyframes`）会自动与所有后代绘图的裁剪区求交，涵盖歌词变色层与立体挤出侧面。分组的关键帧沿分组自身时钟运行，每个子对象仍保留自己的裁剪坐标与时钟。
 
 > [!NOTE]
-> Hook 导出支持正向画布空间和局部空间 `RectangleClip`、`RectangleKeyframes` 以及画布空间分组矩形。`VectorClip`、`inverse=True`、局部空间分组裁剪和 `RectangleFunction` 回调不被 Hook 导出支持；详见[播放与渲染 Hook](../output/hook.md)与[导出标准 ASS](../output/ass.md)。
+> Hook 导出支持正向画布空间和局部空间 `RectangleClip`、`RectangleKeyframes` 以及画布空间分组矩形。绘制对象上的局部 `RectangleFunction` 可按回调采样率取样。`VectorClip`、`inverse=True` 和局部空间分组裁剪不被 Hook 导出支持；详见[播放与渲染 Hook](../output/hook.md)与[导出标准 ASS](../output/ass.md)。
 
 ## 路径拖尾、书写与变形
 

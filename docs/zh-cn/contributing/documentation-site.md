@@ -99,7 +99,9 @@ npm run preview --prefix site
 
 构建产物输出到 `build/docs-site/dist/`。卡片使用静音循环视频，静态预览使用 JPEG。画廊详情页通过 WebGL 2 提供拖动进度和调节 `PaintInput` 的功能。`tools.check_docs_site` 检查 Markdown 正文、站内链接与锚点、双语卡片与媒体、源码下载和着色器资源。
 
-## 向画廊添加示例
+## 向画廊添加效果组合
+
+画廊展示经过渲染检查、能相互配合的效果组合。用同一句歌词或同一条时间轴展示各效果怎样配合，并用独立 Hook 检查节奏、可读性和衔接。独立效果放在组件卡片里，API 或摆放方式的对比放在对应指南里。
 
 在 `examples/` 中编写一个可独立运行的脚本，提供返回 `Scene` 的 `build()` 函数，以及导出独立 Hook 的命令行入口。
 
@@ -108,6 +110,7 @@ npm run preview --prefix site
 ```toml
 [[demo]]
 id = "example-slug"
+components = ["sweep-color", "glow"]
 title = "Short English title"
 category = "Timing"
 summary = "One-sentence card summary."
@@ -131,13 +134,13 @@ details = "提示读者观察哪个时间点。"
 strength = "特效强度"
 ```
 
-用 `still`（秒）指定卡片封面和初始暂停帧，用 `duration` 覆盖完整特效。构建脚本用 FFmpeg 渲染卡片，并通过 `scene.export_resources()` 导出交互式 WebGL 预览资源。构建后请在浏览器中播放卡片，并在详情页拖动时间轴检查。参见[播放与渲染 Hook](../output/hook.md)。
+在 `components` 中列出所用的组件卡片 ID。文档站据此在画廊中展示该组合，并链接到各个效果。指南示例可省略此字段，仍保留独立的可运行预览页。用 `still`（秒）指定卡片封面和初始暂停帧，用 `duration` 覆盖完整组合。构建脚本用 FFmpeg 渲染卡片，并通过 `scene.export_resources()` 导出交互式 WebGL 预览资源。构建后请在浏览器中播放卡片，并在详情页拖动时间轴检查。参见[播放与渲染 Hook](../output/hook.md)。
 
 ## 添加组件
 
 [组件清单](../../examples/components.toml) 为每个公开的 `KaraokeEffects` 预设提供中英文名称。构建脚本从公开类型读取预设取值，检查每个取值是否都有对应名称。
 
-添加可复用的视觉组件时，填写 ID、类别、中英文标题和 API 参考锚点。用 `gallery` 复用已有片段，或在 [component_previews.py](../../../examples/component_previews.py) 中添加这个 ID 的场景。选取较短的播放区间和能体现效果的封面。优先用独立 Hook 渲染，并在清单中标注逐帧求值预览和标准 ASS 预览的渲染方式。
+添加可复用的视觉组件时，填写 ID、类别、中英文标题和 API 参考锚点。对比时沿用相同的歌词和时间轴，每次只改变一种行为或参数。在 [component_previews.py](../../../examples/component_previews.py) 中添加场景，或通过 `gallery` 复用已单独展示该效果的片段。选取较短的播放区间和能体现效果的封面。优先用独立 Hook 渲染，并在清单中标注逐帧求值预览和标准 ASS 预览的渲染方式。倒数提示、色彩、几何和动画示例见[组件覆盖表](../examples/component-coverage.md)。
 
 ```sh
 uv run python -m examples.component_previews entry-wave-in build/wave.hook

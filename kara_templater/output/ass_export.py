@@ -225,7 +225,7 @@ def _expanded_clips(clips: tuple[AnimationClip, ...]) -> tuple[AnimationClip, ..
     """
     result: list[AnimationClip] = []
     for clip in clips:
-        if isinstance(clip.animation, AnimationSequence) and clip.hold:
+        if isinstance(clip.animation, AnimationSequence) and clip.hold and not clip.compose:
             factor = clip.duration / clip.animation.duration
             result.extend(
                 replace(
@@ -1386,10 +1386,14 @@ def compile_ass(
             or rectangle
         )
         if not native_strategy:
-            raise SceneCompileError(
-                "ASS does not support this animation or clip because it requires frame sampling",
-                object_id=node.id, origin=node.origin,
-            )
+            reason = "ASS does not support this animation or clip because it requires frame sampling"
+            for owner in (*leaf.parents, node):
+                if action := next((clip for clip in owner.animations if clip.compose), None):
+                    start = owner.time_origin + action.start
+                    reason += (f"; composed {type(action.animation).__name__} on {owner.id!r} "
+                               f"at {start:g}..{start + action.duration:g}s")
+                    break
+            raise SceneCompileError(reason, object_id=node.id, origin=node.origin)
         estimate += len(_rectangle_groups(leaf, rectangle_plans[node.id])) if rectangle else 1
         for value in (
             leaf.start,

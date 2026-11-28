@@ -1,20 +1,36 @@
+from pathlib import Path
+
 import pytest
 
 from kara_templater import (
     BarsCue,
+    ComponentSelection,
     CueContent,
     CueContext,
     CueMarker,
     CuePreset,
     Document,
+    EventOrigin,
     Lifetime,
     Line,
     LyricLine,
+    ObjectGroup,
+    PathObject,
+    RectangleClip,
+    RectangleKeyframes,
     Scene,
+    SignalCue,
+    SourceRef,
     Style,
     TextCue,
+    Track,
     Vec2,
+    VectorPath,
+    WipeCue,
     bind_lyric_cues,
+    build_lyric_scene,
+    compose_track,
+    cue_icon,
     layout_document_lyrics,
 )
 
@@ -200,11 +216,9 @@ def test_volume_flash_softness_preserves_fill_time(transition, opacity):
 
 
 @pytest.mark.parametrize(
-    "shape", ("circle", "square", "rounded", "star", "note8", "note16", "notepair")
+    "shape", ("circle", "square", "rounded", "star", "petal", "note8", "note16", "notepair")
 )
 def test_signal_shapes_compile_on_nonuniform_steps(shape):
-    from kara_templater import SignalCue
-
     doc, lyrics = layout()
     bound = bind_lyric_cues(
         lyrics,
@@ -215,6 +229,74 @@ def test_signal_shapes_compile_on_nonuniform_steps(shape):
     assert right.state.position.x > left.state.position.x
     assert (right.lifetime.end, left.lifetime.end) == (0.25, 1)
     assert Scene(doc).add(bound.group()).ass.compile().event_count > 0
+
+
+@pytest.mark.parametrize("shape", ("circle", "star", "petal", VectorPath.rectangle(1, 1)))
+def test_wipe_and_disappearing_cues_use_the_same_icons(shape):
+    context = CueContext("cue", Lifetime(1, 3), (1, 2, 3), EventOrigin((SourceRef("lyric"),), "cue"))
+    expected = cue_icon(shape, size=40)
+    before, after = WipeCue(shape=shape, size=40)(context).objects
+    lamp = SignalCue(shape=shape, size=40, edge_brightness=0)(context).objects[0]
+    assert isinstance(before, PathObject) and isinstance(after, PathObject)
+    assert isinstance(lamp, ObjectGroup)
+    lamp_shape, = lamp.children
+    assert isinstance(lamp_shape, PathObject)
+    assert before.path == after.path == lamp_shape.path == expected
+
+
+def wipe_masks(cue: WipeCue) -> tuple[RectangleKeyframes, RectangleKeyframes]:
+    context = CueContext("cue", Lifetime(1, 3), (1, 1.25, 2.5, 3), EventOrigin((SourceRef("lyric"),), "cue"))
+    before, after = cue(context).objects
+    assert isinstance(before.clip, RectangleClip) and isinstance(after.clip, RectangleClip)
+    waiting, sung = before.clip.deform, after.clip.deform
+    assert isinstance(waiting, RectangleKeyframes) and isinstance(sung, RectangleKeyframes)
+    return waiting, sung
+
+
+@pytest.mark.parametrize(("direction", "leading", "trailing"), (
+    ("left_to_right", Vec2(8, 20), Vec2(32, 20)),
+    ("right_to_left", Vec2(32, 20), Vec2(8, 20)),
+    ("top_to_bottom", Vec2(20, 8), Vec2(20, 32)),
+    ("bottom_to_top", Vec2(20, 32), Vec2(20, 8)),
+))
+def test_continuous_wipe_has_complementary_masks_in_each_direction(direction, leading, trailing):
+    waiting, sung = wipe_masks(WipeCue(direction=direction, size=40))
+    assert sung.sample(0) is None
+    assert waiting.sample(2) is None
+    for mask, point in ((sung, leading), (waiting, trailing)):
+        bounds = mask.sample(1)
+        assert bounds is not None
+        left, top, right, bottom = bounds
+        assert left < point.x < right and top < point.y < bottom
+
+
+def test_stepped_wipe_changes_at_nonuniform_cue_boundaries_and_is_seekable():
+    waiting, sung = wipe_masks(WipeCue(progress="stepped", size=40))
+    edges = [sung.bounds_at(time)[2] for time in (0, 0.24, 0.25, 1.49, 1.5)]
+    first, _, second, _, third = edges
+    assert edges == pytest.approx((first, first, second, second, third))
+    assert second - first == pytest.approx(third - second)
+    assert waiting.sample(1.5) is None
+    assert sung.bounds_at(0.25, before=True)[2] == first
+    assert sung.bounds_at(0.2)[2] == first
+
+
+@pytest.mark.parametrize("placement", ("inline", "independent"))
+@pytest.mark.parametrize("progress", ("continuous", "stepped"))
+def test_component_wipe_uses_the_track_entry_point_and_exports(placement, progress, tmp_path: Path):
+    document, _ = layout()
+    track = compose_track(Track(id="lead"), (ComponentSelection(
+        "intro", "wipe-cue", values={"placement": placement, "progress": progress,
+                                     "shape": "petal", "direction": "bottom_to_top", "duration": 1},
+    ),))
+    scene = build_lyric_scene(document, tracks=(track,))
+    line, = scene.lines
+    cue, = line.layout.lyrics.body.cues
+    assert cue.placement == placement
+    assert scene.ass.compile().event_count > 0
+    hook = tmp_path / "cue.hook"
+    scene.export(hook, fps=30)
+    assert "//!HOOK MAIN" in hook.read_text(encoding="utf-8")
 
 
 def test_signal_countdown_toward_lyric_preserves_step_times():
@@ -489,3 +571,25 @@ def test_cue_render_is_independent_of_the_lyric_font(kind):
     assert any(frames[0][3::4])
     assert frames[0] == frames[1]
     assert heights[2] == pytest.approx(2 * heights[0], abs=1)
+
+
+@pytest.mark.parametrize("placement", ("inline", "independent"))
+def test_track_binds_row_icons_to_crossing_clocks(placement, tmp_path):
+    doc, _ = layout()
+    doc.lines[0].start_time = 2000
+    doc.lines[0].end_time = 4000
+    track = compose_track(Track(id="lead"), (
+        ComponentSelection("action", "jump", "cue_icon", {"height": 8}),
+        ComponentSelection("counter", "wipe-cue", values={"placement": placement, "duration": 1.2,
+                                                         "count": 3, "spacing": 20, "shape": "star"}),
+    ))
+    scene = build_lyric_scene(doc, tracks=(track,))
+    icons = scene.lines[0].query("cue_icon")
+    assert len(icons) == 3
+    e = scene.evaluator()
+    for icon in icons:
+        assert icon.front is not None
+        hit, = icon.front.arrivals(action="check")
+        at = icon.front.time_origin + hit.seconds
+        assert e.at(icon.node_id, at+.1).position.y == pytest.approx(e.at(icon.node_id, at).position.y-8)
+    scene.export(tmp_path / "placed.hook", fps=50)

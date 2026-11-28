@@ -9,8 +9,10 @@ from typing import Literal, Self
 
 from .characters import LayoutCapabilityError
 from .document_text import TimedTextSpan
+from .fronts import FrontTarget, LyricFront, _FrontIcon
 from .geometry import Box, Vec2, finite
 from .lyrics.layout import LyricLayout, _reading_intervals
+from .paint_fields import Extrusion
 from .parameters import LengthExpr, TimeExpr
 from .scene import Lifetime, ObjectGroup, RectangleClip, RectangleKeyframes, SceneObject
 from .scene_animation import (
@@ -21,10 +23,11 @@ from .scene_animation import (
     _resolve_pivot,
     local_seconds,
 )
+from .sources import EventOrigin
 from .text.layout import PositionedText, TextLayout
 
-type LyricRole = Literal["line", "syllable", "segment", "character", "ruby", "cue"]
-_LYRIC_ROLES = frozenset(("line", "syllable", "segment", "character", "ruby", "cue"))
+type LyricRole = Literal["line", "syllable", "segment", "character", "ruby", "cue", "cue_icon"]
+_LYRIC_ROLES = frozenset(("line", "syllable", "segment", "character", "ruby", "cue", "cue_icon"))
 type LyricAnchor = Literal["enter", "exit", "timing", "after_timing"]
 
 
@@ -74,6 +77,7 @@ class LyricTarget:
     baseline: float | None = None
     em_size: float | None = None
     source_style: str | None = None
+    front: FrontTarget | None = None
     font_size: float | None = None
     _line_x: tuple[float, float] | None = field(default=None, repr=False)
     _reading_span: TimedTextSpan | None = field(default=None, repr=False)
@@ -175,6 +179,7 @@ class LyricRule:
     hold: bool = True
     tags: frozenset[str] = frozenset()
     stagger: float = 0
+    compose: bool = False
 
     def __post_init__(self) -> None:
         finite(self.stagger)
@@ -241,6 +246,7 @@ class _LyricBinding:
     offset: float
     hold: bool
 
+    compose: bool = False
     flexible: bool = False
     fit_end: Literal["display", "before_exit"] | None = None
 
@@ -279,7 +285,7 @@ class _LyricBinding:
             local_start,
             duration,
             self.animation,
-            self.hold,
+            self.hold, compose=self.compose,
         )
 
 
@@ -297,6 +303,7 @@ class LyricLine(ObjectGroup):
 
     layout: LyricLayout
     targets: tuple[LyricTarget, ...]
+    fronts: tuple[LyricFront, ...] | None = None
     independent: tuple[ObjectGroup, ...] = ()
     track_index: int = 0
     required_display: tuple[TimeSpan, ...] = ()
@@ -451,6 +458,15 @@ class LyricLine(ObjectGroup):
             LyricTarget(cue.id, cue.id, "cue", (), tags)
             for cue in (*inline, *independent)
         )
+        def collect_icons(node: SceneObject) -> None:
+            if isinstance(node, _FrontIcon):
+                targets.append(LyricTarget(node.id, node.id, "cue_icon", tags=tags, front=node.target,
+                                           center=node.local_center))
+            if isinstance(node, ObjectGroup):
+                for child in node.children:
+                    collect_icons(child)
+        for cue in (*inline, *independent):
+            collect_icons(cue)
         return cls(
             id=body.id,
             lifetime=body.lifetime,
@@ -486,14 +502,13 @@ class LyricLine(ObjectGroup):
                         if not prefix or prefix[-1][0] < limit:
                             prefix = (*prefix, (limit, keys.bounds_at(limit)))
                         mask = replace(mask, deform=RectangleKeyframes(prefix))
-                result = replace(node, lifetime=display, clock_start=node.time_origin, clip=mask)
-            else:
-                result = node
-            return (
-                replace(result, children=children)
-                if isinstance(result, ObjectGroup)
-                else result
-            )
+                if display != previous or node.clock_start is None or mask is not node.clip:
+                    if isinstance(node, ObjectGroup):
+                        return replace(node, lifetime=display, clock_start=node.time_origin, clip=mask, children=children)
+                    return replace(node, lifetime=display, clock_start=node.time_origin, clip=mask)
+            if isinstance(node, ObjectGroup) and any(a is not b for a, b in zip(node.children, children, strict=True)):
+                return replace(node, children=children)
+            return node
 
         def measured(layout: TextLayout) -> TextLayout:
             return replace(
@@ -508,7 +523,7 @@ class LyricLine(ObjectGroup):
                             clock_start=item.object.time_origin,
                         ),
                     )
-                    if item.object.lifetime == previous
+                    if item.object.lifetime == previous and (display != previous or item.object.clock_start is None)
                     else item
                     for item in layout.characters
                 ),
@@ -569,6 +584,8 @@ class LyricLine(ObjectGroup):
                     target,
                     id=names[target.node_id] + target.id[len(target.node_id) :],
                     node_id=names[target.node_id],
+                    front=replace(target.front, id=names[target.node_id], time_origin=target.front.time_origin + delay)
+                    if target.front is not None else None,
                     aliases=tuple(names[name] for name in target.aliases),
                     delay=target.delay + delay,
                 )
@@ -592,6 +609,8 @@ class LyricLine(ObjectGroup):
                     target,
                     id=names[target.node_id] + target.id[len(target.node_id) :],
                     node_id=names[target.node_id],
+                    front=replace(target.front, id=names[target.node_id], time_origin=target.front.time_origin + delay)
+                    if target.front is not None else None,
                     aliases=tuple(names.get(name, name) for name in target.aliases),
                     delay=target.delay + delay,
                 )
@@ -678,6 +697,10 @@ class LyricLine(ObjectGroup):
             target for target in selected if not has_selected_parent(target.node_id)
         )
 
+    @cached_property
+    def _targets_by_id(self) -> dict[str, LyricTarget]:
+        return {target.id: target for target in self.targets}
+
     def _rule_targets(self, rule: LyricRule) -> tuple[LyricTarget, ...]:
         if isinstance(rule.target, LyricTarget):
             requested = (rule.target,)
@@ -685,7 +708,7 @@ class LyricLine(ObjectGroup):
             requested = rule.target
         else:
             return self.query(rule.target, tags=rule.tags)
-        available = {target.id: target for target in self.targets}
+        available = self._targets_by_id
         selected: dict[str, LyricTarget] = {}
         for target in requested:
             current = available.get(target.id)
@@ -753,7 +776,7 @@ class LyricLine(ObjectGroup):
                             target, animation,
                             span.start if span is not None
                             else "enter" if rule.anchor == "enter" else "exit",
-                            duration, offset + stagger, rule.hold,
+                            duration, offset + stagger, rule.hold, rule.compose,
                         ))
         return tuple(bindings)
 
@@ -778,8 +801,12 @@ class LyricLine(ObjectGroup):
         """
         return self._bind(self._resolve(rules))
 
-    def _bind(self, bindings: tuple[_LyricBinding, ...]) -> LyricLine:
-        if not bindings:
+    def _bind(
+        self, bindings: tuple[_LyricBinding, ...], *,
+        stamp: Callable[[EventOrigin | None], EventOrigin] | None = None,
+        extrusion: Extrusion | None = None, glyphs: frozenset[str] = frozenset(),
+    ) -> LyricLine:
+        if not bindings and stamp is None:
             return self
         nodes: dict[str, SceneObject] = {}
 
@@ -789,27 +816,41 @@ class LyricLine(ObjectGroup):
                 for child in node.children:
                     collect(child)
 
-        collect(self)
-        for cue in self.independent:
-            collect(cue)
+        if bindings:
+            collect(self)
+            for cue in self.independent:
+                collect(cue)
         additions: dict[str, list[AnimationClip]] = {}
         for binding in bindings:
+            # Paint aliases share an animation and usually the exact same clock.
+            # Bind it once even when the glyph has several outline and glow layers.
+            clocks: dict[tuple[Lifetime, float], AnimationClip] = {}
             for name in (binding.target.node_id, *binding.target.aliases):
                 node = nodes[name]
-                additions.setdefault(node.id, []).append(binding.clip(node))
+                clock = node.lifetime, node.time_origin
+                clip = clocks.get(clock)
+                if clip is None:
+                    clip = clocks[clock] = binding.clip(node)
+                additions.setdefault(node.id, []).append(clip)
 
         def apply(node: SceneObject) -> SceneObject:
             extra = additions.get(node.id)
+            origin = stamp(node.origin) if stamp is not None else node.origin
+            animations = (*node.animations, *extra) if extra else node.animations
             if isinstance(node, ObjectGroup):
                 children = tuple(apply(child) for child in node.children)
-                if not extra and all(a is b for a, b in zip(children, node.children, strict=True)):
+                if stamp is None and not extra and all(a is b for a, b in zip(children, node.children, strict=True)):
                     return node
-                return replace(
-                    node,
-                    animations=(*node.animations, *extra) if extra else node.animations,
-                    children=children,
-                )
-            return replace(node, animations=(*node.animations, *extra)) if extra else node
+                lifetime = node.lifetime
+                if extra and isinstance(node, _FrontIcon):
+                    end = max(node.time_origin + clip.end for clip in extra)
+                    if end > lifetime.end:
+                        lifetime = Lifetime(lifetime.start, end)
+                return replace(node, animations=animations, children=children, origin=origin, lifetime=lifetime)
+            if stamp is None and not extra:
+                return node
+            return replace(node, animations=animations, origin=origin,
+                           extrusion=extrusion if extrusion is not None and node.id in glyphs else node.extrusion)
 
         result = apply(self)
         assert isinstance(result, LyricLine)

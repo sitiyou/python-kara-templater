@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from copy import deepcopy
+from copy import copy, deepcopy
 from dataclasses import dataclass, field, replace
 from functools import cache, cached_property
 from hashlib import sha256
@@ -21,6 +21,7 @@ from .._source_records import (
     strip_generated_records,
     write_source_marker,
 )
+from .._workers import compiler_workers
 from ..appearance import _EMPTY_THEME, KaraokeTheme, PaintPair
 from ..ass import Document, Line, Style
 from ..composition import Glow
@@ -167,7 +168,8 @@ class Track:
     ruby_alignment shares a horizontal baseline across the line by default.
     chapter_cue names a Track.cues preset to show before the first line of
     each chapter if that line has no authored cues. An unchaptered track
-    gets one cue at its first line.
+    gets one cue at its first line. chapter_cue_placement controls where
+    this automatic cue appears.
     Use "group" to apply ruby_gap separately to each reading group. ruby_gap
     sets hard-outline clearance in script pixels. Negative values allow overlap.
     vertical stacks cells downward with right-side readings. With no layout override,
@@ -202,12 +204,15 @@ class Track:
     palt: bool = False
     extrusion: Extrusion | None = None
     chapter_cue: str | None = None
+    chapter_cue_placement: Literal["inline", "independent"] = "independent"
 
     def __post_init__(self) -> None:
         if self.ruby_alignment not in ("line", "group"):
             raise ValueError("ruby_alignment must be line or group")
         if self.chapter_cue is not None and self.chapter_cue not in self.cues:
             raise ValueError("chapter_cue must name a Track.cues preset")
+        if self.chapter_cue_placement not in ("inline", "independent"):
+            raise ValueError("chapter_cue_placement must be inline or independent")
         finite(self.preview, self.tail or 0, self.reserved_border, self.min_outline_gap or 0, self.ruby_gap)
         if self.reserved_border < 0 or (
             self.min_outline_gap is not None and self.min_outline_gap < 0
@@ -348,27 +353,17 @@ def _visual_spans(line: LyricLine) -> tuple[TimeSpan, ...]:
     return tuple(spans)
 
 
-def _stamp(
-    node: SceneObject, source: str, track: str,
-    extrusion: Extrusion | None = None, glyphs: frozenset[str] = frozenset(),
-) -> SceneObject:
-    previous = node.origin
-    origin = EventOrigin(
-        (SourceRef(source),)
-        if previous is None
-        else tuple(replace(ref, source_id=source) for ref in previous.sources),
-        "lyric orchestration" if previous is None else previous.effect,
-        (track,),
-    )
-    if isinstance(node, ObjectGroup):
-        return replace(
-            node,
-            origin=origin,
-            children=tuple(_stamp(child, source, track, extrusion, glyphs) for child in node.children),
+def _line_origins(source: str, track: str) -> Callable[[EventOrigin | None], EventOrigin]:
+    @cache
+    def stamp(previous: EventOrigin | None) -> EventOrigin:
+        return EventOrigin(
+            (SourceRef(source),) if previous is None
+            else tuple(replace(ref, source_id=source) for ref in previous.sources),
+            "lyric orchestration" if previous is None else previous.effect,
+            (track,),
         )
-    if extrusion is not None and node.id in glyphs:
-        return replace(node, origin=origin, extrusion=extrusion)
-    return replace(node, origin=origin)
+
+    return stamp
 
 
 def _cue_presets(
@@ -551,6 +546,68 @@ class _PreparedTrack:
     bindings_by_line: dict[str, tuple[_LyricBinding, ...]]
 
 
+def _finish_line(
+    track: Track, source: LyricSource, layout_request: LineLayoutRequest, placement: Placement,
+    line: LyricLine, bindings: tuple[_LyricBinding, ...], row_cue_offsets: dict[str, Vec2],
+    paint: Callable[[LyricLine], LyricLine] | None,
+) -> LyricLine:
+    if paint is not None:
+        line = paint(line)
+        if line.lifetime != layout_request.requested_display:
+            line = line.with_display(layout_request.requested_display)
+    if line.lifetime != placement.display:
+        line = line.with_display(placement.display)
+    entry_scale = exit_scale = 1.0
+    if layout_request._adaptive_handoff:
+        if layout_request.entrance:
+            entry_scale = min(1.0, max(0.0, layout_request.timing.start - placement.display.start) / layout_request.entrance)
+        if layout_request.exit:
+            exit_scale = min(1.0, max(0.0, placement.display.end - layout_request.timing.end) / layout_request.exit)
+    for decorate in line._at_placement or ():
+        line = decorate(line, entry_scale, exit_scale)
+    line = replace(
+        line, _at_placement=None, _fit_display=False, _flexible_end=0,
+        _optional_display=(), _optional_objects=frozenset(),
+        state=replace(line.state, position=line.state.position + placement.position),
+    )
+    glyphs = (frozenset(t.node_id for t in line.query("character", "ruby"))
+              if track.extrusion else frozenset())
+    if row_cue_offsets:
+        line = replace(line, independent=tuple(
+            replace(cue, state=replace(cue.state, position=row_cue_offsets[cue.id] + line.state.position))
+            if cue.id in row_cue_offsets else cue for cue in line.independent
+        ))
+    targets_by_id = {target.id: target for target in line.targets}
+    fitted_bindings = []
+    for binding in bindings:
+        scale = 1.0
+        if binding.target.role != "cue":
+            if binding.at == "enter":
+                scale = entry_scale
+            elif binding.at == "exit":
+                scale = exit_scale
+        motion = binding.animation
+        hold = binding.hold
+        duration = binding.duration * scale
+        if layout_request._adaptive_handoff and binding.fit_end == "before_exit" and isinstance(binding.at, (int, float)):
+            release_end = placement.display.end - layout_request.exit * exit_scale
+            room = max(layout_request.timing.end, release_end) - binding.at - binding.offset
+            if room < duration:
+                motion = _animation_prefix(motion, max(0.0, room) / duration)
+                duration, hold = room, False
+        if binding.fit_end == "display" and isinstance(binding.at, (int, float)) and layout_request._adaptive_handoff:
+            duration = min(duration, placement.display.end - binding.at - binding.offset)
+        if duration <= 0:
+            continue
+        if isinstance(motion, RowSlide):
+            motion = motion.for_row(placement.row)
+        fitted_bindings.append(replace(binding, target=targets_by_id[binding.target.id], animation=motion,
+                              duration=duration, offset=binding.offset * scale, hold=hold))
+    line = line._bind(tuple(fitted_bindings), stamp=_line_origins(source.id, track.id),
+                      extrusion=track.extrusion, glyphs=glyphs)
+    return line
+
+
 def _boxes_overlap(a: Box, b: Box) -> bool:
     return (
         a.left < b.right
@@ -695,7 +752,10 @@ def _build_lyric_scene(
     source_document.records = strip_generated_records(
         source_document.records, generated_prefix(owner), set()
     )
-    structured = (*source_document.lyric_sources, *deepcopy(inputs))
+    # A structured source owns an immutable projection. Keep the per-source
+    # lazy property cache private without cloning every reading and note.
+    structured = (*source_document.lyric_sources,
+                  *(copy(source) if type(source) is LyricSource else deepcopy(source) for source in inputs))
     if any(source.record_index is not None for source in structured):
         raise ValueError(
             "structured inputs must be sources without ASS record ownership"
@@ -719,6 +779,7 @@ def _build_lyric_scene(
         for b in range(a + 1, len(track_regions))
     )
     prepared: list[_PreparedTrack] = []
+    preview_paint: dict[str, Callable[[LyricLine], LyricLine]] = {}
     for declaration in tracks:
         track = deepcopy(declaration)
         palette = theme.overlay(track.theme)
@@ -771,6 +832,8 @@ def _build_lyric_scene(
         secondary_width = max((e._secondary_width for e in track.effects
                                if isinstance(e, (LyricHighlights, KaraokeEffects))), default=0)
         recipe = next((e for e in track.effects if isinstance(e, KaraokeEffects)), None)
+        parallel_paint = (window is None and recipe is not None and len(track.effects) == 1
+                          and len(selected) >= 16 and sum(len(s.text) for s in selected) >= 8 * len(selected))
         for track_index, source in enumerate(selected, start=selection.start):
             identity = f"track:{quote(track.id, safe='')}/{source.id}"
             reverse = track.reverse_timing(source) if callable(track.reverse_timing) else track.reverse_timing
@@ -779,7 +842,7 @@ def _build_lyric_scene(
             if track.chapter_cue and chapter_start and not lyrics.body.cues:
                 preset = track.cues[track.chapter_cue]
                 if source.display.start >= preset.resolve_timing(bpm=bpm)[0]:
-                    marker = CueMarker("chapter", track.chapter_cue, placement="independent")
+                    marker = CueMarker("chapter", track.chapter_cue, placement=track.chapter_cue_placement)
                     lyrics = replace(lyrics, body=replace(lyrics.body, cues=(marker,)))
             spans = tuple(
                 segment.timing
@@ -871,8 +934,14 @@ def _build_lyric_scene(
                     effect = replace(effect, color=recipe.after_fill if recipe else palette.after_fill)
                 # Catalog colors were bound once for the Track and its cues.
                 # Subclasses and custom callables keep their own entry point.
-                apply = effect._decorate if type(effect) is KaraokeEffects else effect
-                line = apply(line)
+                if type(effect) is KaraokeEffects:
+                    line = effect._decorate(
+                        line, preview_paint=preview_paint if len(track.effects) == 1 and (
+                            window or parallel_paint and not cued.cues and effect._independent_paint
+                        ) else None,
+                    )
+                else:
+                    line = effect(line)
                 if not isinstance(line, LyricLine) or line.id != identity:
                     raise ValueError(
                         f"{identity}: visual factory must preserve lyric identity"
@@ -930,7 +999,7 @@ def _build_lyric_scene(
                 min(display.start, line.lifetime.start),
                 max(display.end, line.lifetime.end),
             )
-            if line.lifetime != display:
+            if identity not in preview_paint and line.lifetime != display:
                 line = line.with_display(display)
             unplaced_lines[identity] = line
             cue_bounds = tuple(
@@ -1013,6 +1082,7 @@ def _build_lyric_scene(
     for item in prepared:
         track = item.track
         by_id = {placement.id: placement for placement in item.placements}
+        rows: list[tuple[LyricSource, LineLayoutRequest, Placement]] = []
         for source, layout_request in zip(item.selected, item.batch, strict=True):
             placement = by_id[layout_request.id]
             line = item.unplaced_lines[layout_request.id]
@@ -1029,70 +1099,29 @@ def _build_lyric_scene(
                 for lifetime in (placement.display, *(cue.lifetime for cue in line.independent))
             ):
                 continue
-            if line.lifetime != placement.display:
-                line = line.with_display(placement.display)
-            entry_scale = exit_scale = 1.0
-            if layout_request._adaptive_handoff:
-                if layout_request.entrance:
-                    entry_scale = min(1.0, max(0.0, layout_request.timing.start - placement.display.start) / layout_request.entrance)
-                if layout_request.exit:
-                    exit_scale = min(1.0, max(0.0, placement.display.end - layout_request.timing.end) / layout_request.exit)
-            for decorate in line._at_placement or ():
-                line = decorate(line, entry_scale, exit_scale)
-            line = replace(
-                line, _at_placement=None, _fit_display=False, _flexible_end=0,
-                _optional_display=(), _optional_objects=frozenset(),
-            )
-            line = replace(
-                line,
-                state=replace(
-                    line.state, position=line.state.position + placement.position
-                ),
-            )
-            glyphs = (frozenset(t.node_id for t in line.query("character", "ruby"))
-                      if track.extrusion else frozenset())
-            stamped = _stamp(line, source.id, track.id, track.extrusion, glyphs)
-            assert isinstance(stamped, LyricLine)
-            independent = tuple(
-                _stamp(
-                    replace(cue, state=replace(cue.state, position=item.row_cue_offsets[cue.id] + line.state.position))
-                    if cue.id in item.row_cue_offsets else cue, source.id, track.id,
-                )
-                for cue in line.independent
-            )
-            line = replace(
-                stamped,
-                independent=tuple(
-                    cue for cue in independent if isinstance(cue, ObjectGroup)
-                ),
-            )
-            targets_by_id = {target.id: target for target in line.targets}
-            fitted_bindings = []
-            for binding in item.bindings_by_line[layout_request.id]:
-                scale = 1.0
-                if binding.target.role != "cue":
-                    if binding.at == "enter":
-                        scale = entry_scale
-                    elif binding.at == "exit":
-                        scale = exit_scale
-                motion = binding.animation
-                hold = binding.hold
-                duration = binding.duration * scale
-                if layout_request._adaptive_handoff and binding.fit_end == "before_exit" and isinstance(binding.at, (int, float)):
-                    release_end = placement.display.end - layout_request.exit * exit_scale
-                    room = max(layout_request.timing.end, release_end) - binding.at - binding.offset
-                    if room < duration:
-                        motion = _animation_prefix(motion, max(0.0, room) / duration)
-                        duration, hold = room, False
-                if binding.fit_end == "display" and isinstance(binding.at, (int, float)) and layout_request._adaptive_handoff:
-                    duration = min(duration, placement.display.end - binding.at - binding.offset)
-                if duration <= 0:
-                    continue
-                if isinstance(motion, RowSlide):
-                    motion = motion.for_row(placement.row)
-                fitted_bindings.append(replace(binding, target=targets_by_id[binding.target.id], animation=motion,
-                                      duration=duration, offset=binding.offset * scale, hold=hold))
-            line = line._bind(tuple(fitted_bindings))
+            rows.append((source, layout_request, placement))
+
+        def finish(index: int, *, item: _PreparedTrack = item,
+                   rows: list[tuple[LyricSource, LineLayoutRequest, Placement]] = rows) -> LyricLine:
+            source, request, placement = rows[index]
+            return _finish_line(item.track, source, request, placement, item.unplaced_lines[request.id],
+                                item.bindings_by_line[request.id], item.row_cue_offsets, preview_paint.get(request.id))
+
+        eligible = tuple(i for i, (_, request, _) in enumerate(rows) if request.id in preview_paint)
+        workers = 1
+        if window is None and len(eligible) >= 16:
+            characters = sum(len(rows[i][0].text) for i in eligible)
+            workers = compiler_workers(min(len(eligible) // 4, characters // 32))
+        if workers > 1:
+            from ._line_workers import finish_rows, row_references
+
+            references = tuple(row_references(item.unplaced_lines[r.id], item.bindings_by_line[r.id])
+                               for _, r, _ in rows)
+            completed = finish_rows(finish, references, eligible, workers)
+        else:
+            completed = map(finish, range(len(rows)))
+        for (source, layout_request, placement), line in zip(rows, completed, strict=True):
+            preview_paint.pop(line.id, None)
             scene.add(*line.objects)
             plans.append(LyricLinePlan(track.id, source, layout_request, placement, line))
     for source in sources:

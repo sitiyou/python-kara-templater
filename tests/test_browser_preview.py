@@ -32,7 +32,8 @@ def test_browser_preview_embeds_resources_and_opens_the_saved_file(tmp_path, mon
     assert '<canvas width="64" height="32"' in html
     assets = dict(re.findall(r'data-preview-asset="(\w+)">([^<]+)</script>', html))
     manifest = json.loads(assets["manifest"])
-    assert manifest["clock"] == [12, 6, 12]
+    assert manifest["time"] == {"version": 1, "start": 0.5, "end": 1.5}
+    assert manifest["previewSeekRate"] == 12
     assert "vec4 hook()" in json.loads(assets["shader"])
     assert sha256(b64decode(assets["mask"])).hexdigest() == manifest["hashes"]["KARAMASK"]
     assert sha256(b64decode(assets["table"])).hexdigest() == manifest["hashes"]["KARADATA"]
@@ -46,8 +47,8 @@ def test_browser_preview_preserves_destination_on_compilation_failure(tmp_path, 
     monkeypatch.setattr(webbrowser, "open", unexpected_open)
     destination = tmp_path / "preview.html"
     destination.write_text("previous preview")
-    with pytest.raises(ValueError, match="frame aligned"):
-        _scene().preview(destination, start=0.03)
+    with pytest.raises(ValueError, match="nonempty interval"):
+        _scene().preview(destination, start=-0.03)
     assert destination.read_text() == "previous preview"
     assert list(tmp_path.iterdir()) == [destination]
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass, replace
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from itertools import groupby
 from math import ceil, floor
 
@@ -101,8 +101,16 @@ class TextLayout:
             children=tuple(item.object for item in self.characters),
         )
 
+    @cached_property
+    def _sweeps(self) -> dict[tuple[int, int, float, Box], Box]:
+        return {}
+
     def _sweep_bounds(self, start: int, end: int, glyph: PositionedText) -> Box:
         """Measure the moving front, excluding clearance, extra outlines and blur."""
+        key = start, end, glyph._gap_shift, glyph.bounds
+        cached = self._sweeps.get(key)
+        if cached is not None:
+            return cached
         selected = tuple(c for c in self.characters if start <= c.start and c.end <= end)
         boxes = []
         for c in selected:
@@ -136,6 +144,7 @@ class TextLayout:
                     width = sweep.width * fraction
                     left = sweep.right - width if self._right_to_left else sweep.left
                     sweep = replace(sweep, left=left, width=width)
+        self._sweeps[key] = sweep
         return sweep
 
     def range_bounds(self, start: int, end: int, *, time: float | None = None) -> Box:

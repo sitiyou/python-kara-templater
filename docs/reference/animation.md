@@ -6,9 +6,9 @@ Related guides: [Animation and timing](../guides/animation.md) · [Core concepts
 
 ## Contents
 
-**Classes:** [`Animation`](#animation) · [`AnimationClip`](#animationclip) · [`AnimationSequence`](#animationsequence) · [`BackRate`](#backrate) · [`Canvas`](#canvas) · [`CurveIn`](#curvein) · [`DriftOut`](#driftout) · [`FadeIn`](#fadein) · [`FadeOut`](#fadeout) · [`Glyph`](#glyph) · [`Jump`](#jump) · [`LengthExpr`](#lengthexpr) · [`Note`](#note) · [`ProgressCurve`](#progresscurve) · [`ScalePulse`](#scalepulse) · [`ShaderMotion`](#shadermotion) · [`Slide`](#slide) · [`StateAnimation`](#stateanimation) · [`StateFunction`](#statefunction) · [`StateKeyframe`](#statekeyframe) · [`StatePatch`](#statepatch) · [`TimeExpr`](#timeexpr) · [`TimeSpan`](#timespan) · [`Timeline`](#timeline) · [`Transform`](#transform) · [`Tween`](#tween) · [`VisualState`](#visualstate)
+**Classes:** [`Animation`](#animation) · [`AnimationClip`](#animationclip) · [`AnimationSequence`](#animationsequence) · [`BackRate`](#backrate) · [`Canvas`](#canvas) · [`Crossing`](#crossing) · [`CrossingFront`](#crossingfront) · [`CurveIn`](#curvein) · [`DriftOut`](#driftout) · [`FadeIn`](#fadein) · [`FadeOut`](#fadeout) · [`FrontTarget`](#fronttarget) · [`Glyph`](#glyph) · [`Jump`](#jump) · [`KeyframeFront`](#keyframefront) · [`LengthExpr`](#lengthexpr) · [`LyricFront`](#lyricfront) · [`Note`](#note) · [`OnCrossing`](#oncrossing) · [`ProgressCurve`](#progresscurve) · [`ScalePulse`](#scalepulse) · [`ShaderMotion`](#shadermotion) · [`Slide`](#slide) · [`StateAnimation`](#stateanimation) · [`StateFunction`](#statefunction) · [`StateKeyframe`](#statekeyframe) · [`StatePatch`](#statepatch) · [`SweepFront`](#sweepfront) · [`TimeExpr`](#timeexpr) · [`TimeSpan`](#timespan) · [`Timeline`](#timeline) · [`Transform`](#transform) · [`Tween`](#tween) · [`VisualState`](#visualstate)
 
-**Functions:** [`ease_in`](#ease_in) · [`ease_in_out`](#ease_in_out) · [`ease_out`](#ease_out) · [`linear_rate`](#linear_rate) · [`smooth_rate`](#smooth_rate) · [`smoother_rate`](#smoother_rate) · [`there_and_back`](#there_and_back)
+**Functions:** [`ease_in`](#ease_in) · [`ease_in_out`](#ease_in_out) · [`ease_out`](#ease_out) · [`linear_rate`](#linear_rate) · [`smooth_rate`](#smooth_rate) · [`smoother_rate`](#smoother_rate) · [`there_and_back`](#there_and_back) · [`wgsl_offset`](#wgsl_offset)
 
 **Types & constants:** [`Channel`](#channel)
 
@@ -24,11 +24,13 @@ Animation()
 
 ## AnimationClip
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L644)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L668)
 
 A positive-duration state animation starting at local clock seconds.
 
-hold retains final written channels; breakpoints are offsets from the clip
+compose applies the animation to the current state in declaration order,
+after evaluating captured channel writes. Each composed clip retains its
+own clock. hold retains final written channels; breakpoints are offsets from the clip
 start. Negative starts support visibility extended before a preserved clock
 origin. The owning node validates that the absolute start is nonnegative;
 nested sequences and Timeline still start at zero or later.
@@ -40,6 +42,7 @@ AnimationClip(
     animation: StateAnimation,
     hold: bool = True,
     breakpoints: tuple[float, ...] = (),
+    compose: bool = False,
 )
 ```
 
@@ -52,6 +55,7 @@ AnimationClip(
 | `animation` | `StateAnimation` | `required` |
 | `hold` | `bool` | `True` |
 | `breakpoints` | `tuple[float, ...]` | `()` |
+| `compose` | `bool` | `False` |
 
 ### AnimationClip.end
 
@@ -61,7 +65,7 @@ Type: `float`.
 
 ## AnimationSequence
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L863)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L913)
 
 A nested schedule evaluated by the same clip evaluator as a visual node.
 
@@ -158,9 +162,57 @@ Canvas()
 type Channel = Literal['position', 'scale', 'rotation', 'skew', 'opacity', 'face_opacity', 'fill', 'outline', 'border', 'blur', 'shadow']
 ```
 
+## Crossing
+
+*dataclass* · [Source](../../kara_templater/fronts.py#L22)
+
+Arrival at a layout coordinate in local seconds, with signed travel direction.
+
+```python
+Crossing(
+    seconds: float,
+    direction: Literal[-1, 1],
+)
+```
+
+### Fields
+
+| Name | Type | Default |
+| --- | --- | --- |
+| `seconds` | `float` | `required` |
+| `direction` | `Literal[-1, 1]` | `required` |
+
+## CrossingFront
+
+*protocol* · [Source](../../kara_templater/fronts.py#L30)
+
+A front that also reports arrivals in time order, once per traversal.
+
+### CrossingFront.at
+
+Return the position on the layout axis at local seconds.
+
+```python
+CrossingFront.at(
+    seconds: float,
+    /,
+) -> float
+```
+
+### CrossingFront.crossings
+
+Return each traversal of this position in chronological order.
+
+```python
+CrossingFront.crossings(
+    position: float,
+    /,
+) -> tuple[Crossing, ...]
+```
+
 ## CurveIn
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L538)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L563)
 
 Reveal text along a quadratic local-offset trajectory to its base pose.
 
@@ -210,7 +262,7 @@ CurveIn.sample(
 
 ## DriftOut
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L497)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L522)
 
 Drift away while shrinking and fading, using the common relative transform.
 
@@ -260,7 +312,7 @@ DriftOut.sample(
 
 ## FadeIn
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L387)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L404)
 
 Reveal the incoming opacity from zero, using normalized progress.
 
@@ -298,7 +350,7 @@ FadeIn.sample(
 
 ## FadeOut
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L407)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L424)
 
 Reduce the incoming opacity to zero, using normalized progress.
 
@@ -331,6 +383,48 @@ FadeOut.sample(
 ) -> VisualState
 ```
 
+## FrontTarget
+
+*dataclass* · [Source](../../kara_templater/fronts.py#L86)
+
+A layout center projected onto a front, with an absolute clock origin.
+
+center is a point in the layout parent's pixels. position uses the provider's
+axis units. Arrivals are in local seconds, independent of visual transforms.
+
+```python
+FrontTarget(
+    id: str,
+    center: Vec2,
+    position: float,
+    front: SweepFront,
+    time_origin: float,
+)
+```
+
+### Fields
+
+| Name | Type | Default |
+| --- | --- | --- |
+| `id` | `str` | `required` |
+| `center` | `Vec2` | `required` |
+| `position` | `float` | `required` |
+| `front` | `SweepFront` | `required` |
+| `time_origin` | `float` | `required` |
+
+### FrontTarget.arrivals
+
+Select visits to the layout point for an animation or an emission schedule.
+
+```python
+FrontTarget.arrivals(
+    *,
+    action: str,
+    occurrence: Literal['first', 'each'] = 'each',
+    direction: Literal[-1, 1] | None = None,
+) -> tuple[Crossing, ...]
+```
+
 ## Glyph
 
 *class* · [Source](../../kara_templater/parameters.py#L93)
@@ -343,7 +437,7 @@ Glyph()
 
 ## Jump
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L423)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L440)
 
 Move up and return to the captured position over normalized progress.
 
@@ -379,6 +473,50 @@ Jump.sample(
 ) -> VisualState
 ```
 
+## KeyframeFront
+
+*dataclass* · [Source](../../kara_templater/fronts.py#L39)
+
+Piecewise-linear (local seconds, axis position) keys with held endpoints.
+
+Two consecutive keys at the same time describe a jump. A moving segment
+owns its arrival endpoint. Leaving a hold or reversing at that endpoint
+does not emit a second arrival there.
+
+```python
+KeyframeFront(
+    keys: tuple[tuple[float, float], ...],
+)
+```
+
+### Fields
+
+| Name | Type | Default |
+| --- | --- | --- |
+| `keys` | `tuple[tuple[float, float], ...]` | `required` |
+
+### KeyframeFront.at
+
+Sample the position, taking the new value exactly at a jump.
+
+```python
+KeyframeFront.at(
+    seconds: float,
+    /,
+) -> float
+```
+
+### KeyframeFront.crossings
+
+Find every arrival, including all positions passed by an instantaneous jump.
+
+```python
+KeyframeFront.crossings(
+    position: float,
+    /,
+) -> tuple[Crossing, ...]
+```
+
 ## LengthExpr
 
 *dataclass* · [Source](../../kara_templater/parameters.py#L71)
@@ -400,6 +538,31 @@ LengthExpr.clamp(
 ) -> Self
 ```
 
+## LyricFront
+
+*dataclass* · [Source](../../kara_templater/fronts.py#L138)
+
+A painted body sweep for one lyric unit. Sample at original song seconds.
+
+The point is in the line's layout space. A copied line's target delay
+shifts its clock while leaving these source measurements reusable.
+
+```python
+LyricFront(
+    unit: int,
+    time: TimeSpan,
+    point: Callable[[float], Vec2],
+)
+```
+
+### Fields
+
+| Name | Type | Default |
+| --- | --- | --- |
+| `unit` | `int` | `required` |
+| `time` | `TimeSpan` | `required` |
+| `point` | `Callable[[float], Vec2]` | `required` |
+
 ## Note
 
 *class* · [Source](../../kara_templater/parameters.py#L105)
@@ -408,6 +571,43 @@ Note.duration reads the source timing interval, including each repeat.
 
 ```python
 Note()
+```
+
+## OnCrossing
+
+*dataclass* · [Source](../../kara_templater/fronts.py#L112)
+
+Start an animation on first or every arrival at a fixed layout coordinate.
+
+The front and returned animation clips use the same local clock in seconds.
+Optional direction filtering happens before selecting the first arrival.
+
+```python
+OnCrossing(
+    animation: StateAnimation,
+    duration: float,
+    occurrence: Literal['first', 'each'] = 'first',
+    direction: Literal[-1, 1] | None = None,
+)
+```
+
+### Fields
+
+| Name | Type | Default |
+| --- | --- | --- |
+| `animation` | `StateAnimation` | `required` |
+| `duration` | `float` | `required` |
+| `occurrence` | `Literal['first', 'each']` | `'first'` |
+| `direction` | `Literal[-1, 1] \| None` | `None` |
+
+### OnCrossing.bind
+
+Bind on the target's layout clock and include its ID in capability errors.
+
+```python
+OnCrossing.bind(
+    target: FrontTarget,
+) -> tuple[AnimationClip, ...]
 ```
 
 ## ProgressCurve
@@ -483,7 +683,7 @@ ProgressCurve.two_stage(
 
 ## ScalePulse
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L447)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L464)
 
 Scale up and back around a fixed local pivot over normalized progress.
 
@@ -533,7 +733,7 @@ ScalePulse.sample(
 
 ## ShaderMotion
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L614)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L639)
 
 Affine GPU animation with a seekable Python evaluator for state capture.
 
@@ -541,8 +741,7 @@ The GLSL body receives normalized progress p, parameters at data via item(),
 and mutable local channels pos, scale, skew, angle (degrees), alpha, pen
 (outline radius), fill and outline (RGB in 0..1).
 basisOf(scale, skew, angle) returns the local linear transform.
-Supply the same motion in function throughout the clip. Hook export also
-uses the Python pose to index geometry on the output frame grid.
+Supply the same motion in function throughout the clip for CPU state capture.
 
 ```python
 ShaderMotion(
@@ -581,7 +780,7 @@ ShaderMotion.sample(
 
 ## Slide
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L351)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L368)
 
 Translate by a relative offset in script pixels and fade over the bound interval.
 
@@ -627,7 +826,7 @@ Slide.sample(
 
 ## StateAnimation
 
-*protocol* · [Source](../../kara_templater/scene_animation.py#L229)
+*protocol* · [Source](../../kara_templater/scene_animation.py#L232)
 
 Protocol for a pure normalized-progress state animation with explicitly declared written channels.
 
@@ -652,7 +851,7 @@ StateAnimation.sample(
 
 ## StateFunction
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L595)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L620)
 
 Custom pure evaluator. Declare written channels for conflict detection.
 
@@ -686,7 +885,7 @@ StateFunction.sample(
 
 ## StateKeyframe
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L576)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L601)
 
 A target reached at a positive local time, with an incoming easing curve.
 
@@ -708,7 +907,7 @@ StateKeyframe(
 
 ## StatePatch
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L155)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L158)
 
 A sparse set of VisualState targets for interpolation.
 
@@ -762,6 +961,23 @@ StatePatch.interpolate(
     base: VisualState,
     progress: float,
 ) -> VisualState
+```
+
+## SweepFront
+
+*protocol* · [Source](../../kara_templater/fronts.py#L14)
+
+A position on a layout axis at local seconds, independent of prior queries.
+
+### SweepFront.at
+
+Return the position on the layout axis at local seconds.
+
+```python
+SweepFront.at(
+    seconds: float,
+    /,
+) -> float
 ```
 
 ## TimeExpr
@@ -821,7 +1037,7 @@ Type: `TimeSpan`.
 
 ## Timeline
 
-*class* · [Source](../../kara_templater/scene_animation.py#L762)
+*class* · [Source](../../kara_templater/scene_animation.py#L812)
 
 Author sequential/parallel plays. Times are local to the object's birth.
 
@@ -899,7 +1115,7 @@ Timeline.wait(
 
 ## Transform
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L246)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L249)
 
 Custom relative motion from normalized progress, with inferred channels.
 
@@ -913,7 +1129,8 @@ Scaling/rotation preserve the local pivot's transformed position before
 applying offset. Both therefore also write position. StateFunction remains
 available for custom behavior needing the complete incoming VisualState.
 An omitted pivot uses the local origin on direct objects; LyricRule resolves
-it to the measured target center. Pass Vec2() to explicitly keep the origin.
+it to the measured target center. With pivot_space="parent", scaling and
+rotation act along parent axes about a fixed parent-space point. Pass Vec2() to explicitly keep the origin.
 
 ```python
 Transform(
@@ -923,6 +1140,7 @@ Transform(
     rotation: float | Callable[[float], float] | None = None,
     opacity: float | Callable[[float], float] | None = None,
     pivot: Vec2 | None = None,
+    pivot_space: Literal['local', 'parent'] = 'local',
 )
 ```
 
@@ -935,6 +1153,7 @@ Transform(
 | `rotation` | `float \| Callable[[float], float] \| None` | `None` |
 | `opacity` | `float \| Callable[[float], float] \| None` | `None` |
 | `pivot` | `Vec2 \| None` | `None` |
+| `pivot_space` | `Literal['local', 'parent']` | `'local'` |
 
 ### Transform.channels
 
@@ -955,7 +1174,7 @@ Transform.sample(
 
 ## Tween
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L329)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L346)
 
 Interpolate a StatePatch from the incoming VisualState using normalized progress and an easing rate.
 
@@ -994,7 +1213,7 @@ Tween.sample(
 
 ## VisualState
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L98)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L106)
 
 Finite drawing state in script pixels, degrees, RGB colors, and opacity 0 through 1.
 
@@ -1149,4 +1368,24 @@ there_and_back(
     rise: Callable[[float], float] = linear_rate,
     fall: Callable[[float], float] = linear_rate,
 ) -> BackRate
+```
+
+## wgsl_offset
+
+*function* · [Source](../../kara_templater/wgsl_motion.py#L72)
+
+Bind one WGSL function returning a parent-space offset in script pixels.
+
+The first f32 argument is normalized clip progress. Remaining f32 arguments
+receive positional parameters. Return vec2<f32> built from scalar expressions.
+The portable subset supports let bindings, arithmetic, sin, cos, abs, min,
+max, clamp, floor, ceil, sqrt and pow. Scene evaluation and tile coverage
+use the same source. Pass the result to animate, OnCrossing or LyricRule.
+
+```python
+wgsl_offset(
+    source: str,
+    *parameters: float,
+    entry: str = 'offset',
+) -> ShaderMotion
 ```

@@ -32,6 +32,7 @@ from kara_templater import (
     Ribbon,
     ScalePulse,
     ScatterOut,
+    SceneCompileError,
     Sparkle,
     StatePatch,
     Style,
@@ -219,19 +220,20 @@ def build(effect: Effect = "sweep", *, japanese: bool = False) -> LyricScene:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--effect", choices=("sweep", "echo"), default="sweep")
+    parser.add_argument("--effect", choices=EFFECTS, default="sweep")
     parser.add_argument("--japanese", action="store_true")
     args = parser.parse_args()
-    if args.effect == "echo" and args.output.suffix == ".ass":
-        parser.error("echo requires .hook output")
+    if args.output.suffix not in (".hook", ".ass"):
+        parser.error("output must end in .hook or .ass")
     scene = build(args.effect, japanese=args.japanese)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    if args.output.suffix == ".hook":
-        scene.export(args.output)
-    elif args.output.suffix == ".ass":
-        scene.ass.compile().document.save(args.output)
-    else:
-        parser.error("output must end in .hook or .ass")
+    try:
+        if args.output.suffix == ".hook":
+            scene.export(args.output)
+        else:
+            scene.ass.compile().document.save(args.output)
+    except SceneCompileError as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":

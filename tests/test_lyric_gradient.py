@@ -223,3 +223,25 @@ def test_alternating_styles_share_their_own_ramps_with_readings_and_lead():
     assert tuple(glyph.object.state.position.x + x * glyph.layout_scale.x
                  for x in front.material.bounds) == pytest.approx(
                      (glyph.bounds.left, glyph.bounds.right))
+
+
+@pytest.mark.parametrize("axis", ("x", "y"))
+def test_outline_gradient_preserves_measured_stops_on_body_and_ruby(axis):
+    _, line = subject()
+    gradient = LyricGradient((BLUE, RED), axis=axis, positions=(0.18, 0.86), channel="outline")
+    painted = LyricHighlights.from_timing(StatePatch(), base_material=gradient)(line)
+    objects = {node.id: node for node in nodes(painted)}
+    for target in (*line.query("character"), *line.query("ruby")):
+        material = objects[target.node_id].material
+        assert material.fill is None
+        left, right = LyricGradient((BLUE, RED), axis=axis)(line, target).bounds
+        assert [s.position for s in material.outline.stops] == pytest.approx(
+            [left + (right - left) * p for p in (0.18, 0.86)]
+        )
+        assert [s.color for s in material.outline.stops] == [BLUE, RED]
+
+
+@pytest.mark.parametrize("positions", [(0,), (0.7, 0.2), (0.5, 0.5), (0, 1.1), (float("nan"), 1)])
+def test_gradient_rejects_invalid_relative_stops(positions):
+    with pytest.raises(ValueError, match="position"):
+        LyricGradient((BLUE, RED), positions=positions)

@@ -1,4 +1,4 @@
-include native/metrics.cpp native/meson.build native/meson.options
+include native/hook_index.cpp native/metrics.cpp native/meson.build native/meson.options
 include native/wgsl/Cargo.toml native/wgsl/Cargo.lock
 recursive-include native/wgsl/src *.rs
 recursive-include tools *.py

@@ -12,6 +12,7 @@
 
 | 视觉目标 | 示例展示的内容 | 入口链接 |
 | --- | --- | --- |
+| 让字面和两层描边同步换色 | 白字蓝边扫成蓝青渐变字面、深色描边和细白外圈，正文和注音共用前沿 | [示例源码](../../../examples/gallery_gradient_outline.py) · [《Starry Garden》画面参考，1:28](https://www.bilibili.com/video/BV16My2zbErB/?t=88) |
 | 让歌词在复杂画面上保持清晰 | 同一套字形叠加深色主描边、彩色外描边与柔和辉光 | [内置卡拉 OK 特效](../guides/karaoke-effects.md) · [选择与注册字体](../guides/fonts.md) |
 | 对比整曲动态风格 | 在同一组计时歌词上自由组合入场、音节高亮、退场与装饰 | [整曲模板](#整曲模板) · [动态研究](../tutorials/lyric-studies.md) |
 | 安排交替双行或多声部 | 独立的主唱与和声 `Track`，配合换行轮换、专属配色与提示 | [lyric_orchestration.py](../../../examples/lyric_orchestration.py) · [karaoke_designs.py](../../../examples/karaoke_designs.py) |
@@ -120,13 +121,15 @@ python -m examples.gpu_gradient
 
 [gpu_gradient.py](../../../examples/gpu_gradient.py) · [色彩与材质](../guides/materials.md) · [播放与渲染 Hook](../output/hook.md)
 
-### 交互式画廊示例
+### 画廊搭配
 
-以下精简脚本既用于驱动文档站点的实时交互画廊，也支持在命令行直接运行：
+以下脚本可以直接运行，展示几种效果怎样配合。画廊详情页链接到各个组件的独立预览。
 
 - [gallery_lighting.py](../../../examples/gallery_lighting.py) — 羽化走字、柔光扫描线与双色混合辉光，并提供可调的 `PaintInput` 参数。
-- [gallery_ruby.py](../../../examples/gallery_ruby.py) — 日语歌词与注音读音共享同一音节边界同步走字。
-- [gallery_material.py](../../../examples/gallery_material.py) — 自定义 WGSL `MaterialEffect`，在文字填充上扫过一条动态彩带。
+- [lyric_particles.py](../../../examples/lyric_particles.py) — 青色扫色配合标示走字前沿的星光粒子。
+- [lyric_pulse_drift.py](../../../examples/lyric_pulse_drift.py) — 起音轻弹、渐变走字和收音后的漂移退场。
+
+注音、倒数提示和材质的用法见[文字与提示](../guides/text-and-cues.md)和[色彩与材质](../guides/materials.md)。
 
 ## 下一步
 

@@ -52,7 +52,7 @@ def main() -> None:
     parser.add_argument("--fade-in-ms", type=int, default=0)
     parser.add_argument("--fade-out-ms", type=int, default=0)
     parser.add_argument("--ass", action="store_true", help="export native ASS")
-    parser.add_argument("--fps", type=int, default=60, help="shader playback frame rate")
+    parser.add_argument("--fps", type=float, default=60, help="frame-counter fallback and Python callback sampling rate")
     parser.add_argument("--max-events", type=int, help="limit generated ASS events")
     parser.add_argument("--max-bytes", type=int, help="limit Hook file or generated ASS event bytes")
     parser.add_argument("--max-active", type=int, help="limit simultaneously active ASS events")

@@ -671,6 +671,56 @@ def test_preview_interval_preserves_row_handoffs_and_source_ownership():
     assert preview.replace_records == whole.replace_records
 
 
+def test_window_paints_only_selected_rows_and_preserves_brush_order(tmp_path, monkeypatch):
+    from kara_templater import (
+        BLUE,
+        RED,
+        Glow,
+        KaraokeEffects,
+        LyricHighlights,
+        SecondaryOutline,
+    )
+
+    doc = document()
+    doc.records.append(Line(start_time=30000, end_time=33000, style="Main", text=r"{\k300}Far"))
+    brushes = []
+    painted = []
+
+    def brush(line, target):
+        brushes.append((line.id, target.id))
+        return None
+
+    prepare = LyricHighlights._prepare_paint
+
+    def record(self, line, widths):
+        plan = prepare(self, line, widths)
+        def render():
+            painted.append(line.id)
+            return plan.render()
+        return replace(plan, render=render)
+
+    monkeypatch.setattr(LyricHighlights, "_prepare_paint", record)
+    track = main(layout=KaraokeRows(), tail=None, effects=(KaraokeEffects(
+        highlight="utopia_scanline", entry="tilt_pop", exit="spin_flip",
+        base_material=brush, secondary_outline=SecondaryOutline(RED, 3), glow=Glow(BLUE, blur=5),
+    ),))
+    whole = build_lyric_scene(doc, tracks=(track,))
+    expected_brushes = brushes.copy()
+    assert set(painted) == {plan.line.id for plan in whole.plans}
+    painted.clear()
+    brushes.clear()
+    window = (30.25, 31.0)
+    preview = build_lyric_scene(doc, tracks=(track,), preview_interval=window)
+    (selected,) = preview.plans
+    assert painted == [selected.line.id]
+    assert brushes == expected_brushes
+    assert selected.layout_request == whole.plans[-1].layout_request
+    assert selected.placement == whole.plans[-1].placement
+    for name, scene in (("whole", whole), ("preview", preview)):
+        scene.export_continuous(tmp_path / name, start=window[0], duration=window[1]-window[0])
+    assert (tmp_path / "whole").read_bytes() == (tmp_path / "preview").read_bytes()
+
+
 def test_cross_track_shared_region_resolves_padding_overlap_without_warning():
     import warnings
 
@@ -764,3 +814,39 @@ def test_cross_track_required_overlap_emits_warning_while_same_source_views_do_n
             ),
         )
     assert not caught
+
+
+def test_deferred_catalog_rows_preserve_placement_sources_and_authored_brushes(monkeypatch, tmp_path):
+    import os
+
+    from kara_templater import KaraokeEffects
+
+    doc = Document.create(styles=(Style(name="Solo", fontname="DejaVu Sans"),))
+    for index in range(18):
+        doc.records.append(Line(start_time=2000 * index, end_time=2000 * index + 1000,
+                                style="Solo", text=r"{\k50}ALPHA|a{\k50}BETA"))
+    calls = []
+    def material(line, target):
+        calls.append((os.getpid(), line.id, target.id))
+        return None
+
+    effect = KaraokeEffects(entry="tilt_pop", exit="spin_flip", material=material)
+    track = Track(id="test", effects=(effect,))
+    deferred = build_lyric_scene(doc, tracks=(track,))
+    author_calls = tuple(calls)
+    calls.clear()
+    monkeypatch.setattr(KaraokeEffects, "_independent_paint", False)
+    serial = build_lyric_scene(doc, tracks=(track,))
+    assert tuple(calls) == author_calls
+    assert calls and all(pid == os.getpid() for pid, _, _ in calls)
+    for first, second in zip(deferred.plans, serial.plans, strict=True):
+        assert (first.source, first.layout_request, first.placement) == (second.source, second.layout_request, second.placement)
+        assert [target.id for target in first.line.targets] == [target.id for target in second.line.targets]
+        assert first.line.layout.lyrics is first.source.lyrics
+    # Isolate the row builder comparison from any variation in atlas packing.
+    from kara_templater.output.hook import parallel
+
+    monkeypatch.setattr(parallel, "compiler_workers", lambda _: 1)
+    for name, scene in (("serial", serial), ("deferred", deferred)):
+        scene.export(tmp_path / f"{name}.hook")
+    assert (tmp_path / "serial.hook").read_bytes() == (tmp_path / "deferred.hook").read_bytes()

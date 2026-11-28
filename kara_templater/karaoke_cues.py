@@ -1,16 +1,25 @@
 """Reusable vector signals for karaoke tracks."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from math import cos, floor, log, pi, sin, sqrt
-from typing import Literal
+from typing import Literal, get_args
 
 from ._karaoke_motion import zoom_pulse
 from .composition import Color, Glow, Paint
 from .cues import CueContent, CueContext, _SharedGradientCue
-from .geometry import Contour, CubicSegment, LineSegment, Vec2, VectorPath, finite
+from .fronts import FrontTarget, KeyframeFront, OnCrossing, SweepFront, _FrontIcon
+from .geometry import Box, Contour, CubicSegment, LineSegment, Vec2, VectorPath, finite
 from .lyrics.highlights import LyricGradient
-from .path_geometry import flatten, stroke
-from .scene import Lifetime, ObjectGroup, PathObject, RectangleClip, RectangleKeyframes
+from .path_geometry import flatten, path_bounds, stroke
+from .scene import (
+    Lifetime,
+    ObjectGroup,
+    PathObject,
+    RectangleClip,
+    RectangleFunction,
+    RectangleKeyframes,
+)
 from .scene_animation import (
     AnimationClip,
     FadeOut,
@@ -18,7 +27,12 @@ from .scene_animation import (
     Transform,
     Tween,
     VisualState,
+    local_seconds,
 )
+
+type CueIcon = Literal["circle", "square", "rounded", "star", "petal", "note8", "note16", "notepair"]
+type _WipeDirection = Literal["left_to_right", "right_to_left", "top_to_bottom", "bottom_to_top"]
+type _WipeProgress = Literal["continuous", "stepped"]
 
 
 def _rounded(width: float, height: float) -> VectorPath:
@@ -368,6 +382,212 @@ def _note(shape: str, size: float) -> VectorPath:
     return path.map(lambda p: p * size)
 
 
+def _petal() -> VectorPath:
+    return VectorPath((Contour(Vec2(0, 0.37), (
+        CubicSegment(Vec2(-0.11, 0.28), Vec2(-0.28, 0.02), Vec2(-0.23, -0.20)),
+        CubicSegment(Vec2(-0.20, -0.37), Vec2(-0.09, -0.35), Vec2(0, -0.26)),
+        CubicSegment(Vec2(0.09, -0.35), Vec2(0.20, -0.37), Vec2(0.23, -0.20)),
+        CubicSegment(Vec2(0.28, 0.02), Vec2(0.11, 0.28), Vec2(0, 0.37)),
+    )),))
+
+
+def cue_icon(shape: CueIcon | VectorPath, *, size: float = 1) -> VectorPath:
+    """Return cue geometry in a local square of the given size in script pixels.
+
+    Built-in symbols share the same canvas and can be used as ordinary paths.
+    Custom paths are scaled from unit-square coordinates without changing shape.
+    """
+    finite(size)
+    if size <= 0:
+        raise ValueError("cue icon size must be positive")
+    if isinstance(shape, VectorPath):
+        return shape.map(lambda p: p * size)
+    center = Vec2(size / 2, size / 2)
+    match shape:
+        case "circle":
+            return VectorPath.circle(size / 2).map(lambda p: p + center)
+        case "square":
+            return VectorPath.rectangle(size, size)
+        case "rounded":
+            return _rounded(size, size)
+        case "star":
+            return VectorPath.polygon(*(
+                center + Vec2(sin(i * pi / 5), -cos(i * pi / 5)) * (size * (0.225 if i % 2 else 0.5))
+                for i in range(10)
+            ))
+        case "petal":
+            return _petal().map(lambda p: p * size + center)
+        case "note8" | "note16" | "notepair":
+            return _note(shape, size)
+    raise ValueError("unknown cue icon")
+
+
+def _wipe_rectangles(
+    bounds: Box, direction: _WipeDirection, progress: float,
+) -> tuple[tuple[float, float, float, float], tuple[float, float, float, float]]:
+    left, top, right, bottom = bounds.left, bounds.top, bounds.right, bounds.top + bounds.height
+    match direction:
+        case "left_to_right":
+            edge = left * (1 - progress) + right * progress
+            return (edge, top, right, bottom), (left, top, edge, bottom)
+        case "right_to_left":
+            edge = right * (1 - progress) + left * progress
+            return (left, top, edge, bottom), (edge, top, right, bottom)
+        case "top_to_bottom":
+            edge = top * (1 - progress) + bottom * progress
+            return (left, edge, right, bottom), (left, top, right, edge)
+        case "bottom_to_top":
+            edge = bottom * (1 - progress) + top * progress
+            return (left, top, right, edge), (left, edge, right, bottom)
+
+
+@dataclass(frozen=True, kw_only=True)
+class WipeCue:
+    """Change an icon from its waiting color to its sung color during a count-in.
+
+    Choose a built-in shape or supply a vector path in the unit square. Size is
+    the side of that square in script pixels and defaults to size_ratio times the
+    marker's lyric font size. Before and after colors inherit the cue palette
+    when omitted. The outline follows that same palette.
+
+    Count and spacing (script pixels) arrange icons on one shared axis. A custom
+    front uses cue-local seconds and normalized travel across the padded row.
+    Each crossing action binds to the layout center of an icon and moves both
+    colors together.
+
+    Continuous progress moves linearly over the cue lifetime. Stepped progress
+    fills an equal part of the icon at the start of each CuePreset step, including
+    nonuniform steps. Direction selects the moving edge. CueMarker placement is
+    independent of the shape, progress and direction.
+    """
+
+    shape: CueIcon | VectorPath = "circle"
+    progress: _WipeProgress = "continuous"
+    direction: _WipeDirection = "left_to_right"
+    size: float | None = None
+    size_ratio: float = 0.5
+    before: Color | None = None
+    after: Color | None = None
+
+    count: int = 1
+    spacing: float = 0
+    front: SweepFront | None = None
+    on_crossing: tuple[OnCrossing, ...] = ()
+    decorate: Callable[[FrontTarget, ObjectGroup], ObjectGroup] | None = None
+
+    def __post_init__(self) -> None:
+        finite(self.spacing)
+        if type(self.count) is not int or self.count < 1 or self.spacing < 0:
+            raise ValueError("wipe count must be positive and spacing nonnegative")
+        if not isinstance(self.shape, VectorPath) and self.shape not in get_args(CueIcon.__value__):
+            raise ValueError("unknown cue icon")
+        if self.progress not in get_args(_WipeProgress.__value__):
+            raise ValueError("unknown cue wipe progress")
+        if self.direction not in get_args(_WipeDirection.__value__):
+            raise ValueError("unknown cue wipe direction")
+        finite(self.size_ratio, 1 if self.size is None else self.size)
+        if self.size_ratio <= 0 or (self.size is not None and self.size <= 0):
+            raise ValueError("cue size and size ratio must be positive")
+
+    def __call__(self, context: CueContext) -> CueContent:
+        """Build two complementary local clips over the same icon geometry."""
+        size = _cue_size(self.size, self.size_ratio, context)
+        path = cue_icon(self.shape, size=size)
+        ink = path_bounds(path)
+        lifetime = context.lifetime
+        paints = (context.colors.before, context.colors.after)
+        borders = tuple(_cue_border(None, size, size, context, paint) for paint in paints)
+        pad = max(borders) + 1
+        pad_x = max(pad, self.spacing / 2) if self.count > 1 else pad
+        width = size * self.count + self.spacing * (self.count - 1)
+        bounds = Box(min(0, ink.left) - pad_x, min(0, ink.top) - pad,
+                     width - size + max(size, ink.right) - min(0, ink.left) + 2 * pad_x,
+                     max(size, ink.top + ink.height) - min(0, ink.top) + 2 * pad)
+        front = self.front
+        if front is None:
+            if self.progress == "continuous":
+                front = KeyframeFront(((0, 0), (lifetime.end - lifetime.start, 1)))
+            else:
+                count = len(context.steps) - 1
+                progress = [(0.0, 0.0)]
+                for index, time in enumerate(context.steps[:-1]):
+                    at = time - lifetime.start
+                    if index:
+                        progress.append((at, index / count))
+                    progress.append((at, (index + 1) / count))
+                front = KeyframeFront(tuple(progress))
+
+        # Restrict reusable front tracks to the lifetime of this cue. Preserve
+        # both sides of a reset at a boundary; off-window visits cannot bind.
+        if isinstance(front, KeyframeFront):
+            end = local_seconds(lifetime.end, lifetime.start)
+            keys = [(t, p) for t, p in front.keys if 0 <= t <= end]
+            if not keys or keys[0][0] > 0:
+                keys.insert(0, (0, front.at(0)))
+            if keys[-1][0] < end:
+                keys.append((end, front.at(end)))
+            front = KeyframeFront(tuple(keys))
+
+        def mask(provider: SweepFront, role: int, x: float) -> RectangleClip:
+            def rectangle(amount: float) -> tuple[float, float, float, float]:
+                finite(amount)
+                if not 0 <= amount <= 1:
+                    raise ValueError(f"{context.id}: cue front position must be in 0..1")
+                l, top, r, bottom = _wipe_rectangles(bounds, self.direction, amount)[role]
+                return l - x, top, r - x, bottom
+
+            def sample(time: float) -> tuple[float, float, float, float] | None:
+                rect = rectangle(provider.at(time))
+                return rect if rect[0] < rect[2] and rect[1] < rect[3] else None
+
+            deform = (RectangleKeyframes(tuple((t, rectangle(value)) for t, value in provider.keys))
+                      if isinstance(provider, KeyframeFront) else RectangleFunction(sample))
+            return RectangleClip(bounds.left - x, bounds.top, bounds.right - x, bounds.top + bounds.height,
+                                 space="local", deform=deform)
+
+        def layers(front: SweepFront, prefix: str, x: float) -> tuple[PathObject, ...]:
+            return tuple(
+                PathObject(
+                    id=f"{prefix}/wipe:{role}", lifetime=lifetime, path=path, origin=context.origin,
+                    state=VisualState(fill=color or paint.fill, outline=paint.outline, border=border,
+                                      opacity=paint.opacity),
+                    clip=mask(front, index, x),
+                )
+                for index, (role, color, paint, border) in enumerate(zip(
+                    ("before", "after"), (self.before, self.after), paints, borders, strict=True,
+                ))
+            )
+
+        groups: list[ObjectGroup] = []
+        for index in range(self.count):
+            x = index * (size + self.spacing)
+            horizontal = self.direction in ("left_to_right", "right_to_left")
+            center = ((x + size / 2 - bounds.left) / bounds.width if horizontal
+                      else (size / 2 - bounds.top) / bounds.height)
+            if self.direction in ("bottom_to_top", "right_to_left"):
+                center = 1 - center
+            target = FrontTarget(f"{context.id}/icon:{index}", Vec2(x + size / 2, size / 2),
+                                 center, front, lifetime.start)
+            if self.count == 1 and not self.on_crossing and self.decorate is None:
+                return CueContent(layers(front, context.id, 0), size, size, ink_center_y=ink.middle,
+                                  front_target=target)
+            clips = tuple(clip for action in self.on_crossing for clip in action.bind(target))
+            # The ink keeps the cue lifetime even when an arrival starts a longer action.
+            end = max((lifetime.start + clip.end for clip in clips), default=lifetime.end)
+            icon = _FrontIcon(
+                id=target.id, target=target, local_center=Vec2(size / 2, size / 2),
+                lifetime=Lifetime(lifetime.start, max(end, lifetime.end)), origin=context.origin,
+                state=VisualState(position=Vec2(x, 0)), children=layers(front, target.id, x), animations=clips,
+            )
+            group = icon if self.decorate is None else self.decorate(target, icon)
+            if group.lifetime.end > lifetime.end:
+                # Keep the action clock intact while clipping visibility to the cue.
+                group = ObjectGroup(id=f"{target.id}/window", lifetime=lifetime, children=(group,), origin=context.origin)
+            groups.append(group)
+        return CueContent(tuple(groups), width, size, ink_center_y=ink.middle)
+
+
+
 @dataclass(frozen=True, kw_only=True)
 class SignalCue:
     """A row of vector lamps extinguishing on cue steps, right to left by default.
@@ -378,10 +598,7 @@ class SignalCue:
     Set countdown in seconds to keep all lamps lit before the active steps.
     """
 
-    shape: (
-        Literal["circle", "square", "rounded", "star", "note8", "note16", "notepair"]
-        | VectorPath
-    ) = "circle"
+    shape: CueIcon | VectorPath = "circle"
     direction: Literal["left_to_right", "right_to_left"] = "right_to_left"
     size: float | None = None
     size_ratio: float = 0.5
@@ -417,46 +634,19 @@ class SignalCue:
             or not 0 <= self.edge_brightness <= 1
         ):
             raise ValueError("invalid signal size, transition or border")
-        if not isinstance(self.shape, VectorPath) and self.shape not in (
-            "circle",
-            "square",
-            "rounded",
-            "star",
-            "note8",
-            "note16",
-            "notepair",
-        ):
+        if not isinstance(self.shape, VectorPath) and self.shape not in get_args(CueIcon.__value__):
             raise ValueError("unknown lamp shape")
 
     def __call__(self, context: CueContext) -> CueContent:
         """Place lamp shapes on their own intervals within the cue lifetime."""
         size = _cue_size(self.size, self.size_ratio, context)
-        if isinstance(self.shape, VectorPath):
-            path = self.shape.map(lambda p: p * size)
-        elif self.shape in ("note8", "note16", "notepair"):
-            path = _note(self.shape, size)
-        elif self.shape == "circle":
-            path = VectorPath.circle(size / 2).map(
-                lambda p: p + Vec2(size / 2, size / 2)
-            )
-        elif self.shape == "square":
-            path = VectorPath.rectangle(size, size)
-        elif self.shape == "rounded":
-            path = _rounded(size, size)
-        else:
-            path = VectorPath.polygon(
-                *(
-                    Vec2(size / 2, size / 2)
-                    + Vec2(sin(i * pi / 5), -cos(i * pi / 5))
-                    * (size * (0.225 if i % 2 else 0.5))
-                    for i in range(10)
-                )
-            )
+        path = cue_icon(self.shape, size=size)
         border = _cue_border(self.border, size, size, context, context.colors.after)
         highlight = None
         if self.edge_brightness and isinstance(self.shape, str):
             x, y, radius = {
                 "star": (0.5, 0.36, 0.10),
+                "petal": (0.43, 0.38, 0.09),
                 "note8": (0.29, 0.745, 0.06),
                 "note16": (0.29, 0.745, 0.06),
                 "notepair": (0.20, 0.705, 0.055),

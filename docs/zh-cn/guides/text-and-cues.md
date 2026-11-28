@@ -23,6 +23,8 @@ track = Track(id="main", ruby_alignment="group", ruby_gap=4)
 - 较宽的读音从所在组的左边缘起排。紧邻的无注音音节会先吸收溢出宽度；空间仍不足时，后续组连同正文一起右移。
 - 在代码构建的文档（`Document.create`）中，`|!` 强制另起一组，`|>` 视为普通分隔符，`|<` 允许较宽的读音向左右等量溢出。规则背景可参考 [Aegisub 振假名教程](https://aegisub.org/docs/latest/furigana_karaoke)。
 
+[同步注音示例](../../../examples/gallery_ruby.py)让正文和注音共用一组音节边界。
+
 ## 为 Track 添加倒数提示
 
 在带时间轴的歌词行中插入提示标记，并在 `Track.cues` 中注册同名的 `CuePreset`：
@@ -69,18 +71,40 @@ scene.export("count_in.hook")
 
 | 工厂 | 起唱前的表现 | 提示结束时 |
 | --- | --- | --- |
+| `WipeCue` | 单个图标从唱前色扫到唱后色，可连续或分步。默认圆形，从左向右扫色。 | 图标消失。 |
 | `VolumeCue` | 递减音量柱整体闪烁脉冲（默认 `flashes=3`），随后从左到右依次填满高亮色（默认 `count=4`）。 | 全部音量柱消失。 |
-| `SignalCue` | 一排矢量信号灯（`circle`、`square`、`rounded`、`star`、`note8`、`note16`、`notepair`，或单位正方形内的自定义 `VectorPath`）按步依次熄灭。 | 最后一盏灯消失。 |
+| `SignalCue` | 一排图标依次熄灭。与 `WipeCue` 共用同一组图标选项。 | 最后一盏灯消失。 |
 | `BarsCue` | 递减条状倒数按步依次减少一条。 | 最后一条消失。 |
 | `TextCue` | 每步显示对应的文字标签（默认 `("3", "2", "1")`）。 | 最后一个标签消失。 |
 
 ### 尺寸、造型与配色继承
 
-- **默认尺寸**：`VolumeCue` 与 `SignalCue` 默认为标记处正文字号的一半（`size_ratio=0.5`，例如 80 px 字体对应 40 px 信号灯）。`BarsCue` 与 `TextCue` 默认跟随完整正文字号（无宿主字符时为 48 px；`BarsCue` 宽度为高度的 1.5 倍）。也可以直接设置 `VolumeCue(height=...)`、`SignalCue(size=...)` 或 `TextCue(font_size=...)` 指定固定脚本像素。
+- **默认尺寸**：`WipeCue`、`VolumeCue` 和 `SignalCue` 默认为标记处正文字号的一半（`size_ratio=0.5`，例如 80 px 字体对应 40 px 图标）。`BarsCue` 与 `TextCue` 默认跟随完整正文字号，无宿主字符时为 48 px。`BarsCue` 宽度为高度的 1.5 倍。可分别用 `height`、`size` 或 `font_size` 指定固定的脚本像素尺寸。
 - **音量柱外观**：`column_width_ratio` 控制单柱宽度与整体高度之比（默认 `0.25`）；`align` 控制较矮音量柱的对齐方式，可选 `"center"`（默认）、`"top"` 或 `"bottom"`；`transition` 控制闪烁柔和度，从 `0`（硬切闪烁）到 `1`（默认 `0.67`）。
 - **信号灯细节**：内置信号灯自带随灯淡出的边缘高光（`edge_brightness=0` 可关闭）。`spacing` 增加相邻灯间距，`slide=Vec2(...)` 让每盏灯在熄灭淡出时产生位移。
 - **颜色与特效联动**：轨道使用 `KaraokeEffects` 时，`SignalCue` 在整个倒数期间继承高亮填充、描边、`SecondaryOutline` 与 `glow`；`VolumeCue` 则在每根柱子填充时从唱前着色（`before_fill`、`before_outline`、`secondary_outline`、`base_glow`、`base_material`）切换到唱后着色（`after_fill`、`after_outline`、`after_secondary_outline`、`glow`、`material`）。行首的行内音量柱会共享第一位非空声部的横向 `LyricGradient` 渐变。启用 `zoom_pulse` 或 `zoom_pulse_scanline` 时，信号灯与音量柱会按相同曲线级别脉冲放大。
 - **固定配色**：传入 `CuePreset(colors=PaintPair(...))` 可覆盖自动继承，在多条轨道间复用固定配色。
+
+### 搭配图标与倒数动作
+
+`WipeCue` 和 `SignalCue` 的 `shape` 共用同一组选项，可选 `circle`、`star`、`petal`、`square`、`rounded`、`note8`、`note16`、`notepair`，也可以传入单位正方形内的自定义矢量路径。用 [`cue_icon()`](../../reference/cues.md#cue_icon) 可以单独取得图标路径。这两种倒数都通过 `CueMarker` 选择行内或独立摆放。
+
+```python
+from kara_templater import CueMarker, CuePreset, WipeCue
+
+presets = {
+    "intro": CuePreset(
+        factory=WipeCue(shape="star", progress="stepped", direction="right_to_left"),
+        lead=2,
+        duration=2,
+    )
+}
+marker = CueMarker("count-in", "intro", placement="inline")
+```
+
+`progress="continuous"` 让扫色前沿匀速移动。`"stepped"` 在 `CuePreset.steps` 的每一步开始时扫过等宽的一段，最后一步显示全亮图标。方向可选从左向右、从右向左、从上向下、从下向上。也可通过 `WipeCue` 的 `before` 和 `after` 覆盖继承的填充色。若要逐个消失，使用 `SignalCue`，通过 `direction` 调整顺序，通过 `transition` 调整每一步的淡出比例。
+
+在 `compose_track()` 里，`wipe-cue` 提供 `shape`、`progress`、`direction`、`placement`、`duration`、`before` 和 `after`。逐个熄灭选 `signal-cue`。Cue 组件会为每章第一行自动添加倒数，该行已有提示标记时优先采用原有标记。
 
 ### 选择信号灯熄灭方向
 
@@ -189,3 +213,5 @@ scene.export("guide_symbols.hook")
 - [选择与注册字体](fonts.md)
 - [内置卡拉 OK 特效](karaoke-effects.md)
 - [Lyric cues API 参考（英文）](../../reference/cues.md)
+
+`WipeCue(count=3, spacing=20)` 创建的每枚图标都能通过歌词规则的 `cue_icon` 目标选择，行内和独立摆放均可。`FrontTarget.center` 是父排版坐标中的中心，`position` 是在前沿轴上的投影，跨越时刻相对于 `time_origin`。可以直接用 `on_crossing` 绑定动作，也可以把同一种 `StateAnimation` 用于歌词规则。[让多个动作共用扫色前沿](animation.md)

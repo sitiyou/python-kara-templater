@@ -112,12 +112,28 @@ def check_card(folder: Path, *, animated: bool = True) -> None:
             raise ValueError(f"{folder.name}: invalid JPEG poster")
 
 
-def check_previews(dist: Path) -> int:
+def check_previews(dist: Path, prefix: str) -> int:
     entries = json.loads((BUILD / "gallery.json").read_text(encoding="utf-8"))
-    if not entries:
-        raise ValueError("The effect gallery has no examples")
+    recipes = {entry["id"] for entry in entries if "components" in entry}
+    if not recipes:
+        raise ValueError("The effect gallery has no combinations")
+    card_ids = json.loads((BUILD / "components.json").read_text(encoding="utf-8"))["cards"].keys()
+    for locale in ("", "/zh-cn"):
+        gallery_path = f"{prefix}{locale}/gallery/"
+        page = Page(dist / locale.lstrip("/") / "gallery/index.html")
+        listed = {
+            href.removeprefix(gallery_path).strip("/")
+            for href in page.links
+            if href.startswith(gallery_path) and href != gallery_path
+        }
+        if listed != recipes:
+            raise ValueError(f"{gallery_path}: wrong combinations: {listed ^ recipes}")
     for entry in entries:
         slug = entry["id"]
+        if slug in recipes:
+            ids = entry["components"]
+            if len(ids) < 2 or len(ids) != len(set(ids)) or set(ids) - card_ids:
+                raise ValueError(f"{slug}: expected at least two distinct component cards")
         folder = dist / "previews" / slug
         check_card(folder)
         source = folder / entry["source"]
@@ -172,11 +188,11 @@ def main() -> None:
     prefix = f"/{path}" if path else ""
     dist = BUILD / "dist"
     pages, errors = check_links(dist, prefix)
-    previews = check_previews(dist)
+    previews = check_previews(dist, prefix)
     components = check_components(dist)
     if errors:
         raise SystemExit("\n".join(errors))
-    print(f"{pages} pages, {previews} gallery previews and {components} component cards checked")
+    print(f"{pages} pages, {previews} runnable previews and {components} component cards checked")
 
 
 if __name__ == "__main__":

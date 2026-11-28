@@ -12,6 +12,7 @@ Pick the row that matches what you want to build. For the complete catalog of bu
 
 | Visual goal | What the example shows | Where to start |
 | --- | --- | --- |
+| Sweep the face and both outlines together | A white face with a blue stroke becomes blue lettering with a dark stroke and a fine white rim | [Example source](../../examples/gallery_gradient_outline.py) · [Starry Garden visual reference at 1:28](https://www.bilibili.com/video/BV16My2zbErB/?t=88) |
 | Keep lyrics legible over changing footage | A dark keyline, a colored outer rim, and a soft halo around the same lettering | [Built-in karaoke effects](../guides/karaoke-effects.md) · [Choose and register fonts](../guides/fonts.md) |
 | Compare whole-song motion styles | Mix entrances, note highlights, exits, and ornaments on the same timed lyrics | [Whole-song templates](#whole-song-templates) · [Motion studies](../tutorials/lyric-studies.md) |
 | Place alternating rows or multiple vocals | Independent lead and harmony `Track` streams with row rotation, palettes, and cues | [lyric_orchestration.py](../../examples/lyric_orchestration.py) · [karaoke_designs.py](../../examples/karaoke_designs.py) |
@@ -120,13 +121,15 @@ python -m examples.gpu_gradient
 
 [gpu_gradient.py](../../examples/gpu_gradient.py) · [Colour and materials](../guides/materials.md) · [Play and render a Hook](../output/hook.md)
 
-### Interactive gallery demos
+### Gallery combinations
 
-These focused scripts power the live browser previews in the gallery and run from the command line as well:
+These runnable scripts show how effects work together. The gallery detail pages link to the individual components.
 
 - [gallery_lighting.py](../../examples/gallery_lighting.py) — Feathered wipe, soft scanline, and blended two-color glow with tunable `PaintInput` controls.
-- [gallery_ruby.py](../../examples/gallery_ruby.py) — Timed Japanese lyrics with ruby readings synchronized to the same note boundaries.
-- [gallery_material.py](../../examples/gallery_material.py) — Custom WGSL `MaterialEffect` sweeping a colored ribbon across text fill.
+- [lyric_particles.py](../../examples/lyric_particles.py) — Cyan wipe with sparkles marking the advancing front.
+- [lyric_pulse_drift.py](../../examples/lyric_pulse_drift.py) — Note-onset pulse, a gradient highlight, and drift after release.
+
+See [ruby readings and cues](../guides/text-and-cues.md) and [colour and materials](../guides/materials.md) for focused API examples.
 
 ## Next steps
 

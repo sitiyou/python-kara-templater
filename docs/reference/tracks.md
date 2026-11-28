@@ -6,7 +6,7 @@ Related guides: [Lay out vocal tracks](../guides/tracks.md) · [Built-in karaoke
 
 ## Contents
 
-**Classes:** [`ComponentCardData`](#componentcarddata) · [`ComponentCatalog`](#componentcatalog) · [`ComponentParameter`](#componentparameter) · [`ComponentParameterData`](#componentparameterdata) · [`ComponentSelection`](#componentselection) · [`EffectComponent`](#effectcomponent) · [`EffectComponentData`](#effectcomponentdata) · [`KaraokeEffects`](#karaokeeffects) · [`KaraokeRows`](#karaokerows) · [`Layout`](#layout) · [`LayoutContext`](#layoutcontext) · [`LineLayoutRequest`](#linelayoutrequest) · [`LyricAnimationContext`](#lyricanimationcontext) · [`LyricEcho`](#lyricecho) · [`LyricLine`](#lyricline) · [`LyricLinePlan`](#lyriclineplan) · [`LyricRule`](#lyricrule) · [`LyricScene`](#lyricscene) · [`LyricSource`](#lyricsource) · [`LyricTarget`](#lyrictarget) · [`Placement`](#placement) · [`ScatterOut`](#scatterout) · [`Track`](#track)
+**Classes:** [`ComponentCardData`](#componentcarddata) · [`ComponentCatalog`](#componentcatalog) · [`ComponentParameter`](#componentparameter) · [`ComponentParameterData`](#componentparameterdata) · [`ComponentSelection`](#componentselection) · [`EffectComponent`](#effectcomponent) · [`EffectComponentData`](#effectcomponentdata) · [`KaraokeEffects`](#karaokeeffects) · [`KaraokeRows`](#karaokerows) · [`Layout`](#layout) · [`LayoutContext`](#layoutcontext) · [`LineLayoutRequest`](#linelayoutrequest) · [`LyricAnimationContext`](#lyricanimationcontext) · [`LyricEcho`](#lyricecho) · [`LyricLine`](#lyricline) · [`LyricLinePlan`](#lyriclineplan) · [`LyricRule`](#lyricrule) · [`LyricScene`](#lyricscene) · [`LyricSource`](#lyricsource) · [`LyricTarget`](#lyrictarget) · [`Placement`](#placement) · [`ScatterOut`](#scatterout) · [`TemplateComponent`](#templatecomponent) · [`Track`](#track)
 
 **Functions:** [`build_lyric_scene`](#build_lyric_scene) · [`component_catalog`](#component_catalog) · [`component_preview_resource`](#component_preview_resource) · [`compose_track`](#compose_track) · [`effect_components`](#effect_components) · [`lyric_effects`](#lyric_effects)
 
@@ -14,7 +14,7 @@ Related guides: [Lay out vocal tracks](../guides/tracks.md) · [Built-in karaoke
 
 ## ComponentCardData
 
-*TypedDict* · [Source](../../kara_templater/_component_catalog.py#L42)
+*TypedDict* · [Source](../../kara_templater/_component_catalog.py#L43)
 
 Preview card metadata with portable media names and a time in seconds.
 
@@ -43,7 +43,7 @@ Preview card metadata with portable media names and a time in seconds.
 
 ## ComponentCatalog
 
-*TypedDict* · [Source](../../kara_templater/_component_catalog.py#L65)
+*TypedDict* · [Source](../../kara_templater/_component_catalog.py#L66)
 
 Versioned JSON catalog of components and preview cards.
 
@@ -59,7 +59,7 @@ Versioned JSON catalog of components and preview cards.
 
 ## ComponentParameter
 
-*dataclass* · [Source](../../kara_templater/components.py#L43)
+*dataclass* · [Source](../../kara_templater/components.py#L52)
 
 Control declaration with an optional scalar range and GPU update support.
 
@@ -126,7 +126,7 @@ JSON representation of an editable parameter declaration.
 
 ## ComponentSelection
 
-*dataclass* · [Source](../../kara_templater/components.py#L102)
+*dataclass* · [Source](../../kara_templater/components.py#L119)
 
 A component configured on one track, with explicit optional input names.
 
@@ -161,7 +161,7 @@ ComponentSelection(
 *type alias*
 
 ```python
-type ComponentTarget = Literal['track', 'body', 'ruby']
+type ComponentTarget = Literal['track', 'body', 'ruby', 'cue_icon']
 ```
 
 ## ComponentValue
@@ -174,12 +174,13 @@ type ComponentValue = str | bool | float
 
 ## EffectComponent
 
-*dataclass* · [Source](../../kara_templater/components.py#L87)
+*dataclass* · [Source](../../kara_templater/components.py#L96)
 
 An editable component's slot, permitted targets and parameter controls.
 
-When repeatable is false, one selection occupies the slot per target.
-A track-wide selection occupies its slot for both body and readings.
+A non-repeatable selection occupies one slot per target. A track-wide
+selection overlaps every target. Set slot_parameter to a non-live choice
+to allocate a separate slot for each value, such as waiting and sung.
 
 ```python
 EffectComponent(
@@ -188,6 +189,7 @@ EffectComponent(
     targets: tuple[ComponentTarget, ...] = ('track',),
     repeatable: bool = False,
     parameters: Mapping[str, ComponentParameter] = _HAS_DEFAULT_FACTORY_CLASS(),
+    slot_parameter: str | None = None,
 )
 ```
 
@@ -200,6 +202,7 @@ EffectComponent(
 | `targets` | `tuple[ComponentTarget, ...]` | `('track',)` |
 | `repeatable` | `bool` | `False` |
 | `parameters` | `Mapping[str, ComponentParameter]` | `dict()` |
+| `slot_parameter` | `str \| None` | `None` |
 
 ## EffectComponentData
 
@@ -214,6 +217,7 @@ JSON representation of one editable effect component.
 | `label` | `str` | `required key` |
 | `slot` | `str` | `required key` |
 | `targets` | `list[ComponentTarget]` | `required key` |
+| `slot_parameter` | `str \| None` | `required key` |
 | `repeatable` | `bool` | `required key` |
 | `parameters` | `dict[str, ComponentParameterData]` | `required key` |
 
@@ -227,7 +231,7 @@ type KaraokeDecoration = Literal['none', 'twinkle', 'twinkle_classic', 'note', '
 
 ## KaraokeEffects
 
-*dataclass* · [Source](../../kara_templater/karaoke_effects.py#L993)
+*dataclass* · [Source](../../kara_templater/karaoke_effects.py#L996)
 
 Compose entry, timing, exit and ornaments as one Track.effects callable.
 
@@ -691,7 +695,7 @@ type LyricAnchor = Literal['enter', 'exit', 'timing', 'after_timing']
 
 ## LyricAnimationContext
 
-*dataclass* · [Source](../../kara_templater/lyric_line.py#L91)
+*dataclass* · [Source](../../kara_templater/lyric_line.py#L95)
 
 Measured target and current timing request for an animation factory.
 
@@ -818,7 +822,7 @@ type LyricEffect = LyricRule | Callable[[LyricLine], LyricLine]
 
 ## LyricLine
 
-*dataclass* · [Source](../../kara_templater/lyric_line.py#L286)
+*dataclass* · [Source](../../kara_templater/lyric_line.py#L292)
 
 An editable lyric line, with the same animate method as any visual node.
 
@@ -845,6 +849,7 @@ LyricLine(
     children: tuple[SceneObject, ...],
     layout: layout.LyricLayout,
     targets: tuple[LyricTarget, ...],
+    fronts: tuple[LyricFront, ...] | None = None,
     independent: tuple[ObjectGroup, ...] = (),
     track_index: int = 0,
     required_display: tuple[TimeSpan, ...] = (),
@@ -868,6 +873,7 @@ LyricLine(
 | `children` | `tuple[SceneObject, ...]` | `required` |
 | `layout` | `layout.LyricLayout` | `required` |
 | `targets` | `tuple[LyricTarget, ...]` | `required` |
+| `fronts` | `tuple[LyricFront, ...] \| None` | `None` |
 | `independent` | `tuple[ObjectGroup, ...]` | `()` |
 | `track_index` | `int` | `0` |
 | `required_display` | `tuple[TimeSpan, ...]` | `()` |
@@ -877,7 +883,8 @@ LyricLine(
 Return a new node with an animation bound at local seconds from birth.
 
 The same operation works on text, paths and groups. Existing clips are
-preserved; conflicting channels or a clip beyond the lifetime raise
+preserved. Set compose to apply this action to the current state in
+declaration order. Conflicting captured channels or a clip beyond the lifetime raise
 before changing anything. Use a timeline for longer schedules.
 
 ```python
@@ -887,6 +894,7 @@ LyricLine.animate(
     duration: float,
     at: float = 0,
     hold: bool = True,
+    compose: bool = False,
     breakpoints: tuple[float, ...] = (),
 ) -> Self
 ```
@@ -1011,7 +1019,7 @@ LyricLine.with_display(
 
 ## LyricLinePlan
 
-*dataclass* · [Source](../../kara_templater/lyrics/tracks.py#L222)
+*dataclass* · [Source](../../kara_templater/lyrics/tracks.py#L227)
 
 Inspectable source/view association and final layout/animation binding.
 
@@ -1040,12 +1048,12 @@ LyricLinePlan(
 *type alias*
 
 ```python
-type LyricRole = Literal['line', 'syllable', 'segment', 'character', 'ruby', 'cue']
+type LyricRole = Literal['line', 'syllable', 'segment', 'character', 'ruby', 'cue', 'cue_icon']
 ```
 
 ## LyricRule
 
-*dataclass* · [Source](../../kara_templater/lyric_line.py#L133)
+*dataclass* · [Source](../../kara_templater/lyric_line.py#L137)
 
 Bind a common animation to selected lyric nodes at a semantic anchor.
 
@@ -1087,6 +1095,7 @@ LyricRule(
     hold: bool = True,
     tags: frozenset[str] = frozenset({}),
     stagger: float = 0,
+    compose: bool = False,
 )
 ```
 
@@ -1102,6 +1111,7 @@ LyricRule(
 | `hold` | `bool` | `True` |
 | `tags` | `frozenset[str]` | `frozenset({})` |
 | `stagger` | `float` | `0` |
+| `compose` | `bool` | `False` |
 
 ### LyricRule.timing_intervals
 
@@ -1119,7 +1129,7 @@ LyricRule.timing_intervals(
 
 ## LyricScene
 
-*dataclass* · [Source](../../kara_templater/lyrics/tracks.py#L233)
+*dataclass* · [Source](../../kara_templater/lyrics/tracks.py#L238)
 
 A Scene with lyric arrangement snapshots and resolved track settings.
 
@@ -1178,20 +1188,60 @@ Package the scene shader and resources in a standalone libplacebo .hook.
 
 WGSL material functions are translated to GLSL by Naga at export time.
 Unsupported animations raise a compile error.
-Start is frame-aligned in seconds. mpv uses media PTS;
-the sequential clock in FFmpeg begins at start. Duration defaults to the remaining Scene;
-subsequent frames pass through. Render at the exported fps on an opaque
-SDR video with matching aspect ratio. Includes glyph masks and effects.
+The half-open window uses absolute media seconds. Hosts with only a frame
+counter use fps starting at start. Portable animation runs at media PTS.
+Opaque Python motion and rectangle callbacks are sampled at fps.
+Render on opaque SDR video with matching aspect ratio.
+overlay advertises the occupied region to transparent overlay hosts.
 max_bytes limits the complete file before replacing the destination.
 
 ```python
 LyricScene.export(
     path: str | pathlib.Path,
     *,
-    fps: int = 60,
+    fps: float = 60,
     start: float = 0,
     duration: float | None = None,
     max_bytes: int | None = None,
+    overlay: bool = False,
+) -> None
+```
+
+### LyricScene.export_continuous
+
+Export a continuous-time standalone libplacebo Hook.
+
+start and duration are seconds and can fall between video frames.
+The shader uses media PTS. Set source_fps for constant-rate players
+that supply only a frame count, starting at start. Animation time
+remains continuous. max_bytes limits the full file before replacement.
+
+```python
+LyricScene.export_continuous(
+    path: str | pathlib.Path,
+    *,
+    start: float = 0,
+    duration: float | None = None,
+    source_fps: float | None = None,
+    max_bytes: int | None = None,
+) -> None
+```
+
+### LyricScene.export_continuous_resources
+
+Write continuous-time GLSL and textures to a new directory.
+
+Supply absolute song time in seconds to the PTS uniform. The manifest's
+time object gives the half-open export interval. Portable Scene rules
+are evaluated at playback time. Unsupported Python callbacks raise
+SceneCompileError. Use export_resources() to sample opaque callbacks.
+
+```python
+LyricScene.export_continuous_resources(
+    directory: str | pathlib.Path,
+    *,
+    start: float = 0,
+    duration: float | None = None,
 ) -> None
 ```
 
@@ -1207,7 +1257,7 @@ row-aligned texture with dimensions given by textures.json.
 LyricScene.export_resources(
     directory: str | pathlib.Path,
     *,
-    fps: int = 60,
+    fps: float = 60,
     start: float = 0,
     duration: float | None = None,
 ) -> None
@@ -1227,12 +1277,23 @@ Snapshot the scene for repeated window exports with a shared glyph cache.
 LyricScene.prepare_hook() -> PreparedHook
 ```
 
+### LyricScene.prepare_live_hook
+
+Prepare seekable frame queries that can execute original Python effects.
+
+```python
+LyricScene.prepare_live_hook() -> PreparedLiveHook
+```
+
 ### LyricScene.preview
 
 Write and open a self-contained HTML scene preview with WebGL 2.
 
 The player loops on demand and supports seeking and editing named material inputs.
-Frame rate and time windows follow export_resources(). If path is omitted,
+Render at actual elapsed seconds. The
+fps parameter sets the seek step and callback rate. Both values of the
+legacy continuous argument use the media clock.
+If path is omitted,
 write a temporary HTML file. Return the file path so it can be reopened or
 removed. Pass open_browser=False to save without launching a browser.
 If no browser can be opened, warn and return the saved path.
@@ -1245,6 +1306,7 @@ LyricScene.preview(
     start: float = 0,
     duration: float | None = None,
     open_browser: bool = True,
+    continuous: bool = True,
 ) -> pathlib.Path
 ```
 
@@ -1260,7 +1322,7 @@ LyricScene.replace_source(
 
 ## LyricSource
 
-*dataclass* · [Source](../../kara_templater/lyrics/tracks.py#L71)
+*dataclass* · [Source](../../kara_templater/lyrics/tracks.py#L72)
 
 An immutable source view used by Track predicates and metadata functions.
 
@@ -1332,7 +1394,7 @@ Type: `str`.
 
 ## LyricTarget
 
-*dataclass* · [Source](../../kara_templater/lyric_line.py#L52)
+*dataclass* · [Source](../../kara_templater/lyric_line.py#L55)
 
 Stable semantic identity referring to an existing visual node.
 
@@ -1357,6 +1419,7 @@ LyricTarget(
     baseline: float | None = None,
     em_size: float | None = None,
     source_style: str | None = None,
+    front: FrontTarget | None = None,
     font_size: float | None = None,
 )
 ```
@@ -1376,6 +1439,7 @@ LyricTarget(
 | `baseline` | `float \| None` | `None` |
 | `em_size` | `float \| None` | `None` |
 | `source_style` | `str \| None` | `None` |
+| `front` | `FrontTarget \| None` | `None` |
 | `font_size` | `float \| None` | `None` |
 
 ## Placement
@@ -1449,9 +1513,33 @@ ScatterOut.__call__(
 ) -> Transform
 ```
 
+## TemplateComponent
+
+*dataclass* · [Source](../../kara_templater/components.py#L136)
+
+A template-owned control declaration and a builder for one lyric effect.
+
+The builder receives the selection identity, target and resolved values
+(including defaults, colors and live inputs). Register the same definition
+with the editor and pass it to compose_track to reproduce saved selections.
+
+```python
+TemplateComponent(
+    spec: EffectComponent,
+    build: Callable[[ComponentSelection, Mapping[str, ComponentValue | Color | PaintInput]], LyricEffect],
+)
+```
+
+### Fields
+
+| Name | Type | Default |
+| --- | --- | --- |
+| `spec` | `EffectComponent` | `required` |
+| `build` | `Callable[[ComponentSelection, Mapping[str, ComponentValue \| Color \| PaintInput]], LyricEffect]` | `required` |
+
 ## Track
 
-*dataclass* · [Source](../../kara_templater/lyrics/tracks.py#L146)
+*dataclass* · [Source](../../kara_templater/lyrics/tracks.py#L147)
 
 An independent lyric stream with selection, placement and composable effects.
 
@@ -1475,7 +1563,8 @@ of custom or shared visual layers. Glow and motion do not reserve space.
 ruby_alignment shares a horizontal baseline across the line by default.
 chapter_cue names a Track.cues preset to show before the first line of
 each chapter if that line has no authored cues. An unchaptered track
-gets one cue at its first line.
+gets one cue at its first line. chapter_cue_placement controls where
+this automatic cue appears.
 Use "group" to apply ruby_gap separately to each reading group. ruby_gap
 sets hard-outline clearance in script pixels. Negative values allow overlap.
 vertical stacks cells downward with right-side readings. With no layout override,
@@ -1512,6 +1601,7 @@ Track(
     palt: bool = False,
     extrusion: Extrusion | None = None,
     chapter_cue: str | None = None,
+    chapter_cue_placement: Literal['inline', 'independent'] = 'independent',
 )
 ```
 
@@ -1543,10 +1633,11 @@ Track(
 | `palt` | `bool` | `False` |
 | `extrusion` | `Extrusion \| None` | `None` |
 | `chapter_cue` | `str \| None` | `None` |
+| `chapter_cue_placement` | `Literal['inline', 'independent']` | `'independent'` |
 
 ## build_lyric_scene
 
-*function* · [Source](../../kara_templater/lyrics/tracks.py#L642)
+*function* · [Source](../../kara_templater/lyrics/tracks.py#L699)
 
 Measure, allocate and bind independent tracks into one ordinary Scene.
 
@@ -1583,7 +1674,7 @@ build_lyric_scene(
 
 ## component_catalog
 
-*function* · [Source](../../kara_templater/_component_catalog.py#L112)
+*function* · [Source](../../kara_templater/_component_catalog.py#L113)
 
 Return JSON-ready effect declarations and available preview cards.
 
@@ -1605,7 +1696,7 @@ component_catalog(
 
 ## component_preview_resource
 
-*function* · [Source](../../kara_templater/_component_catalog.py#L79)
+*function* · [Source](../../kara_templater/_component_catalog.py#L80)
 
 Locate a JPG or MP4 named in the component catalog.
 
@@ -1624,7 +1715,7 @@ component_preview_resource(
 
 ## compose_track
 
-*function* · [Source](../../kara_templater/components.py#L355)
+*function* · [Source](../../kara_templater/components.py#L420)
 
 Apply editable components to a Track using normal lyric and scene builders.
 
@@ -1640,12 +1731,13 @@ compose_track(
     selections: tuple[ComponentSelection, ...],
     *,
     script_height: int = 1080,
+    components: Mapping[str, TemplateComponent] | None = None,
 ) -> tracks.Track
 ```
 
 ## effect_components
 
-*function* · [Source](../../kara_templater/components.py#L132)
+*function* · [Source](../../kara_templater/components.py#L162)
 
 Return the built-in effect catalog with defaults for the script resolution.
 

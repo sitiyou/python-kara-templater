@@ -203,9 +203,9 @@ export function getUi(locale: Locale): UiStrings {
       },
       gallery: {
         title: "特效画廊",
-        description: "在浏览器中直接播放卡拉 OK 特效、实时调节着色器参数并下载对应的 Python 脚本。",
+        description: "浏览经过渲染检查的卡拉 OK 特效组合。",
         eyebrow: "WebGL 2",
-        lede: "卡片会循环播放效果片段。点开示例可实时渲染、拖动时间轴、调节可用参数并下载源码。",
+        lede: "看入场、走字、退场和装饰如何配合。点开可拖动时间轴、查看用到的组件并下载源码。",
         allFilter: "全部",
         filterAria: "按特效分类筛选",
         moreLink: "更多示例与长篇动效研究",
@@ -218,7 +218,7 @@ export function getUi(locale: Locale): UiStrings {
         rubyFontNote: "建议安装 Noto Sans CJK JP 以完整匹配日文字形。",
         downloadLabel: "下载",
         sourceTitle: "源码",
-        relatedTitle: "更多特效",
+        relatedTitle: "更多效果搭配",
       },
       components: {
         title: "组件库",
@@ -263,7 +263,7 @@ export function getUi(locale: Locale): UiStrings {
         assPreview: "标准 ASS 预览",
         reference: "API 参考",
         componentSource: "下载预设与组件示例",
-        galleryExample: "画廊示例",
+        galleryExample: "运行示例",
       },
       preview: {
         play: "播放",
@@ -385,9 +385,9 @@ export function getUi(locale: Locale): UiStrings {
     },
     gallery: {
       title: "Effect gallery",
-      description: "Play live karaoke effects in your browser, tune shader controls, and download the runnable Python behind them.",
+      description: "Explore karaoke effect combinations checked in the renderer.",
       eyebrow: "WebGL 2",
-      lede: "Each card loops a clip of the effect. Open an example to render it live, scrub the timeline, tune available controls, and download the Python source.",
+      lede: "See how entrances, wipes, exits, and ornaments work together. Open a recipe to scrub the timeline, see the components it uses, and download the Python source.",
       allFilter: "All",
       filterAria: "Filter by effect category",
       moreLink: "More examples & motion studies",
@@ -400,7 +400,7 @@ export function getUi(locale: Locale): UiStrings {
       rubyFontNote: "Install Noto Sans CJK JP to match the Japanese preview glyphs.",
       downloadLabel: "Download",
       sourceTitle: "Source",
-      relatedTitle: "More effects",
+      relatedTitle: "More effect combinations",
     },
     components: {
       title: "Component library",
@@ -445,7 +445,7 @@ export function getUi(locale: Locale): UiStrings {
       assPreview: "Standard ASS preview",
       reference: "API reference",
       componentSource: "Download presets and component examples",
-      galleryExample: "Gallery example",
+      galleryExample: "Runnable example",
     },
     preview: {
       play: "Play",
