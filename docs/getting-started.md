@@ -68,7 +68,7 @@ Here is how the pieces connect:
 - `Line(...)` defines a lyric line from 0 ms to 3000 ms. Inside `text`, `\k90` gives the first syllable 90 centiseconds (0.9 s), and `星|ほし` attaches the reading `ほし` to `星`.
 - `KaraokeEffects.duotone(...)` creates a two-color feathered wipe between `before_fill` and `after_fill`.
 - `Track(...)` places the line at `(80, 180)` and applies the effect.
-- `build_lyric_scene(...)` measures glyphs and builds a `Scene`. `scene.export("chorus.hook", fps=30)` packages a playback shader at 30 fps for the mpv and FFmpeg commands below.
+- `build_lyric_scene(...)` measures glyphs and builds a `Scene`. `scene.export("chorus.hook", fps=30)` exports a continuous-time shader. The 30 fps setting supplies the frame-counter fallback for the FFmpeg example below.
 
 Try changing `before_fill` or `after_fill` to match your footage, or swap `gold` for `KaraokeEffects(entry="rise", exit="fade")` to add line transitions.
 
@@ -90,7 +90,7 @@ Use the controls to play or scrub the scene. The player opens a local HTML file 
 Play the Hook directly over a matching-aspect video in mpv:
 
 ```sh
-mpv --vo=gpu-next --sub-auto=no --glsl-shader=chorus.hook video.mp4
+mpv --vo=gpu-next --sid=no --glsl-shader=chorus.hook video.mp4
 ```
 
 To inspect the result on a plain background without video footage, render four seconds with FFmpeg using the `libplacebo` filter and Vulkan. Match the canvas size (`640x360`) and frame rate (`30`) to the export:

@@ -39,10 +39,10 @@ scene.preview("chorus.html", start=36, duration=8, open_browser=False)
 
 ## Play or render right away
 
-Preview a Hook over your video in mpv without burning subtitles into the file. Disable subtitle autoload so mpv does not draw a second lyric layer on top of the shader:
+Preview a Hook over your video in mpv without burning subtitles into the file. Use a clean video and disable the subtitle track with `--sid=no` so the Hook supplies the lyrics.
 
 ```sh
-mpv --vo=gpu-next --sub-auto=no --glsl-shader=karaoke.hook video.mp4
+mpv --vo=gpu-next --sid=no --glsl-shader=karaoke.hook video.mp4
 ```
 
 To burn a Hook into a 60 fps video using FFmpeg’s frame counter:

@@ -50,7 +50,7 @@ ffmpeg -init_hw_device vulkan=vk -i video.mp4 \
 Load the Hook directly in mpv while editing your template:
 
 ```sh
-mpv --vo=gpu-next --gpu-api=vulkan --sub-auto=no --glsl-shader=song.hook video.mp4
+mpv --vo=gpu-next --gpu-api=vulkan --sid=no --glsl-shader=song.hook video.mp4
 ```
 
 mpv supplies each video frame's presentation timestamp (`PTS`) in seconds. A continuous Hook evaluates the scene at that timestamp, including on a backward seek. A frame-based Hook selects the corresponding frame on its export grid. The player determines which timestamps it presents.

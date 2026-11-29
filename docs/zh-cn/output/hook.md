@@ -50,7 +50,7 @@ ffmpeg -init_hw_device vulkan=vk -i video.mp4 \
 调校模板时，可以直接在 mpv 中挂载 Hook 实时预览：
 
 ```sh
-mpv --vo=gpu-next --gpu-api=vulkan --sub-auto=no --glsl-shader=song.hook video.mp4
+mpv --vo=gpu-next --gpu-api=vulkan --sid=no --glsl-shader=song.hook video.mp4
 ```
 
 mpv 会把当前视频帧的显示时间戳（`PTS`，单位秒）传给着色器。连续时间 Hook 直接在这个时刻求值，回跳也走同一路径。按帧导出的 Hook 则选取导出网格上的对应帧。实际呈现哪些时间点由播放器决定。

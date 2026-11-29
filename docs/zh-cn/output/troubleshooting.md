@@ -55,7 +55,7 @@
 | 着色器编译抛出 `SceneCompileError` | 着色器渲染不支持 `AssDialogue`、矢量或反向裁剪、分组局部裁剪、变形路径、超过 16 个色标的渐变以及依赖引用的变换。请参阅[播放与渲染 Hook](hook.md)。 |
 | 超出 GPU 工作量、图集或数据纹理上限 | 减少同帧重叠平面、收紧动画包围盒（检查 `ShaderMotion` 的 Python 姿态回调），或用 `start` 和 `duration` 拆分为较短的时间段。 |
 | 浏览器未打开或预览无法启动 | 在启用 WebGL 2 的浏览器中打开 `scene.preview()` 返回的 HTML 路径。如果纹理超出显卡上限，可缩短预览时段。 |
-| mpv 或 FFmpeg 中歌词画了两遍 | 在 mpv 中传入 `--sub-auto=no`，渲染时不要在 Hook 之上再叠加兜底 `.ass` 文件。 |
+| mpv 或 FFmpeg 中歌词画了两遍 | 在 mpv 中传入 `--sid=no`，渲染时不要在 Hook 之上再叠加兜底 `.ass` 文件。 |
 | 辉光在走字边界处被生硬截断 | 确认 `LyricHighlights` 的 `blend_glow=True`（默认值）未被关闭，且唱前与唱后 `Glow` 使用相同的 `border` 和大于 0 的 `blur`。 |
 
 ## 标准 ASS 导出与播放

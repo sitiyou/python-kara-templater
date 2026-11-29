@@ -39,10 +39,10 @@ scene.preview("chorus.html", start=36, duration=8, open_browser=False)
 
 ## 立即播放或渲染
 
-在 mpv 中直接叠加预览 Hook，无需预先烧录视频。关闭自动加载字幕，避免 mpv 在着色器之上再绘制一层普通字幕：
+在 mpv 中直接叠加预览 Hook，无需预先烧录视频。使用没有硬字幕的视频，并用 `--sid=no` 关闭字幕轨，让歌词只由 Hook 绘制。
 
 ```sh
-mpv --vo=gpu-next --sub-auto=no --glsl-shader=karaoke.hook video.mp4
+mpv --vo=gpu-next --sid=no --glsl-shader=karaoke.hook video.mp4
 ```
 
 以下 FFmpeg 命令使用帧计数器将 Hook 烧录进 60 fps 成品视频：

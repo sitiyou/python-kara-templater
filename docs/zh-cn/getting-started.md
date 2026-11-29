@@ -68,7 +68,7 @@ scene.export("chorus.hook", fps=30)
 - `Line(...)` 定义了一句从 0 ms 到 3000 ms 的歌词行。`text` 中的 `\k90` 表示第一个音节持续 90 厘秒（0.9 秒），`星|ほし` 为 `星` 附上读音 `ほし`。
 - `KaraokeEffects.duotone(...)` 创建在 `before_fill` 和 `after_fill` 之间羽化过渡的双色走字效果。
 - `Track(...)` 将这句歌词放到 `(80, 180)` 并挂载特效。
-- `build_lyric_scene(...)` 测量字形并生成 `Scene`。`scene.export("chorus.hook", fps=30)` 按 30 fps 打包着色器，供下文的 mpv 和 FFmpeg 命令使用。
+- `build_lyric_scene(...)` 测量字形并生成 `Scene`。`scene.export("chorus.hook", fps=30)` 导出连续时间着色器。30 fps 供下文 FFmpeg 示例按帧计数换算时间，mpv 按视频帧的 PTS 求值。
 
 你可以修改 `before_fill` 或 `after_fill` 以配合画面配色，也可以把 `gold` 换成 `KaraokeEffects(entry="rise", exit="fade")` 为整行加上入场和退场过渡。
 
@@ -90,7 +90,7 @@ scene.preview()
 在 mpv 中，将 Hook 直接叠加到宽高比一致的视频上播放：
 
 ```sh
-mpv --vo=gpu-next --sub-auto=no --glsl-shader=chorus.hook video.mp4
+mpv --vo=gpu-next --sid=no --glsl-shader=chorus.hook video.mp4
 ```
 
 如果手头没有视频素材，可以用支持 `libplacebo` 滤镜和 Vulkan 的 FFmpeg 在纯色背景上渲染 4 秒预览。画布尺寸（`640x360`）和帧率（`30`）需要与导出参数保持一致：
