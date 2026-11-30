@@ -5,9 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from functools import cached_property
-from math import cos, pi, radians, sin
+from math import cos, isfinite, pi, radians, sin
+from struct import Struct
 from typing import Literal, Protocol, runtime_checkable
 
+from . import _core
+from ._scene_records import edit_record, scene_record
 from .composition import Color
 from .geometry import Affine2D, Vec2, finite
 
@@ -39,6 +42,12 @@ CHANNELS: frozenset[Channel] = frozenset(
         "shadow",
     )
 )
+
+
+_CLIP = Struct("=ddII")
+_STATE = Struct("=19d")
+_OPCODE = Struct("=II")
+_CHANNEL_BITS = {name: 1 << bit for bit, name in enumerate(sorted(CHANNELS))}
 
 
 def local_seconds(time: float, origin: float) -> float:
@@ -103,6 +112,7 @@ def _affine(position: Vec2, scale: Vec2, skew: Vec2, rotation: float) -> Affine2
                     c*skew.x*sx - s*sy, s*skew.x*sx + c*sy, position.x, position.y)
 
 
+@scene_record
 @dataclass(frozen=True)
 class VisualState:
     """Finite drawing state in script pixels, degrees, RGB colors, and opacity 0 through 1.
@@ -144,6 +154,11 @@ class VisualState:
         if not 0 <= self.face_opacity <= 1:
             raise ValueError("face opacity must be in 0..1")
 
+    @cached_property
+    def _timeline_values(self) -> bytes | None:
+        values = _channel_values(self)
+        return None if values is None else _STATE.pack(*values)
+
     @property
     def singular(self) -> bool:
         """Whether this linear map collapses filled geometry to zero area."""
@@ -155,6 +170,19 @@ class VisualState:
         return _affine(self.position, self.scale, self.skew, self.rotation)
 
 
+def _pose_channels(state: VisualState) -> tuple[float, ...]:
+    return (state.position.x, state.position.y, state.scale.x, state.scale.y,
+            state.skew.x, state.skew.y, state.rotation, state.opacity)
+
+
+def _sample_affine(base: VisualState, kind: int, args: tuple[float, ...],
+                   paint: VisualState | None = None) -> VisualState:
+    x, y, sx, sy, kx, ky, angle, opacity = _core.affine_sample(kind, _pose_channels(base), args)
+    return replace(paint if paint is not None else base, position=Vec2(x, y), scale=Vec2(sx, sy),
+                   skew=Vec2(kx, ky), rotation=angle, opacity=opacity)
+
+
+@scene_record
 @dataclass(frozen=True, kw_only=True)
 class StatePatch:
     """A sparse set of VisualState targets for interpolation.
@@ -174,7 +202,7 @@ class StatePatch:
     blur: float | None = None
     shadow: Vec2 | None = None
 
-    @property
+    @cached_property
     def channels(self) -> frozenset[Channel]:
         """The channels explicitly supplied by this sparse patch."""
         pairs: tuple[tuple[Channel, object], ...] = (
@@ -192,8 +220,32 @@ class StatePatch:
         )
         return frozenset(key for key, value in pairs if value is not None)
 
+    @cached_property
+    def _timeline_target(self) -> tuple[int, bytes] | None:
+        values = _channel_values(self)
+        if values is None:
+            return None
+        return sum(_CHANNEL_BITS[name] for name in self.channels), _STATE.pack(*values)
+
     def interpolate(self, base: VisualState, progress: float) -> VisualState:
         """Interpolate supplied targets from the base state, preserving omitted channels."""
+
+        if type(base) is VisualState and type(self) is StatePatch and _native_scalar(progress):
+            # A finished color-only patch takes the authored RGB channels
+            # exactly. Glyph paint uses this endpoint for both sides of a wipe.
+            if (progress == 1 and self.channels <= {"fill", "outline"}
+                    and type(base.fill) is Color and type(base.outline) is Color
+                    and (self.fill is None or type(self.fill) is Color)
+                    and (self.outline is None or type(self.outline) is Color)):
+                if not self.channels:
+                    return base
+                return edit_record(base, fill=self.fill or base.fill, outline=self.outline or base.outline)
+            target = self._timeline_target
+            if target is not None and (incoming := base._timeline_values) is not None:
+                mask, values = target
+                sampled = _core.interpolate_state(incoming, values, mask, progress)
+                if sampled is not None:
+                    return _sampled_state(base, mask, sampled)
 
         def scalar(a: float, b: float | None) -> float:
             return a if b is None else a + (b - a) * progress
@@ -319,6 +371,12 @@ class Transform:
         factor = scale if isinstance(scale, Vec2) else Vec2(1, 1) * (
             1 if scale is None else scale
         )
+        if type(base) is VisualState:
+            pivot = self.pivot or Vec2()
+            move = offset or Vec2()
+            return _sample_affine(base, 2 if self.pivot_space == "parent" else 1,
+                                  (move.x, move.y, factor.x, factor.y, rotation or 0,
+                                   1 if opacity is None else opacity, pivot.x, pivot.y))
         if self.pivot_space == "parent":
             from .scene_evaluation import compose_states
 
@@ -331,16 +389,11 @@ class Transform:
         angle = base.rotation + (0 if rotation is None else rotation)
         pivot = self.pivot or Vec2()
         alpha = base.opacity * (1 if opacity is None else opacity)
-        if type(base) is not VisualState:
-            # A subclass can supply its own transform or normalize the new state.
-            transformed = replace(base, scale=scaled, rotation=angle, opacity=alpha)
-            shift = base.transform.apply(pivot) - transformed.transform.apply(pivot)
-            return replace(transformed, position=position + shift + (offset or Vec2()))
-        shift = base.transform.apply(pivot) - _affine(position, scaled, base.skew, angle).apply(pivot)
-        return replace(
-            base, position=position + shift + (offset or Vec2()), scale=scaled,
-            rotation=angle, opacity=alpha,
-        )
+        # A subclass can supply its own transform or normalize the new state.
+        transformed = replace(base, scale=scaled, rotation=angle, opacity=alpha)
+        shift = base.transform.apply(pivot) - transformed.transform.apply(pivot)
+        return replace(transformed, position=position + shift + (offset or Vec2()))
+
 
 
 @dataclass(frozen=True)
@@ -709,6 +762,49 @@ class AnimationClip:
         if not self.animation.channels <= CHANNELS:
             raise ValueError("animation declares unknown channels")
 
+    @cached_property
+    def _native_records(self) -> tuple[bytes, bytes] | None:
+        animation = self.animation
+        if type(animation) not in (Tween, FadeIn, FadeOut, Jump, Slide):
+            return None
+        if isinstance(animation, Jump):
+            rate = 0
+            kind = 3
+            arguments = [animation.height]
+        elif isinstance(animation, (Tween, FadeIn, FadeOut, Slide)):
+            if animation.rate is linear_rate:
+                rate = 0
+            elif animation.rate is smooth_rate:
+                rate = 1
+            elif animation.rate is smoother_rate:
+                rate = 2
+            else:
+                return None
+            if isinstance(animation, Tween):
+                if type(animation.target) is not StatePatch:
+                    return None
+                target = animation.target._timeline_target
+                if target is None:
+                    return None
+                mask, params = target
+                clock = _CLIP.pack(self.start, self.duration, self.hold | (int(self.compose) << 1), mask)
+                return clock, _OPCODE.pack(0, rate) + params
+            elif isinstance(animation, Slide):
+                if type(animation.offset) is not Vec2 or type(animation.entering) is not bool or type(animation.fast_reveal) is not bool:
+                    return None
+                kind = 4 if not animation.entering else 6 if animation.fast_reveal else 5
+                arguments = [animation.offset.x, animation.offset.y]
+            else:
+                kind = 1 if isinstance(animation, FadeIn) else 2
+                arguments = []
+        else:
+            return None
+        if not all(_native_scalar(value) for value in arguments):
+            return None
+        mask = sum(_CHANNEL_BITS[name] for name in animation.channels)
+        return (_CLIP.pack(self.start, self.duration, self.hold | (int(self.compose) << 1), mask),
+                _OPCODE.pack(kind, rate) + _STATE.pack(*(arguments + [0.] * (19 - len(arguments)))))
+
     @property
     def end(self) -> float:
         """The local clip start plus duration, in seconds."""
@@ -737,17 +833,120 @@ def merge_channels(
     )
 
 
+def _clip_record(clip: AnimationClip, channels: bool) -> bytes:
+    mask = sum(_CHANNEL_BITS[name] for name in clip.animation.channels) if channels else 0
+    return _CLIP.pack(clip.start, clip.duration, clip.hold | (int(clip.compose) << 1), mask)
+
+
+def _clip_records(clips: tuple[AnimationClip, ...], *, channels: bool) -> bytes:
+    return b"".join(_clip_record(clip, channels) for clip in clips)
+
+
+def _timeline_error(status: int, node_id: str) -> None:
+    if status == 1 << 16:
+        raise ValueError("reference and local animation write the same channel")
+    if status == 2 << 16:
+        raise ValueError(f"{node_id}: animation starts before absolute time zero")
+    if status == 3 << 16:
+        raise ValueError(f"{node_id}: animation extends beyond lifetime")
+    if status:
+        names = [name for name, bit in _CHANNEL_BITS.items() if status & bit]
+        raise ValueError(f"overlapping animation channels: {names}")
+
+
 def validate_clips(clips: tuple[AnimationClip, ...]) -> None:
-    for index, clip in enumerate(clips):
-        for other in clips[index + 1 :]:
-            if max(local_seconds(clip.start, 0), local_seconds(other.start, 0)) < min(
-                local_seconds(clip.end, 0), local_seconds(other.end, 0)
-            ):
-                conflict = clip.animation.channels & other.animation.channels
-                if conflict and not (clip.compose or other.compose):
-                    raise ValueError(
-                        f"overlapping animation channels: {sorted(conflict)}"
-                    )
+    if len(clips) < 2:
+        return
+    conflict = _core.clip_conflict(_clip_records(clips, channels=True))
+    _timeline_error(conflict, "")
+
+
+def _validate_visual_clips(clips: tuple[AnimationClip, ...], node_id: str, origin: float, end: float,
+                           reference: frozenset[Channel]) -> None:
+    if not clips:
+        return
+    if (_native_scalar(origin) and _native_scalar(end)
+            and all(type(c) is AnimationClip and _native_scalar(c.start) and _native_scalar(c.duration) for c in clips)):
+        mask = sum(_CHANNEL_BITS[name] for name in reference if name in _CHANNEL_BITS)
+        records = _clip_records(clips, channels=bool(mask) or len(clips) > 1)
+        _timeline_error(_core.check_visual_clips(records, origin, end, mask), node_id)
+        return
+    # Extensions can override endpoints or use clocks with custom arithmetic.
+    if any(c.animation.channels & reference for c in clips):
+        _timeline_error(1 << 16, node_id)
+    validate_clips(clips)
+    for c in clips:
+        if c.start < -origin - 1e-9:
+            _timeline_error(2 << 16, node_id)
+        if c.end > end - origin + 1e-9:
+            _timeline_error(3 << 16, node_id)
+
+
+def _native_scalar(value: object) -> bool:
+    # Preserve overloaded arithmetic and integer differences beyond double precision.
+    return (type(value) is float and isfinite(value)) or (type(value) is int and abs(value) < 2**52)
+
+
+def _channel_values(state: VisualState | StatePatch) -> list[float] | None:
+    values: list[float] = []
+    for name in _CHANNEL_BITS:
+        value = getattr(state, name)
+        if name in ("fill", "outline"):
+            if value is None:
+                values.extend((0., 0., 0.))
+            elif type(value) is Color:
+                values.extend((value.red, value.green, value.blue))
+            else:
+                return None
+        elif name in ("position", "scale", "shadow", "skew"):
+            if value is None:
+                values.extend((0., 0.))
+            elif type(value) is Vec2 and _native_scalar(value.x) and _native_scalar(value.y):
+                values.extend((value.x, value.y))
+            else:
+                return None
+        elif value is None or _native_scalar(value):
+            values.append(0. if value is None else value)
+        else:
+            return None
+    return values
+
+
+def _sample_builtin_clips(base: VisualState, clips: tuple[AnimationClip, ...], time: float) -> VisualState | None:
+    clocks: list[bytes] = []
+    operations: list[bytes] = []
+    for clip in clips:
+        if type(clip) is not AnimationClip or (records := clip._native_records) is None:
+            return None
+        clocks.append(records[0])
+        operations.append(records[1])
+    values = base._timeline_values
+    if values is None:
+        return None
+    mask, v = _core.sample_timeline(b"".join(clocks), b"".join(operations), values, time)
+    if mask < 0:
+        # Replay the reached operations through their public validation and diagnostics.
+        return None
+    if mask == 0:
+        return base
+    return _sampled_state(base, mask, v)
+
+
+def _sampled_state(base: VisualState, mask: int, v: tuple[float, ...]) -> VisualState:
+    return VisualState(
+        Vec2(v[10], v[11]) if mask & _CHANNEL_BITS["position"] else base.position,
+        Vec2(v[13], v[14]) if mask & _CHANNEL_BITS["scale"] else base.scale,
+        v[12] if mask & _CHANNEL_BITS["rotation"] else base.rotation,
+        Vec2(v[17], v[18]) if mask & _CHANNEL_BITS["skew"] else base.skew,
+        v[6] if mask & _CHANNEL_BITS["opacity"] else base.opacity,
+        Color(int(v[3]), int(v[4]), int(v[5])) if mask & _CHANNEL_BITS["fill"] else base.fill,
+        Color(int(v[7]), int(v[8]), int(v[9])) if mask & _CHANNEL_BITS["outline"] else base.outline,
+        v[1] if mask & _CHANNEL_BITS["border"] else base.border,
+        v[0] if mask & _CHANNEL_BITS["blur"] else base.blur,
+        Vec2(v[15], v[16]) if mask & _CHANNEL_BITS["shadow"] else base.shadow,
+        base.shadow_opacity,
+        v[2] if mask & _CHANNEL_BITS["face_opacity"] else base.face_opacity,
+    )
 
 
 def evaluate_clips(
@@ -760,53 +959,16 @@ def evaluate_clips(
     """
     if not clips:
         return base
-    at = local_seconds(time, 0)
-    if any(clip.compose for clip in clips):
-        state = evaluate_clips(base, tuple(clip for clip in clips if not clip.compose), at)
-        for clip in clips:
-            if not clip.compose:
-                continue
-            elapsed = local_seconds(at, clip.start)
-            if elapsed < 0 or (not clip.hold and at >= local_seconds(clip.end, 0)):
-                continue
-            value = clip.animation.sample(state, min(1.0, elapsed / clip.duration))
-            state = merge_channels(state, value, clip.animation.channels)
-        return state
-    ordered = sorted((clip for clip in clips if local_seconds(clip.start, 0) <= at),
-                     key=lambda clip: clip.start)
-    if all(local_seconds(a.end, 0) <= local_seconds(b.start, 0)
-           for a, b in zip(ordered, ordered[1:], strict=False)):
-        # Sequential clips capture exactly the state left by earlier held
-        # clips. Replay each once, including at a seek into the last clip.
-        result = base
-        for clip in ordered:
-            finished = at >= local_seconds(clip.end, 0)
-            if finished and not clip.hold:
-                continue
-            progress = 1 if finished else min(1, local_seconds(at, local_seconds(clip.start, 0)) / clip.duration)
-            result = merge_channels(result, clip.animation.sample(result, progress), clip.animation.channels)
-        return result
-    captured: list[VisualState] = []
-
-    def evaluate_prefix(at: float, count: int) -> VisualState:
-        # The same 1e-10s clock used by node seeking must also apply to authored
-        # boundaries: .1 + .2 and a seek to .3 denote the same instant.
-        at = local_seconds(at, 0)
-        result = base
-        for index, clip in enumerate(ordered[:count]):
-            start, end = local_seconds(clip.start, 0), local_seconds(clip.end, 0)
-            if at < start or (at >= end and not clip.hold):
-                continue
-            progress = (
-                1 if at >= end else min(1, local_seconds(at, start) / clip.duration)
-            )
-            value = clip.animation.sample(captured[index], progress)
-            result = merge_channels(result, value, clip.animation.channels)
-        return result
-
-    for index, clip in enumerate(ordered):
-        captured.append(evaluate_prefix(clip.start, index))
-    return evaluate_prefix(time, len(ordered))
+    if type(base) is VisualState:
+        sampled = _sample_builtin_clips(base, clips, time)
+        if sampled is not None:
+            return sampled
+    states = [base] * (len(clips) + 1)
+    for target, source, index, progress in _core.timeline_plan(_clip_records(clips, channels=False), time):
+        animation = clips[index].animation
+        value = animation.sample(states[source], progress)
+        states[target] = merge_channels(states[target], value, animation.channels)
+    return states[-1]
 
 
 class Timeline:

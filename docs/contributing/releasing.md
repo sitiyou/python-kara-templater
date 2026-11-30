@@ -6,7 +6,7 @@ Build source distributions and repaired wheels, verify an installed wheel outsid
 
 The workflow in `.github/workflows/release.yml` runs four jobs:
 
-1. **`quality`**: lints and type-checks with the pinned Ruff and ty versions.
+1. **`quality`**: runs Ruff and ty, builds the WebAssembly compiler and tests its JavaScript binding. The `wasm-compiler` artifact contains the module, wrapper and notices.
 2. **`sdist`**: checks that a tag matches `pyproject.toml`, builds the source archive, runs `twine check --strict`, installs the archive outside the checkout, and runs the full `pytest tests` suite plus CLI Hook export.
 3. **`wheels`**: builds repaired CPython 3.12–3.15 wheels for Linux x86-64 (`manylinux_2_28`) and Windows AMD64 with `cibuildwheel`, tests them, and checks wheel metadata.
 4. **`publish`**: uploads artifacts to PyPI using Trusted Publishing, restricted to `v*` version tags.
@@ -27,7 +27,7 @@ python -m twine check --strict dist/*
 
 The source distribution includes Python and native C++/Rust sources, dependency license notices, the offline HTML and JavaScript player, documentation and preview media, examples, skills, tests, and test fonts (configured in `MANIFEST.in`). It must not depend on `.dev/` or `build/`. Fonts have separate licenses and are not bundled into runtime wheels.
 
-Native dependency notices live in `vendor/runtime-licenses/README.md` for Windows runtime DLLs and `vendor/runtime-licenses/wgsl/LICENSES.txt` for the bundled WGSL translator's locked Rust crates. Builds include these files directly without scanning the host; update them manually whenever you change native dependencies, the Windows DLL bundle, or `native/wgsl/Cargo.lock`.
+Native dependency notices live in `vendor/runtime-licenses/README.md` for Windows runtime DLLs and in the `core` and `wgsl` subdirectories for the Rust scene compiler and WGSL translator. Builds include these files directly without scanning the host; update them manually whenever you change native dependencies, the Windows DLL bundle, or `native/Cargo.lock`.
 
 ## Platform wheel repair
 

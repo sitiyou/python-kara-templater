@@ -5,8 +5,17 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from typing import Literal, Self
+from typing import TYPE_CHECKING, Literal, Self, cast
 
+from ._core import (
+    AnchorSource,
+    TargetCatalog,
+    TargetGlyph,
+    _dumps,
+    fit_lyric_row,
+    rule_clocks,
+)
+from ._scene_records import _copy_fields, edit_record, scene_record
 from .characters import LayoutCapabilityError
 from .document_text import TimedTextSpan
 from .fronts import FrontTarget, LyricFront, _FrontIcon
@@ -14,20 +23,39 @@ from .geometry import Box, Vec2, finite
 from .lyrics.layout import LyricLayout, _reading_intervals
 from .paint_fields import Extrusion
 from .parameters import LengthExpr, TimeExpr
-from .scene import Lifetime, ObjectGroup, RectangleClip, RectangleKeyframes, SceneObject
+from .scene import (
+    Lifetime,
+    ObjectGroup,
+    RectangleClip,
+    RectangleKeyframes,
+    SceneObject,
+    TextObject,
+    _map_tree,
+)
 from .scene_animation import (
     AnimationClip,
     AnimationSequence,
+    ShaderMotion,
     StateAnimation,
+    StateFunction,
     TimeSpan,
+    Transform,
+    _native_scalar,
     _resolve_pivot,
-    local_seconds,
+    _timeline_error,
 )
 from .sources import EventOrigin
 from .text.layout import PositionedText, TextLayout
 
+if TYPE_CHECKING:
+    from .lyrics._line_workers import _PendingChildren
+    from .lyrics._planned_rows import _PlannedRow
+
+
 type LyricRole = Literal["line", "syllable", "segment", "character", "ruby", "cue", "cue_icon"]
-_LYRIC_ROLES = frozenset(("line", "syllable", "segment", "character", "ruby", "cue", "cue_icon"))
+# Bit positions follow Role in the shared Rust target catalog.
+_LYRIC_ROLES = {role: 1 << i for i, role in enumerate(("line", "syllable", "segment", "character", "ruby", "cue", "cue_icon"))}
+_CHAR_RUBY_MASK = _LYRIC_ROLES["character"] | _LYRIC_ROLES["ruby"]
 type LyricAnchor = Literal["enter", "exit", "timing", "after_timing"]
 
 
@@ -37,21 +65,7 @@ def _line_x(character: PositionedText, left: float, right: float) -> tuple[float
     return (left - origin) / scale, (right - origin) / scale
 
 
-def _cell_left(character: PositionedText, layout: LyricLayout) -> float:
-    if layout._vertical:
-        return 0
-    assert character.layout_scale is not None
-    return (character.bounds.left - character.object.state.position.x) / character.layout_scale.x
-
-
-def _character_center(character: PositionedText) -> Vec2:
-    assert character.layout_scale is not None
-    return Vec2(
-        (character.bounds.center - character.object.state.position.x) / character.layout_scale.x,
-        character.bounds.height / character.layout_scale.y / 2,
-    )
-
-
+@scene_record
 @dataclass(frozen=True)
 class LyricTarget:
     """Stable semantic identity referring to an existing visual node.
@@ -82,6 +96,9 @@ class LyricTarget:
     _line_x: tuple[float, float] | None = field(default=None, repr=False)
     _reading_span: TimedTextSpan | None = field(default=None, repr=False)
     _cell_left: float = field(default=0, repr=False)
+
+    def _clock_source(self) -> AnchorSource:
+        return tuple((s.start, s.end) for s in self.timing), self.delay
 
     @property
     def _baseline_pivot(self) -> Vec2:
@@ -227,14 +244,38 @@ class LyricRule:
         Display anchors are resolved separately from the actual target lifetime.
         """
         source = self.anchor if isinstance(self.anchor, LyricTarget) else target
-        intervals = tuple(
-            TimeSpan(span.start + source.delay, span.end + source.delay)
-            for span in source.timing
-        )
-        if self.anchor == "after_timing" and intervals:
-            end = max(span.end for span in intervals)
-            return (TimeSpan(end, end),)
-        return intervals
+        anchor = "after_timing" if self.anchor == "after_timing" else "timing"
+        clocks = rule_clocks(anchor, 0, [source._clock_source()], None)
+        return tuple(TimeSpan(*span) for _, span, _, _ in clocks if span is not None)
+
+    def _factory_clocks(
+        self, line: LyricLine, targets: tuple[LyricTarget, ...],
+    ) -> Iterator[tuple[LyricTarget, TimeSpan | None, float | None, float]]:
+        anchor = self.anchor
+        if not isinstance(anchor, (str, LyricTarget)):
+            for index, target in enumerate(targets):
+                for span in anchor(line, target):
+                    yield target, span, None, self.stagger * index
+            return
+        if type(self).timing_intervals is not LyricRule.timing_intervals and anchor not in ("enter", "exit"):
+            for index, target in enumerate(targets):
+                for span in self.timing_intervals(target):
+                    note = span.duration
+                    if anchor == "after_timing":
+                        last = max(target.timing, key=lambda s: s.end, default=None)
+                        note = None if last is None else last.end - last.start
+                    yield target, span, note, self.stagger * index
+            return
+        source = anchor._clock_source() if isinstance(anchor, LyricTarget) else None
+        kind = "timing" if isinstance(anchor, LyricTarget) else anchor
+        clocks: list[AnchorSource]
+        if source is None and kind in ("timing", "after_timing"):
+            clocks = [target._clock_source() for target in targets]
+        else:
+            clocks = [((), 0.)] * len(targets)
+        for index, interval, note, stagger in rule_clocks(kind, self.stagger, clocks, source):
+            yield targets[index], TimeSpan(*interval) if interval is not None else None, note, stagger
+
 
 
 @dataclass(frozen=True)
@@ -253,7 +294,7 @@ class _LyricBinding:
     def retarget(self, names: Mapping[str, str], delay: float) -> _LyricBinding:
         target = self.target
         if target.node_id in names:
-            target = replace(
+            target = edit_record(
                 target,
                 id=names[target.node_id] + target.id[len(target.node_id) :],
                 node_id=names[target.node_id],
@@ -266,27 +307,26 @@ class _LyricBinding:
             at=self.at + delay if isinstance(self.at, (int, float)) else self.at,
         )
 
-    def clip(self, node: SceneObject) -> AnimationClip:
-        start = (
-            node.lifetime.start
-            if self.at == "enter"
-            else node.lifetime.end - self.duration
-            if self.at == "exit"
-            else self.at
-        )
-        assert isinstance(start, (int, float))
-        start += self.offset
-        local_start = local_seconds(start, node.time_origin)
-        local_end = local_seconds(start + self.duration, node.time_origin)
-        duration = self.duration
-        if local_end > local_start and local_seconds(local_start + duration, 0) != local_end:
-            duration = local_seconds(local_end, local_start)
-        return AnimationClip(
-            local_start,
-            duration,
-            self.animation,
-            self.hold, compose=self.compose,
-        )
+
+@dataclass(frozen=True)
+class _RuleFit:
+    enter: float = 1.
+    exit: float = 1.
+    display_end: float = 0.
+    release_end: float = 0.
+    timing_end: float = 0.
+    adaptive: bool = False
+    row: int | None = None
+
+
+def _animation_prefix(animation: StateAnimation, fraction: float) -> StateAnimation:
+    from ._karaoke_motion import ZoomScale
+
+    if isinstance(animation, Transform) and isinstance(animation.scale, ZoomScale):
+        return replace(animation, scale=replace(animation.scale, duration=animation.scale.duration * fraction))
+    if isinstance(animation, ShaderMotion):
+        return replace(animation, progress_scale=animation.progress_scale * fraction)
+    return StateFunction(lambda base, t: animation.sample(base, t * fraction), animation.channels)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -314,6 +354,12 @@ class LyricLine(ObjectGroup):
     _scheduled: tuple[_LyricBinding, ...] = field(default=(), repr=False)
     _at_placement: tuple[Callable[[LyricLine, float, float], LyricLine], ...] | None = field(default=None, repr=False, compare=False)
 
+    def __getstate__(self) -> object:
+        state = vars(self)
+        if pending := state.get("_pending_children") or state.get("_planned_row"):
+            pending.read(self)
+        return super().__getstate__()
+
     def __post_init__(self) -> None:
         super().__post_init__()
         if any(span.start < 0 or span.duration <= 0 for span in self.required_display):
@@ -337,137 +383,67 @@ class LyricLine(ObjectGroup):
         shaping cluster. Such boundaries fail explicitly, never split codepoints.
         """
         body = layout.body
-        # Studio shares one ink span across all appearances of the same role.
-        style_spans: dict[str | None, tuple[float, float]] = {}
-        fallback = body.bounds.left, body.bounds.right
-        for glyph in body.characters:
-            ink = glyph.ink_bounds
-            if ink is not None and ink.width:
-                left, right = style_spans.get(glyph.source_style, (ink.left, ink.right))
-                style_spans[glyph.source_style] = min(left, ink.left), max(right, ink.right)
-        if body._cue_gradient_edge is not None:
-            first = next((g for g in body.characters if g.object.text.strip()), None)
-            if first is not None:
-                left, right = style_spans.get(first.source_style, fallback)
-                style_spans[first.source_style] = (
-                    min(left, body._cue_gradient_edge), max(right, body._cue_gradient_edge),
-                )
-        line_interval = (
-            ()
-            if not body.timing
-            else (
-                replace(
-                    body.timing[0],
-                    start=min(span.start for span in body.timing),
-                    end=max(span.end for span in body.timing),
-                ),
-            )
-        )
+        plan = layout._target_plan()
+
+        def envelope(spans: tuple[TimedTextSpan, ...], bounds: tuple[float, float] | None) -> tuple[TimedTextSpan, ...]:
+            return (replace(spans[0], start=bounds[0], end=bounds[1]),) if bounds is not None else ()
+
         targets = [LyricTarget(
-            body.id, body.id, "line", line_interval, tags,
-            center=Vec2(body.bounds.center, body.bounds.middle),
-            em_size=body.characters[0].em_size if body.characters else None,
+            body.id, body.id, "line", envelope(body.timing, plan["timing"]), tags,
+            center=Vec2(*plan["center"]), em_size=body.characters[0].em_size if body.characters else None,
         )]
+
+        def glyph_target(
+            facts: TargetGlyph, character: PositionedText, role: LyricRole, timing: tuple[TimedTextSpan, ...],
+            reading: TimedTextSpan | None = None,
+        ) -> LyricTarget:
+            name = facts["id"]
+            return LyricTarget(name, name, role, timing, tags, center=Vec2(*facts["center"]),
+                               source_style=facts["sourceStyle"], font_size=character.object.font_size,
+                               _line_x=tuple(facts["lineX"]), baseline=character.baseline, em_size=character.em_size,
+                               _cell_left=facts["cellLeft"], _reading_span=reading)
+
         children: list[SceneObject] = []
+        custom_units = (type(layout).unit_group is not LyricLayout.unit_group
+                        or type(body).range_bounds is not TextLayout.range_bounds)
         assigned: set[str] = set()
-        for index, unit in enumerate(layout.lyrics.units):
-            if unit.start == unit.end:
-                continue
-            for character in body.characters:
-                if (
-                    character.start < unit.end
-                    and character.end > unit.start
-                    and not (
-                        unit.start <= character.start and character.end <= unit.end
-                    )
-                ):
-                    raise LayoutCapabilityError(
-                        "syllable boundary splits a shaped cluster"
-                    )
-            group = layout.unit_group(index)
-            children.append(group)
-            assigned.update(node.id for node in group.children)
+        for group in plan["groups"]:
+            index = group["index"]
+            unit = layout.lyrics.units[index]
+            if custom_units:
+                visual = layout.unit_group(index)
+                assigned.update(child.id for child in visual.children)
+            else:
+                members = [body.characters[g["index"]].object for g in group["body"]]
+                members.extend(g.object for row in group["readings"] for g in layout.ruby[row["index"]].layout.characters)
+                visual = layout._place_unit(group["id"], Vec2(*group["pivot"]), members)
+            children.append(visual)
             spans = tuple(segment.timing for segment in unit.segments)
-            interval = (
-                ()
-                if not spans
-                else (
-                    replace(
-                        spans[0],
-                        start=min(span.start for span in spans),
-                        end=max(span.end for span in spans),
-                    ),
-                )
-            )
-            targets.append(LyricTarget(group.id, group.id, "syllable", interval, tags))
-            for si, segment in enumerate(unit.segments):
-                targets.append(
-                    LyricTarget(
-                        f"{group.id}/segment:{si}",
-                        group.id,
-                        "segment",
-                        (segment.timing,),
-                        tags,
-                    )
-                )
-            for character in body.characters:
-                if (
-                    character.object.id in assigned
-                    and unit.start <= character.start < unit.end
-                ):
-                    targets.append(
-                        LyricTarget(
-                            character.object.id,
-                            character.object.id,
-                            "character",
-                            spans,
-                            tags,
-                            center=_character_center(character),
-                            source_style=character.source_style, font_size=character.object.font_size,
-                            _line_x=_line_x(character, *style_spans.get(character.source_style, fallback)),
-                            baseline=character.baseline, em_size=character.em_size,
-                            _cell_left=_cell_left(character, layout),
-                        )
-                    )
-            for ruby in layout.ruby:
-                if ruby.unit_index == index:
-                    style = next((c.source_style for c in body.characters
-                                  if c.start <= ruby.body_start < c.end), None)
-                    for character, span in zip(ruby.layout.characters, _reading_intervals(ruby, unit), strict=True):
-                        targets.append(
-                            LyricTarget(
-                                character.object.id,
-                                character.object.id,
-                                "ruby",
-                                (unit.segments[ruby.segment_index].timing,),
-                                tags,
-                                _reading_span=span,
-                                center=_character_center(character),
-                                source_style=style, font_size=character.object.font_size,
-                                _line_x=_line_x(character, *style_spans.get(style, fallback)),
-                                baseline=character.baseline, em_size=character.em_size,
-                                _cell_left=_cell_left(character, layout),
-                            )
-                        )
-        # Untimed/unassigned drawable text is retained as ordinary children.
-        children.extend(
-            item.object for item in body.characters if item.object.id not in assigned
-        )
+            targets.append(LyricTarget(visual.id, visual.id, "syllable", envelope(spans, group["timing"]), tags))
+            for i, name in enumerate(group["segments"]):
+                name = name if visual.id == group["id"] else f"{visual.id}/segment:{i}"
+                targets.append(LyricTarget(name, visual.id, "segment", (spans[i],), tags))
+            targets.extend(glyph_target(g, body.characters[g["index"]], "character", spans)
+                           for g in group["body"] if not custom_units or g["id"] in assigned)
+            for row in group["readings"]:
+                ruby = layout.ruby[row["index"]]
+                timing = (spans[row["segment"]],)
+                targets.extend(glyph_target(g, ruby.layout.characters[g["index"]], "ruby", timing, clock)
+                               for g, clock in zip(row["glyphs"], _reading_intervals(ruby, unit), strict=True))
+
+        if custom_units:
+            children.extend(item.object for item in body.characters if item.object.id not in assigned)
+        else:
+            children.extend(body.characters[i].object for i in plan["unassigned"])
         children.extend(inline)
         targets.extend(
             LyricTarget(cue.id, cue.id, "cue", (), tags)
             for cue in (*inline, *independent)
         )
-        def collect_icons(node: SceneObject) -> None:
-            if isinstance(node, _FrontIcon):
-                targets.append(LyricTarget(node.id, node.id, "cue_icon", tags=tags, front=node.target,
-                                           center=node.local_center))
-            if isinstance(node, ObjectGroup):
-                for child in node.children:
-                    collect_icons(child)
         for cue in (*inline, *independent):
-            collect_icons(cue)
-        return cls(
+            targets.extend(LyricTarget(node.id, node.id, "cue_icon", tags=tags, front=node.target, center=node.local_center)
+                           for node in cue._nodes() if isinstance(node, _FrontIcon))
+        line = cls(
             id=body.id,
             lifetime=body.lifetime,
             children=tuple(children),
@@ -476,6 +452,9 @@ class LyricLine(ObjectGroup):
             independent=independent,
             track_index=track_index,
         )
+        if cls is LyricLine and not custom_units:
+            vars(line)["_simple_roles"] = True
+        return line
 
     def with_display(self, display: Lifetime) -> LyricLine:
         """Change shared lyric visibility while preserving all existing local clocks.
@@ -484,64 +463,71 @@ class LyricLine(ObjectGroup):
         timed decorations and independent cues retain their own windows.
         """
         previous = self.lifetime
+        native = (type(previous) is Lifetime and type(display) is Lifetime and
+                  all(_native_scalar(t) for t in (previous.start, previous.end, display.start, display.end)))
 
-        def adjust(node: SceneObject) -> SceneObject:
-            # Rebuild children first, then validate the parent's updated window.
-            children = (
-                tuple(adjust(child) for child in node.children)
-                if isinstance(node, ObjectGroup)
-                else ()
-            )
+        shared: dict[int, TextObject] = {}
+
+        def adjust(node: SceneObject, children: tuple[SceneObject, ...]) -> SceneObject:
+            if native and type(node) is TextObject and (updated := node._retimed_ink(previous, display, trim=True)) is not None:
+                if updated is not node and updated.clip is node.clip:
+                    shared[id(node)] = updated
+                return updated
             if node.lifetime == previous:
                 mask = node.clip
                 limit = display.end - node.time_origin
                 if isinstance(mask, RectangleClip) and isinstance(mask.deform, RectangleKeyframes):
                     keys = mask.deform
-                    if keys.keyframes[-1][0] > limit:
-                        prefix = tuple(k for k in keys.keyframes if k[0] <= limit)
-                        if not prefix or prefix[-1][0] < limit:
-                            prefix = (*prefix, (limit, keys.bounds_at(limit)))
-                        mask = replace(mask, deform=RectangleKeyframes(prefix))
+                    if keys._time_range[1] > limit:
+                        mask = edit_record(mask, deform=keys._trim_end(limit))
                 if display != previous or node.clock_start is None or mask is not node.clip:
+                    if type(node) is ObjectGroup and native and mask is None and not node.animations and node.reference is None and 0. <= node.time_origin <= display.end:
+                        return _copy_fields(node, lifetime=display, clock_start=node.time_origin, children=children)
                     if isinstance(node, ObjectGroup):
-                        return replace(node, lifetime=display, clock_start=node.time_origin, clip=mask, children=children)
-                    return replace(node, lifetime=display, clock_start=node.time_origin, clip=mask)
+                        return edit_record(node, lifetime=display, clock_start=node.time_origin, clip=mask, children=children)
+                    updated = edit_record(node, lifetime=display, clock_start=node.time_origin, clip=mask)
+                    if isinstance(updated, TextObject) and mask is node.clip:
+                        shared[id(node)] = updated
+                    return updated
             if isinstance(node, ObjectGroup) and any(a is not b for a, b in zip(node.children, children, strict=True)):
-                return replace(node, children=children)
+                return edit_record(node, children=children)
             return node
 
         def measured(layout: TextLayout) -> TextLayout:
-            return replace(
-                layout,
-                lifetime=display,
-                characters=tuple(
-                    replace(
-                        item,
-                        object=replace(
-                            item.object,
-                            lifetime=display,
-                            clock_start=item.object.time_origin,
-                        ),
-                    )
-                    if item.object.lifetime == previous and (display != previous or item.object.clock_start is None)
-                    else item
-                    for item in layout.characters
-                ),
-            )
+            characters = []
+            changed = layout.lifetime != display
+            for item in layout.characters:
+                glyph = item.object
+                if glyph.lifetime == previous and (display != previous or glyph.clock_start is None):
+                    updated = shared.get(id(glyph))
+                    if updated is None and native and type(glyph) is TextObject:
+                        updated = glyph._retimed_ink(previous, display, trim=False)
+                    if updated is None:
+                        updated = edit_record(glyph, lifetime=display, clock_start=glyph.time_origin)
+                    item = _copy_fields(item, object=updated) if type(item) is PositionedText else edit_record(item, object=updated)
+                    changed = True
+                characters.append(item)
+            return replace(layout, lifetime=display, characters=tuple(characters)) if changed else layout
 
-        result = adjust(self)
+        result = _map_tree(self, adjust)
         assert isinstance(result, LyricLine)
-        return replace(
-            result,
-            layout=replace(
-                self.layout,
-                body=measured(self.layout.body),
-                ruby=tuple(
-                    replace(ruby, layout=measured(ruby.layout))
-                    for ruby in self.layout.ruby
-                ),
-            ),
-        )
+        body = measured(self.layout.body)
+        ruby = tuple(row if (layout := measured(row.layout)) is row.layout else replace(row, layout=layout)
+                     for row in self.layout.ruby)
+        if body is not self.layout.body or any(a is not b for a, b in zip(ruby, self.layout.ruby, strict=True)):
+            result = replace(result, layout=replace(self.layout, body=body, ruby=ruby))
+        # Retiming the built-in nodes above keeps every ID, edge and paint alias.
+        self_vars = vars(self)
+        res_vars = vars(result)
+        if isinstance(catalog := self_vars.get("_target_catalog"), TargetCatalog) and catalog.shareable:
+            res_vars["_target_catalog"] = catalog
+            if (roles := self_vars.get("_role_cache")) is not None:
+                res_vars["_role_cache"] = roles
+        elif self_vars.get("_simple_roles") and type(self) is LyricLine:
+            res_vars["_simple_roles"] = True
+            if (roles := self_vars.get("_role_cache")) is not None:
+                res_vars["_role_cache"] = roles
+        return result
 
     @property
     def objects(self) -> tuple[ObjectGroup, ...]:
@@ -580,7 +566,7 @@ class LyricLine(ObjectGroup):
                 binding.retarget(names, delay) for binding in self._scheduled
             ),
             targets=tuple(
-                replace(
+                edit_record(
                     target,
                     id=names[target.node_id] + target.id[len(target.node_id) :],
                     node_id=names[target.node_id],
@@ -605,7 +591,7 @@ class LyricLine(ObjectGroup):
                 binding.retarget(names, delay) for binding in self._scheduled
             ),
             targets=tuple(
-                replace(
+                edit_record(
                     target,
                     id=names[target.node_id] + target.id[len(target.node_id) :],
                     node_id=names[target.node_id],
@@ -620,19 +606,35 @@ class LyricLine(ObjectGroup):
             ),
         )
 
+    @cached_property
+    def _arrival_glyphs(self) -> dict[str, tuple[int, TextLayout, int, int, int]]:
+        """Map a semantic target to its measured row, slot and source-order siblings."""
+        owners, memberships = self.layout._unit_cells
+        slots: dict[str, tuple[int, TextLayout, int, int, int]] = {}
+        for i, (target, unit) in enumerate(zip(self.query("character"), owners, strict=True)):
+            if unit >= 0:
+                siblings = memberships[unit][1]
+                slots[target.id] = unit, self.layout.body, i, siblings[0], siblings[-1] + 1
+        readings = ((r, i) for r in self.layout.ruby for i in range(len(r.layout.characters)))
+        for target, (row, i) in zip(self.query("ruby"), readings, strict=True):
+            slots[target.id] = row.unit_index, row.layout, i, 0, len(row.layout.characters)
+        return slots
+
     def _glyph_regions(
         self, *, automatic: bool,
     ) -> Iterator[tuple[LyricTarget, PositionedText, int, Box]]:
         """Pair semantic targets with their timed body's or reading's sweep bounds."""
         body = self.layout.body
-        for target, glyph in zip(self.query("character"), body.characters, strict=True):
-            index, unit = next(
-                (i, u) for i, u in enumerate(self.layout.lyrics.units)
-                if u.start <= glyph.start and glyph.end <= u.end
-            )
-            bounds = (body._sweep_bounds(unit.start, unit.end, glyph) if automatic and not self.layout._vertical
-                      else body.range_bounds(unit.start, unit.end))
-            yield target, glyph, index, bounds
+        owners = self.layout._unit_cells[0]
+        if any(index < 0 for index in owners):
+            raise LayoutCapabilityError("shaped glyph has no containing lyric unit")
+        queries = []
+        for index, glyph in zip(owners, body.characters, strict=True):
+            unit = self.layout.lyrics.units[index]
+            queries.append((unit.start, unit.end, glyph._gap_shift, glyph.bounds) if automatic and not self.layout._vertical
+                           else (unit.start, unit.end, 0., None))
+        boxes = body._measure_ranges(tuple(queries))
+        yield from zip(self.query("character"), body.characters, owners, boxes, strict=True)
         readings = ((glyph, ruby) for ruby in self.layout.ruby for glyph in ruby.layout.characters)
         for target, (glyph, ruby) in zip(self.query("ruby"), readings, strict=True):
             layout = ruby.layout
@@ -653,49 +655,73 @@ class LyricLine(ObjectGroup):
         separate clocks. An explicitly selected ancestor suppresses descendants
         so a bulk transform cannot be applied twice through parent inheritance.
         """
-        if any(role not in _LYRIC_ROLES for role in roles):
-            raise ValueError("unknown lyric target role")
-        selected = tuple(
-            target
-            for target in self.targets
-            if (not roles or target.role in roles) and tags <= target.tags
-        )
-        return self._without_selected_ancestors(selected)
+        mask = 0
+        for role in roles:
+            if role not in _LYRIC_ROLES:
+                raise ValueError("unknown lyric target role")
+            mask |= _LYRIC_ROLES[role]
+        if not tags:
+            state = vars(self)
+            cache = cast("dict[int, tuple[LyricTarget, ...]] | None", state.get("_role_cache"))
+            if cache is not None and (hit := cache.get(mask)) is not None:
+                return hit
+            if state.get("_simple_roles") and mask and ((mask & (mask - 1)) == 0 or mask == _CHAR_RUBY_MASK):
+                selected = tuple(t for t in self.targets if _LYRIC_ROLES[t.role] & mask)
+            else:
+                indices = self._target_catalog.role_slots(mask)
+                selected = tuple(self.targets[i] for i in indices)
+            if cache is None:
+                cache = state["_role_cache"] = {}
+            cache[mask] = selected
+            return selected
+        indices = self._target_catalog.query({"roles": roles, "tags": tuple(tags)})
+        return tuple(self.targets[i] for i in indices)
 
     @cached_property
-    def _parent_ids(self) -> dict[str, str]:
-        parents: dict[str, str] = {}
+    def _target_catalog(self) -> TargetCatalog:
+        from ._scene_branches import _FROZEN
 
-        def visit(group: ObjectGroup) -> None:
+        if (planned := cast("_PlannedRow | None", vars(self).get("_planned_row"))) is not None:
+            planned.materialize(self)
+        parents: dict[str, str] = {}
+        stable = type(self) is LyricLine and type(self.independent) is tuple and type(self.targets) is tuple
+        retained = cast("_PendingChildren | None", vars(self).get("_pending_children"))
+        pending = list(reversed(self.independent))
+        if retained is None:
+            pending.append(self)
+        while pending:
+            group = pending.pop()
+            stable = stable and type(group) in _FROZEN and type(group.children) is tuple
             for child in group.children:
                 parents[child.id] = group.id
-                if isinstance(child, ObjectGroup):
-                    visit(child)
+                if type(child) not in _FROZEN:
+                    stable = False
+            pending.extend(child for child in reversed(group.children) if isinstance(child, ObjectGroup))
+        # Record fields follow the native Target schema. Most semantic targets
+        # have the same ID as their visual node.
+        entries = [(t.id, t.node_id if t.node_id != t.id else None, t.role, tuple(t.tags), t.aliases)
+                   for t in self.targets]
+        stable = stable and all(type(t) is LyricTarget and type(t.aliases) is tuple and type(t.tags) is frozenset
+                                for t in self.targets)
+        data = _dumps({"id": self.id, "parents": parents, "targets": entries})
+        return TargetCatalog(data, (retained.native,) if retained else (), stable)
 
-        visit(self)
-        for cue in self.independent:
-            visit(cue)
-
-        return parents
-
-    def _without_selected_ancestors(
-        self, selected: tuple[LyricTarget, ...]
-    ) -> tuple[LyricTarget, ...]:
-        selected_nodes = {
-            name for target in selected for name in (target.node_id, *target.aliases)
-        }
-        parents = self._parent_ids
-
-        def has_selected_parent(node_id: str) -> bool:
-            while node_id in parents:
-                node_id = parents[node_id]
-                if node_id in selected_nodes:
-                    return True
-            return False
-
-        return tuple(
-            target for target in selected if not has_selected_parent(target.node_id)
-        )
+    def _keep_target_catalog(self, row: LyricLine) -> LyricLine:
+        # Metadata-only plan changes can share the immutable Rust catalog.
+        # A template's replacement children, aliases or independent cues must
+        # always be queried against their own ancestry.
+        if row.id == self.id and row.targets is self.targets and row.children is self.children and row.independent is self.independent:
+            self_vars = vars(self)
+            row_vars = vars(row)
+            if isinstance(catalog := self_vars.get("_target_catalog"), TargetCatalog) and catalog.shareable:
+                row_vars["_target_catalog"] = catalog
+                if (roles := self_vars.get("_role_cache")) is not None:
+                    row_vars["_role_cache"] = roles
+            elif self_vars.get("_simple_roles") and type(self) is LyricLine and type(row) is LyricLine:
+                row_vars["_simple_roles"] = True
+                if (roles := self_vars.get("_role_cache")) is not None:
+                    row_vars["_role_cache"] = roles
+        return row
 
     @cached_property
     def _targets_by_id(self) -> dict[str, LyricTarget]:
@@ -708,76 +734,46 @@ class LyricLine(ObjectGroup):
             requested = rule.target
         else:
             return self.query(rule.target, tags=rule.tags)
-        available = self._targets_by_id
-        selected: dict[str, LyricTarget] = {}
-        for target in requested:
-            current = available.get(target.id)
-            if current is None or (current.node_id, current.role) != (
-                target.node_id,
-                target.role,
-            ):
-                raise ValueError(
-                    f"lyric target {target.id!r} does not belong to line {self.id!r}"
-                )
-            if rule.tags <= current.tags:
-                # Resolve current aliases after material construction. A target
-                # selected before painting still addresses all its contributions.
-                selected[current.id] = current
-        return self._without_selected_ancestors(tuple(selected.values()))
+        indices = self._target_catalog.query({
+            "targets": [(t.id, t.node_id, t.role) for t in requested], "tags": tuple(rule.tags),
+        })
+        return tuple(self.targets[i] for i in indices)
 
     def _resolve(self, rules: tuple[LyricRule, ...]) -> tuple[_LyricBinding, ...]:
         bindings: list[_LyricBinding] = []
         selections = tuple((rule, self._rule_targets(rule)) for rule in rules)
         for rule, targets in selections:
-            for index, target in enumerate(targets):
-                stagger = rule.stagger * (
-                    index - len(targets) + 1 if rule.anchor == "exit" else index
+            for target, span, note, stagger in rule._factory_clocks(self, targets):
+                duration = rule.duration
+                if isinstance(duration, TimeExpr):
+                    duration = duration._seconds(note, None, f"{target.id}: LyricRule.duration")
+                    if duration < 0:
+                        raise ValueError(f"{target.id}: negative lyric duration")
+                animation = (
+                    rule.animation
+                    if isinstance(rule.animation, StateAnimation)
+                    else rule.animation(LyricAnimationContext(self, target, span, duration, note))
                 )
-                display_anchor = rule.anchor in ("enter", "exit")
-                intervals: tuple[TimeSpan | None, ...] = (
-                    (None,)
-                    if display_anchor
-                    else rule.timing_intervals(target)
-                    if isinstance(rule.anchor, (str, LyricTarget))
-                    else rule.anchor(self, target)
-                )
-                for span in intervals:
-                    note = None
-                    if span is not None and (rule.anchor == "timing" or isinstance(rule.anchor, LyricTarget)):
-                        note = span.duration
-                    elif rule.anchor == "after_timing" and target.timing:
-                        last = max(target.timing, key=lambda s: s.end)
-                        note = last.end - last.start
-                    duration = rule.duration
-                    if isinstance(duration, TimeExpr):
-                        duration = duration._seconds(note, None, f"{target.id}: LyricRule.duration")
-                        if duration < 0:
-                            raise ValueError(f"{target.id}: negative lyric duration")
-                    animation = (
-                        rule.animation
-                        if isinstance(rule.animation, StateAnimation)
-                        else rule.animation(LyricAnimationContext(self, target, span, duration, note))
-                    )
-                    animation = _resolve_pivot(animation, target.center)
-                    if duration is None and isinstance(animation, AnimationSequence):
-                        duration = animation.duration
-                    if duration is None:
-                        if span is None or rule.anchor == "after_timing":
-                            raise ValueError(
-                                "display/after_timing anchors require an explicit "
-                                "duration or animation sequence"
-                            )
-                        duration = span.duration
-                    offset = rule.offset
-                    if isinstance(offset, TimeExpr):
-                        offset = offset._seconds(note, duration, f"{target.id}: LyricRule.offset")
-                    if duration > 0:
-                        bindings.append(_LyricBinding(
-                            target, animation,
-                            span.start if span is not None
-                            else "enter" if rule.anchor == "enter" else "exit",
-                            duration, offset + stagger, rule.hold, rule.compose,
-                        ))
+                animation = _resolve_pivot(animation, target.center)
+                if duration is None and isinstance(animation, AnimationSequence):
+                    duration = animation.duration
+                if duration is None:
+                    if span is None or rule.anchor == "after_timing":
+                        raise ValueError(
+                            "display/after_timing anchors require an explicit "
+                            "duration or animation sequence"
+                        )
+                    duration = span.duration
+                offset = rule.offset
+                if isinstance(offset, TimeExpr):
+                    offset = offset._seconds(note, duration, f"{target.id}: LyricRule.offset")
+                if duration > 0:
+                    bindings.append(_LyricBinding(
+                        target, animation,
+                        span.start if span is not None
+                        else "enter" if rule.anchor == "enter" else "exit",
+                        duration, offset + stagger, rule.hold, rule.compose,
+                    ))
         return tuple(bindings)
 
     def schedule(self, *rules: LyricRule) -> LyricLine:
@@ -790,7 +786,7 @@ class LyricLine(ObjectGroup):
         This method does not attach clips immediately; use bind for an already
         allocated line used directly in a Scene.
         """
-        return replace(self, _scheduled=(*self._scheduled, *self._resolve(rules)))
+        return self._keep_target_catalog(replace(self, _scheduled=(*self._scheduled, *self._resolve(rules))))
 
     def bind(self, *rules: LyricRule) -> LyricLine:
         """Resolve factories and semantic clocks into ordinary immutable clips.
@@ -801,44 +797,86 @@ class LyricLine(ObjectGroup):
         """
         return self._bind(self._resolve(rules))
 
+    def _bound_clips(
+        self, bindings: tuple[_LyricBinding, ...], fit: _RuleFit | None, nodes: tuple[SceneObject, ...],
+    ) -> dict[str, tuple[AnimationClip, ...]]:
+        from ._karaoke_motion import RowSlide
+
+        by_name = {node.id: node for node in nodes}
+        clocks: list[tuple[float, float, float]] = []
+        slots: dict[str, int] = {}
+        alias_sets: dict[int, tuple[int, ...]] = {}
+        missing: dict[int, str] = {}
+        context = fit or _RuleFit()
+        timing = (context.enter, context.exit, context.display_end, context.release_end,
+                  context.timing_end, context.adaptive)
+        targets = self._targets_by_id if fit is not None else {}
+        records = []
+        target_ids = []
+        for binding in bindings:
+            target = targets.get(binding.target.id, binding.target)
+            key = id(target)
+            target_ids.append(key)
+            if (aliases := alias_sets.get(key)) is None:
+                ids = []
+                for name in (target.node_id, *target.aliases):
+                    slot = slots.get(name)
+                    if slot is None:
+                        slot = slots[name] = len(clocks)
+                        node = by_name.get(name)
+                        clocks.append((node.lifetime.start, node.lifetime.end, node.time_origin) if node is not None else (0., 0., 0.))
+                    if name not in by_name:
+                        missing.setdefault(key, name)
+                    ids.append(slot)
+                aliases = alias_sets[key] = tuple(ids)
+            at = binding.at
+            flags = (int(at == "enter") | int(at == "exit") << 1 | int(binding.target.role == "cue") << 2
+                     | int(binding.fit_end == "before_exit") << 3 | int(binding.fit_end == "display") << 4
+                     | int(binding.hold) << 5)
+            # Only surviving rules require a live target.
+            records.append((flags, float(at) if isinstance(at, (int, float)) else 0., binding.duration,
+                            binding.offset, aliases))
+        plans, timelines, assignments = fit_lyric_row(timing, clocks, records)
+        clips: list[AnimationClip] = []
+        for binding, key, plan in zip(bindings, target_ids, plans, strict=True):
+            if plan is None:
+                continue
+            if fit is not None and binding.target.id not in targets:
+                raise KeyError(binding.target.id)
+            hold, prefix, positions = plan
+            motion = binding.animation if prefix == 1 else _animation_prefix(binding.animation, prefix)
+            if fit is not None and isinstance(motion, RowSlide):
+                motion = motion.for_row(fit.row)
+            if key in missing:
+                raise KeyError(missing[key])
+            clips.extend(AnimationClip(start, duration, motion, hold, compose=binding.compose) for start, duration in positions)
+        shared = [tuple(clips[i] for i in sequence) for sequence in timelines]
+        return {name: shared[slot] for name, slot in zip(slots, assignments, strict=True) if shared[slot]}
+
     def _bind(
         self, bindings: tuple[_LyricBinding, ...], *,
-        stamp: Callable[[EventOrigin | None], EventOrigin] | None = None,
+        stamp: Callable[[EventOrigin | None], EventOrigin] | None = None, fit: _RuleFit | None = None,
         extrusion: Extrusion | None = None, glyphs: frozenset[str] = frozenset(),
     ) -> LyricLine:
         if not bindings and stamp is None:
             return self
-        nodes: dict[str, SceneObject] = {}
+        from .lyrics._bound_timelines import bind_text_timelines
 
-        def collect(node: SceneObject) -> None:
-            nodes[node.id] = node
-            if isinstance(node, ObjectGroup):
-                for child in node.children:
-                    collect(child)
+        nodes = tuple(node for root in self.objects for node in root._nodes()) if bindings else ()
+        additions = self._bound_clips(bindings, fit, nodes) if bindings else {}
+        timelines = bind_text_timelines(nodes, additions)
 
-        if bindings:
-            collect(self)
-            for cue in self.independent:
-                collect(cue)
-        additions: dict[str, list[AnimationClip]] = {}
-        for binding in bindings:
-            # Paint aliases share an animation and usually the exact same clock.
-            # Bind it once even when the glyph has several outline and glow layers.
-            clocks: dict[tuple[Lifetime, float], AnimationClip] = {}
-            for name in (binding.target.node_id, *binding.target.aliases):
-                node = nodes[name]
-                clock = node.lifetime, node.time_origin
-                clip = clocks.get(clock)
-                if clip is None:
-                    clip = clocks[clock] = binding.clip(node)
-                additions.setdefault(node.id, []).append(clip)
-
-        def apply(node: SceneObject) -> SceneObject:
+        def apply(node: SceneObject, children: tuple[SceneObject, ...]) -> SceneObject:
             extra = additions.get(node.id)
             origin = stamp(node.origin) if stamp is not None else node.origin
+            if type(node) is TextObject and (bound := timelines.get(id(node))) is not None:
+                clips, status = bound
+                if status:
+                    _timeline_error(status, node.id)
+                return node._with_bound_timeline(clips, origin,
+                    extrusion if extrusion is not None and node.id in glyphs else node.extrusion)
             animations = (*node.animations, *extra) if extra else node.animations
             if isinstance(node, ObjectGroup):
-                children = tuple(apply(child) for child in node.children)
                 if stamp is None and not extra and all(a is b for a, b in zip(children, node.children, strict=True)):
                     return node
                 lifetime = node.lifetime
@@ -846,15 +884,15 @@ class LyricLine(ObjectGroup):
                     end = max(node.time_origin + clip.end for clip in extra)
                     if end > lifetime.end:
                         lifetime = Lifetime(lifetime.start, end)
-                return replace(node, animations=animations, children=children, origin=origin, lifetime=lifetime)
+                return edit_record(node, animations=animations, children=children, origin=origin, lifetime=lifetime)
             if stamp is None and not extra:
                 return node
-            return replace(node, animations=animations, origin=origin,
+            return edit_record(node, animations=animations, origin=origin,
                            extrusion=extrusion if extrusion is not None and node.id in glyphs else node.extrusion)
 
-        result = apply(self)
+        result = _map_tree(self, apply)
         assert isinstance(result, LyricLine)
-        independent = tuple(apply(cue) for cue in self.independent)
+        independent = tuple(_map_tree(cue, apply) for cue in self.independent)
         assert all(isinstance(cue, ObjectGroup) for cue in independent)
         return replace(
             result,
@@ -862,3 +900,27 @@ class LyricLine(ObjectGroup):
                 cue for cue in independent if isinstance(cue, ObjectGroup)
             ),
         )
+
+
+class _RowField:
+    # Non-data descriptors leave ordinary rows on normal instance lookup.
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def __get__(self, row: LyricLine | None, owner: type[LyricLine]) -> object:
+        if row is not None:
+            state = vars(row)
+            pending = cast("_PendingChildren | _PlannedRow | None", state.get("_pending_children") or state.get("_planned_row"))
+            if pending is not None:
+                if self.name == "children":
+                    return pending.read(row)
+                pending.read_semantics(row)
+            if self.name in state:
+                return state[self.name]
+        if self.name == "fronts":
+            return None
+        raise AttributeError(self.name)
+
+
+for _field in ("children", "targets", "fronts"):
+    type.__setattr__(LyricLine, _field, _RowField(_field))

@@ -6,7 +6,9 @@ Related guides: [Scene objects and groups](../guides/objects.md) · [Preview and
 
 ## Contents
 
-**Classes:** [`AssBudget`](#assbudget) · [`AssDialogue`](#assdialogue) · [`AssEstimate`](#assestimate) · [`AssObjectReport`](#assobjectreport) · [`AssResult`](#assresult) · [`Lifetime`](#lifetime) · [`ObjectGroup`](#objectgroup) · [`PathObject`](#pathobject) · [`PreparedHook`](#preparedhook) · [`PreparedLiveHook`](#preparedlivehook) · [`RectangleClip`](#rectangleclip) · [`RectangleFunction`](#rectanglefunction) · [`RectangleKeyframes`](#rectanglekeyframes) · [`Scene`](#scene) · [`SceneCompileError`](#scenecompileerror) · [`SceneEvaluator`](#sceneevaluator) · [`SceneReferenceError`](#scenereferenceerror) · [`TextObject`](#textobject) · [`VectorClip`](#vectorclip) · [`VisualNode`](#visualnode)
+**Classes:** [`AssBudget`](#assbudget) · [`AssDialogue`](#assdialogue) · [`AssEstimate`](#assestimate) · [`AssObjectReport`](#assobjectreport) · [`AssResult`](#assresult) · [`Lifetime`](#lifetime) · [`ObjectGroup`](#objectgroup) · [`PathObject`](#pathobject) · [`PreparedHook`](#preparedhook) · [`PreparedLiveHook`](#preparedlivehook) · [`PreparedPortableScene`](#preparedportablescene) · [`RectangleClip`](#rectangleclip) · [`RectangleFunction`](#rectanglefunction) · [`RectangleKeyframes`](#rectanglekeyframes) · [`Scene`](#scene) · [`SceneCompileError`](#scenecompileerror) · [`SceneEvaluator`](#sceneevaluator) · [`SceneFragmentPlan`](#scenefragmentplan) · [`SceneReferenceError`](#scenereferenceerror) · [`TextObject`](#textobject) · [`VectorClip`](#vectorclip) · [`VisualNode`](#visualnode)
+
+**Functions:** [`compile_scene_hook`](#compile_scene_hook) · [`compile_track_hook`](#compile_track_hook) · [`compose_scene_fragments`](#compose_scene_fragments) · [`layout_tracks`](#layout_tracks)
 
 **Types & constants:** [`SceneObject`](#sceneobject)
 
@@ -46,7 +48,7 @@ AssBudget(
 
 ## AssDialogue
 
-*dataclass* · [Source](../../kara_templater/scene.py#L563)
+*dataclass* · [Source](../../kara_templater/scene.py#L691)
 
 Already-lowered Dialogue, including historical empty/negative intervals.
 
@@ -153,7 +155,7 @@ AssResult(
 
 ## Lifetime
 
-*dataclass* · [Source](../../kara_templater/scene.py#L57)
+*dataclass* · [Source](../../kara_templater/scene.py#L60)
 
 An absolute half-open seconds interval with 0 <= start < end.
 
@@ -186,7 +188,7 @@ Lifetime.contains(
 
 ## ObjectGroup
 
-*dataclass* · [Source](../../kara_templater/scene.py#L476)
+*dataclass* · [Source](../../kara_templater/scene.py#L588)
 
 Local child coordinates; absolute lifetimes intersect parent lifetimes.
 
@@ -283,7 +285,7 @@ Type: `float`.
 
 ## PathObject
 
-*dataclass* · [Source](../../kara_templater/scene.py#L434)
+*dataclass* · [Source](../../kara_templater/scene.py#L546)
 
 A visual VectorPath drawing with state, lifetime, and optional geometry deformation.
 
@@ -400,7 +402,7 @@ Type: `float`.
 
 ## PreparedHook
 
-*class* · [Source](../../kara_templater/scene.py#L704)
+*class* · [Source](../../kara_templater/scene.py#L848)
 
 Reusable snapshot for sequential exports at arbitrary positions and frame rates.
 
@@ -421,7 +423,7 @@ WGSL material functions are translated to GLSL by Naga at export time.
 Unsupported animations raise a compile error.
 The half-open window uses absolute media seconds. Hosts with only a frame
 counter use fps starting at start. Portable animation runs at media PTS.
-Opaque Python motion and rectangle callbacks are sampled at fps.
+Opaque Python motion, rectangle callbacks and referenced world transforms are sampled at fps.
 Render on opaque SDR video with matching aspect ratio.
 overlay advertises the occupied region to transparent overlay hosts.
 max_bytes limits the complete file before replacing the destination.
@@ -506,7 +508,7 @@ PreparedHook.paint_inputs() -> dict[str, PaintInput]
 
 ## PreparedLiveHook
 
-*class* · [Source](../../kara_templater/scene.py#L796)
+*class* · [Source](../../kara_templater/scene.py#L936)
 
 Evaluate a Scene on demand, with a shared coverage cache across frame queries.
 
@@ -535,9 +537,64 @@ PreparedLiveHook.export_frame(
 ) -> None
 ```
 
+## PreparedPortableScene
+
+*class* · [Source](../../kara_templater/portable.py#L354)
+
+Compile multiple windows of a saved scene with one native layout and font selection.
+
+Accepts the same mapping or UTF-8 JSON as compile_scene_hook. Geometry, source
+tracks, materials and pixel masks are snapshotted during construction. Exports
+use the recipe’s window and settings unless overridden. Times are absolute seconds.
+
+```python
+PreparedPortableScene(
+    scene: Mapping[str, object] | bytes,
+    *,
+    fonts: Sequence[bytes | tuple[bytes, int]] = (),
+)
+```
+
+### PreparedPortableScene.close
+
+Release the retained native scene. A context manager also closes it on exit.
+
+```python
+PreparedPortableScene.close() -> None
+```
+
+### PreparedPortableScene.export_hook
+
+Return an independently playable Hook for this half-open time window.
+
+```python
+PreparedPortableScene.export_hook(
+    *,
+    start: float | None = None,
+    end: float | None = None,
+    source_fps: float | None = None,
+    max_bytes: int | None = None,
+    overlay: bool | None = None,
+) -> bytes
+```
+
+### PreparedPortableScene.export_resources
+
+Write the window’s shader, textures and metadata to a new directory.
+
+```python
+PreparedPortableScene.export_resources(
+    directory: str | pathlib.Path,
+    *,
+    start: float | None = None,
+    end: float | None = None,
+    source_fps: float | None = None,
+) -> None
+```
+
 ## RectangleClip
 
-*dataclass* · [Source](../../kara_templater/scene.py#L175)
+*dataclass* · [Source](../../kara_templater/scene.py#L196)
 
 A positive-area normal or inverse rectangle in screen or object-local space.
 
@@ -569,7 +626,7 @@ RectangleClip(
 
 ## RectangleFunction
 
-*dataclass* · [Source](../../kara_templater/scene.py#L78)
+*dataclass* · [Source](../../kara_templater/scene.py#L81)
 
 Pure signed-local-seconds rectangle bounds; None denotes an empty mask.
 
@@ -601,7 +658,7 @@ RectangleFunction.sample(
 
 ## RectangleKeyframes
 
-*dataclass* · [Source](../../kara_templater/scene.py#L105)
+*dataclass* · [Source](../../kara_templater/scene.py#L114)
 
 Known piecewise-linear rectangle bounds in signed local seconds.
 
@@ -653,7 +710,7 @@ RectangleKeyframes.sample(
 
 ## Scene
 
-*dataclass* · [Source](../../kara_templater/scene.py#L581)
+*dataclass* · [Source](../../kara_templater/scene.py#L709)
 
 A Document-backed composition of visual objects and already-lowered ASS dialogues.
 
@@ -710,7 +767,7 @@ WGSL material functions are translated to GLSL by Naga at export time.
 Unsupported animations raise a compile error.
 The half-open window uses absolute media seconds. Hosts with only a frame
 counter use fps starting at start. Portable animation runs at media PTS.
-Opaque Python motion and rectangle callbacks are sampled at fps.
+Opaque Python motion, rectangle callbacks and referenced world transforms are sampled at fps.
 Render on opaque SDR video with matching aspect ratio.
 overlay advertises the occupied region to transparent overlay hosts.
 max_bytes limits the complete file before replacing the destination.
@@ -834,9 +891,28 @@ Scene.replace_source(
 ) -> None
 ```
 
+### Scene.to_portable
+
+Return a JSON-compatible scene for compile_scene_hook or the Wasm engine's exportDraws.
+
+Outlined glyphs and vector geometry travel with their paint, motion and clocks.
+The export window uses absolute seconds. An omitted duration extends to the last
+visible object. fps supplies the fallback rate for players without media timestamps.
+Python motion, rectangle callbacks and referenced world transforms are sampled at fps.
+Child layers retain their local motion clocks. SceneCompileError identifies unsupported geometry and channels.
+
+```python
+Scene.to_portable(
+    *,
+    fps: float = 60,
+    start: float = 0,
+    duration: float | None = None,
+) -> dict[str, object]
+```
+
 ## SceneCompileError
 
-*exception* · [Source](../../kara_templater/scene.py#L41)
+*exception* · [Source](../../kara_templater/scene.py#L44)
 
 An invalid scene or exceeded compilation limit with object_id and optional source origin.
 
@@ -853,7 +929,7 @@ SceneCompileError(
 
 ## SceneEvaluator
 
-*class* · [Source](../../kara_templater/scene_evaluation.py#L76)
+*class* · [Source](../../kara_templater/scene_evaluation.py#L83)
 
 Immutable object snapshot; no previous-frame state or cross-call cache.
 
@@ -876,11 +952,17 @@ SceneEvaluator.at(
 
 ### SceneEvaluator.breakpoints
 
-Return declared absolute-seconds boundaries relevant to a node and its dependencies.
+Return sorted, unique declared world-clock boundaries in absolute seconds.
+
+An optional inclusive window limits the result after applying parent and
+follow dependencies, including signed delays. Custom references supply
+their own declared boundaries.
 
 ```python
 SceneEvaluator.breakpoints(
     name: str,
+    *,
+    window: tuple[float, float] | None = None,
 ) -> tuple[float, ...]
 ```
 
@@ -894,6 +976,61 @@ SceneEvaluator.referenced(
 ) -> bool
 ```
 
+## SceneFragmentPlan
+
+*class* · [Source](../../kara_templater/portable.py#L193)
+
+Partition ordered draw passes for independent producers on one canvas.
+
+Supply (row, band) pairs in final painter order. None as a row reserves a
+pass for the caller. None or an empty band name marks an ordinary pass.
+Adjacent passes sharing a band stay in the same group, including when a
+band connects multiple rows to the caller. workers limits the number of
+worker groups. minimum_passes sets the minimum independent pass count per
+worker on average. A workload below two workers stays with the caller.
+
+```python
+SceneFragmentPlan(
+    passes: Sequence[tuple[str | int | None, str | None]],
+    *,
+    workers: int,
+    minimum_passes: int = 1,
+)
+```
+
+### SceneFragmentPlan.band_ends
+
+Exclusive end of the consecutive band at each pass, or the next position.
+
+Type: `tuple[int, ...]`.
+
+### SceneFragmentPlan.groups
+
+Ascending global pass positions per producer, starting with the caller.
+
+Type: `tuple[tuple[int, ...], ...]`.
+
+### SceneFragmentPlan.positions
+
+Relocate locally emitted draws into this plan's final painter order.
+
+order maps all source passes to strictly increasing global positions.
+emitted selects local passes in nondecreasing order, one per output draw.
+Each joins entry requires that local pass and its successor to remain
+adjacent. Include every local band boundary examined together and each
+fused wipe pair. A broken adjacency or a band continuing into another
+producer returns None so the host can lower the affected passes together.
+Invalid indices raise ValueError. The result feeds compose_scene_fragments.
+
+```python
+SceneFragmentPlan.positions(
+    order: Sequence[int],
+    emitted: Sequence[int],
+    *,
+    joins: Sequence[int] = (),
+) -> tuple[int, ...] | None
+```
+
 ## SceneObject
 
 *type alias*
@@ -904,7 +1041,7 @@ type SceneObject = TextObject | PathObject | ObjectGroup
 
 ## SceneReferenceError
 
-*exception* · [Source](../../kara_templater/scene_evaluation.py#L13)
+*exception* · [Source](../../kara_templater/scene_evaluation.py#L17)
 
 An invalid dependency, reference cycle, or failed world-state evaluation.
 
@@ -921,7 +1058,7 @@ SceneReferenceError(
 
 ## TextObject
 
-*dataclass* · [Source](../../kara_templater/scene.py#L389)
+*dataclass* · [Source](../../kara_templater/scene.py#L405)
 
 A text drawing with family name, pixel font size, shaping style, alignment, and inherited visual state.
 
@@ -1045,7 +1182,7 @@ Type: `float`.
 
 ## VectorClip
 
-*dataclass* · [Source](../../kara_templater/scene.py#L224)
+*dataclass* · [Source](../../kara_templater/scene.py#L249)
 
 A filled mask; deform uses object-local seconds. None is an empty region.
 
@@ -1072,7 +1209,7 @@ VectorClip(
 
 ## VisualNode
 
-*dataclass* · [Source](../../kara_templater/scene.py#L246)
+*dataclass* · [Source](../../kara_templater/scene.py#L271)
 
 Common state, lifetime, animation, clip, material, reference, and source metadata for Scene visuals.
 
@@ -1165,3 +1302,111 @@ VisualNode.copy(
 Absolute seconds origin for local animation, geometry and paint clocks.
 
 Type: `float`.
+
+## compile_scene_hook
+
+*function* · [Source](../../kara_templater/portable.py#L165)
+
+Compile ordered lyric tracks, text and coverage draws to one standalone Hook.
+
+The scene uses the Wasm engine's exportDraws format with width, height, end (seconds)
+and draws in painter order. A track entry takes source, layout and output paint options
+as in compile_track_hook. Its fonts and rubyFonts index the scene's ordered font stack.
+Named paths accept contours or the bytes returned by the JS engine’s packPath.
+Shared clip definitions accept keyData containing little-endian float64 records
+of local seconds, left, top, right and bottom.
+A motion layer timeline accepts clips in local seconds. Each clip declares
+a motion or indexes definitions.animations with motionRef. Rust resolves
+captured clips in start order and composed clips in declaration order.
+Material clips can declare glowMix, scanline or wipeTint in lyricPaint.
+A trackRange argument indexes paintKeys or packed paintKeyData pairs of local
+seconds and value. Each component in the packed table is a little-endian float64.
+vectorShapeData appends a packed Wasm vector shape catalog after definitions.shapes.
+For animated shape instances, shapeDrawData accepts the packed painter-order
+records described in the Hook output guide. motionLayerData can interleave
+local poses and their timelines with named motionLayers on the same index space.
+Coverage planes carry their masks as bytes in pixels. The outer scene owns its export
+window, sourceFps, material definitions and maxBytes budget. A scene saved as UTF-8
+JSON can be passed directly as bytes when all its shapes are self-contained.
+
+```python
+compile_scene_hook(
+    scene: Mapping[str, object] | bytes,
+    *,
+    fonts: Sequence[bytes | tuple[bytes, int]] = (),
+) -> bytes
+```
+
+## compile_track_hook
+
+*function* · [Source](../../kara_templater/portable.py#L391)
+
+Compile a timed ASS string, Document or structured lyric mapping directly to standalone Hook bytes.
+
+Use the same JSON-compatible layout and output options as the Wasm face's exportTrack.
+Layout requires a body font size in script pixels. Its track mapping controls row allocation
+and transitions. Output can set an absolute start/end window in seconds, sourceFps, paints
+and highlight. Wipe feather, scanline width and scanline softness accept LengthExpr
+in script pixels, evaluated separately at the body and reading sizes. Fonts are ordered
+OpenType byte strings or (bytes, zero-based collection
+index) pairs. Readings use the body stack unless ruby_fonts is supplied. A Document can
+combine timed ASS records and full-precision in-memory lyric sources. ValueError reports
+invalid settings, unsupported drawing requirements and output budgets.
+
+```python
+compile_track_hook(
+    source: str | Document | Mapping[str, object],
+    layout: Mapping[str, object],
+    output: Mapping[str, object] | None = None,
+    *,
+    fonts: Sequence[bytes | tuple[bytes, int]],
+    ruby_fonts: Sequence[bytes | tuple[bytes, int]] = (),
+) -> bytes
+```
+
+## compose_scene_fragments
+
+*function* · [Source](../../kara_templater/portable.py#L251)
+
+Pack independent scenes for a single Hook, resource set or prepared snapshot.
+
+The first scene sets the canvas and export clock. Every fragment uses the same
+canvas and font stack. Paths, shape indices, paint keys and pixel masks are
+local. Material and motion programs sharing a name must have equal definitions.
+Each order entry selects the next expanded draw from a zero-based fragment.
+It must consume every draw once, including draws from groups and source tracks.
+Alternatively, positions supplies one nondecreasing sequence of unsigned 32-bit
+painter positions per fragment, one per expanded draw. Ties retain fragment
+order, then local draw order. Omit both arguments to concatenate the scenes. Each input may be a mapping, UTF-8 scene
+JSON, or bytes previously returned by this function. A single scene can be
+packed for transfer to another process or the Wasm engine.
+
+```python
+compose_scene_fragments(
+    scenes: Sequence[Mapping[str, object] | bytes],
+    *,
+    order: Sequence[int] | None = None,
+    positions: Sequence[Sequence[int]] | None = None,
+) -> bytes
+```
+
+## layout_tracks
+
+*function* · [Source](../../kara_templater/portable.py#L148)
+
+Measure source tracks together and report conflicting required windows.
+
+Each track supplies source, layout, optional output paints and font stack indices as
+in compile_scene_hook. The result contains tracks in input order, their placed lines
+with stable source IDs, and conflicts with track indices, source IDs and song seconds.
+The same handoffs apply to sibling track draws when reconcileTracks is true on the scene.
+A layout track with includeTargets set to true includes a semantic target catalog on each
+placed line, with source timing, group pivots, body and reading glyph slots and cue identities.
+
+```python
+layout_tracks(
+    tracks: Sequence[Mapping[str, object]],
+    *,
+    fonts: Sequence[bytes | tuple[bytes, int]],
+) -> dict[str, object]
+```

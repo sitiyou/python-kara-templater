@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import cached_property
+from struct import Struct
 from typing import Literal, Self
 
+from . import _core
 from .geometry import finite
+
+_STEP = Struct("<Idd")
+_OPERATIONS = {"add": 0, "multiply": 1, "divide": 2, "clamp": 3}
 
 
 @dataclass(frozen=True)
@@ -52,18 +58,21 @@ class _Expression:
                 result += f" {symbol} {a!r}"
         return result
 
+    def to_portable(self) -> dict[str, object]:
+        """Return the relative field and ordered arithmetic steps for a portable template."""
+        return {"field": self._field, "steps": [
+            [op, a, b] if op == "clamp" else [op, a] for op, a, b in self._steps
+        ]}
+
+    @cached_property
+    def _program(self) -> bytes:
+        return b"".join(_STEP.pack(_OPERATIONS[op], a, b) for op, a, b in self._steps)
+
     def _apply(self, value: float | None, path: str) -> float:
         if value is None:
             raise ValueError(f"{path} requires {self._field} at binding")
-        for operation, a, b in self._steps:
-            if operation == "add":
-                value += a
-            elif operation == "multiply":
-                value *= a
-            elif operation == "divide":
-                value /= a
-            else:
-                value = min(b, max(a, value))
+        if self._steps:
+            value = _core.parameter_value(value, self._program)
         finite(value)
         return value
 

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field, replace
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field, fields
 from functools import cached_property
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Self
+from struct import unpack_from
+from typing import TYPE_CHECKING, Literal, Self, TypedDict, Unpack
 
+from . import _core, _text_native
+from ._scene_records import edit_record, scene_record
 from .ass import Document, Line
 from .geometry import Vec2, VectorPath, finite
 from .object_references import StateReference
@@ -26,10 +28,11 @@ from .scene_animation import (
     AnimationClip,
     StateAnimation,
     VisualState,
+    _native_scalar,
+    _validate_visual_clips,
     evaluate_clips,
     local_seconds,
     translate_clips,
-    validate_clips,
 )
 from .sources import EventOrigin
 
@@ -103,7 +106,13 @@ class RectangleFunction:
 
 
 @dataclass(frozen=True)
-class RectangleKeyframes:
+class _RectangleFrames:
+    # Retain the public constructor, pattern matching, comparison and replace field.
+    keyframes: tuple[tuple[float, tuple[float, float, float, float]], ...]
+
+
+@dataclass(frozen=True)
+class RectangleKeyframes(_RectangleFrames):
     """Known piecewise-linear rectangle bounds in signed local seconds.
 
     Each keyframe is (time, (left, top, right, bottom)). End values hold outside
@@ -113,7 +122,18 @@ class RectangleKeyframes:
     interpolation. The owning object validates absolute breakpoint times.
     """
 
-    keyframes: tuple[tuple[float, tuple[float, float, float, float]], ...]
+    @cached_property
+    def keyframes(self) -> tuple[tuple[float, tuple[float, float, float, float]], ...]:
+        """Authored keys, including both sides of instantaneous resets."""
+        return _core.unpack_rectangles(self._packed_keys)
+
+    @classmethod
+    def _from_records(cls, records: bytes) -> Self:
+        # Native geometry already owns a validated packed track. Only construct
+        # the editable tuple view if a template or an exporter actually reads it.
+        value = cls.__new__(cls)
+        value.__dict__["_native_keys"] = records
+        return value
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -121,17 +141,40 @@ class RectangleKeyframes:
             "keyframes",
             tuple((time, tuple(bounds)) for time, bounds in self.keyframes),
         )
-        if not self.keyframes:
-            raise ValueError("rectangle keyframes cannot be empty")
-        for index, (time, bounds) in enumerate(self.keyframes):
-            finite(time, *bounds)
-            left, top, right, bottom = bounds
-            if left > right or top > bottom:
-                raise ValueError("rectangle keyframes cannot have inverted bounds")
-            if index and time < self.keyframes[index - 1][0]:
-                raise ValueError("rectangle keyframe times must be nondecreasing")
-            if index > 1 and time == self.keyframes[index - 2][0]:
-                raise ValueError("rectangle resets require at most two keys at a time")
+        _ = self._packed_keys  # Validate the whole track once, including both sides of resets.
+
+    @cached_property
+    def _packed_keys(self) -> bytes:
+        if (data := self.__dict__.get("_native_keys")) is not None:
+            return bytes(data)
+        # Older pickles stored native-endian array('d') records.
+        if (records := self.__dict__.get("_records")) is not None:
+            return _core.little_doubles(records)
+        return _core.rectangle_records(self.keyframes)
+
+    @property
+    def _time_range(self) -> tuple[float, float]:
+        if type(self) is RectangleKeyframes and "keyframes" not in self.__dict__:
+            data = self._packed_keys
+            return float(unpack_from("<d", data)[0]), float(unpack_from("<d", data, -40)[0])
+        return self.keyframes[0][0], self.keyframes[-1][0]
+
+    def _trim_end(self, limit: float) -> RectangleKeyframes:
+        if type(self) is RectangleKeyframes:
+            return self._from_records(_core.edit_rectangles(self._packed_keys, 2, (limit,)))
+        prefix = tuple(k for k in self.keyframes if k[0] <= limit)
+        if not prefix or prefix[-1][0] < limit:
+            prefix = (*prefix, (limit, self.bounds_at(limit)))
+        return RectangleKeyframes(prefix)
+
+    def __getstate__(self) -> object:
+        # Authored tuples preserve their original numeric values. The derived
+        # bytes can be rebuilt. Rust-created tracks retain their portable bytes.
+        if type(self) is RectangleKeyframes:
+            if "_native_keys" in vars(self) or "_records" in vars(self):
+                return {"_native_keys": self._packed_keys}
+            return {"keyframes": self.keyframes}
+        return super().__getstate__()
 
     @cached_property
     def breakpoints(self) -> tuple[float, ...]:
@@ -142,29 +185,7 @@ class RectangleKeyframes:
         self, time: float, *, before: bool = False
     ) -> tuple[float, float, float, float]:
         """Evaluate bounds; before selects the left limit at a reset boundary."""
-        finite(time)
-        times = tuple(key[0] for key in self.keyframes)
-        # Local clocks are rounded to 1e-10 s. Recover the authored knot before
-        # selecting a side of a jump, even at a large absolute song offset.
-        nearest = bisect_left(times, time)
-        for knot in times[max(0, nearest - 1):nearest + 1]:
-            if time == local_seconds(knot, 0):
-                time = knot
-                break
-        index = (bisect_left if before else bisect_right)(times, time)
-        if index == 0:
-            return self.keyframes[0][1]
-        if index == len(times):
-            return self.keyframes[-1][1]
-        start, first = self.keyframes[index - 1]
-        end, last = self.keyframes[index]
-        progress = (time - start) / (end - start)
-        return (
-            first[0] + (last[0] - first[0]) * progress,
-            first[1] + (last[1] - first[1]) * progress,
-            first[2] + (last[2] - first[2]) * progress,
-            first[3] + (last[3] - first[3]) * progress,
-        )
+        return _core.rectangle_at(self._packed_keys, time, before)
 
     def sample(self, time: float) -> tuple[float, float, float, float] | None:
         """Evaluate the same mask protocol as RectangleFunction."""
@@ -172,6 +193,7 @@ class RectangleKeyframes:
         return None if left == right or top == bottom else (left, top, right, bottom)
 
 
+@scene_record
 @dataclass(frozen=True)
 class RectangleClip:
     """A positive-area normal or inverse rectangle in screen or object-local space.
@@ -195,6 +217,7 @@ class RectangleClip:
             raise ValueError("clip must have positive width and height")
 
 
+@scene_record
 @dataclass(frozen=True, kw_only=True)
 class _SweepClip(RectangleClip):
     """A strip measured along x + slope * (y - pivot_y) in glyph coordinates."""
@@ -203,6 +226,7 @@ class _SweepClip(RectangleClip):
     pivot_y: float = 0.0
 
 
+@scene_record
 @dataclass(frozen=True, kw_only=True)
 class _ColorStripClip(_SweepClip):
     """Moving color strip for scanlines with a separately sampled brush."""
@@ -214,6 +238,7 @@ class _LyricPaintClip(_SweepClip):
     """A lyric color partition on the face of a drawing."""
 
 
+@scene_record
 @dataclass(frozen=True, kw_only=True)
 class _CellWipeClip(_LyricPaintClip):
     """Vertical cell traverse. Core times use the same local clock as the rectangle."""
@@ -287,8 +312,9 @@ class VisualNode:
             deform = self.clip.deform
             if isinstance(deform, RectangleKeyframes):
                 # Construction already validates that all keys are ordered.
-                outside = (local_seconds(deform.keyframes[0][0], 0) < -self.time_origin
-                           or local_seconds(deform.keyframes[-1][0], 0) > local_seconds(self.lifetime.end, self.time_origin))
+                first, last = deform._time_range
+                outside = (local_seconds(first, 0) < -self.time_origin
+                           or local_seconds(last, 0) > local_seconds(self.lifetime.end, self.time_origin))
             else:
                 limit = local_seconds(self.lifetime.end, self.time_origin)
                 outside = any(not -self.time_origin <= local_seconds(t, 0) <= limit for t in deform.breakpoints)
@@ -296,19 +322,9 @@ class VisualNode:
                 raise ValueError("clip breakpoint outside object lifetime")
         if self.reference is not None:
             finite(*self.reference.breakpoints)
-            if any(
-                clip.animation.channels & self.reference.channels
-                for clip in self.animations
-            ):
-                raise ValueError("reference and local animation write the same channel")
-        validate_clips(self.animations)
-        for clip in self.animations:
-            if clip.start < -self.time_origin - 1e-9:
-                raise ValueError(
-                    f"{self.id}: animation starts before absolute time zero"
-                )
-            if clip.end > self.lifetime.end - self.time_origin + 1e-9:
-                raise ValueError(f"{self.id}: animation extends beyond lifetime")
+        if self.animations:
+            _validate_visual_clips(self.animations, self.id, self.time_origin, self.lifetime.end,
+                                   self.reference.channels if self.reference is not None else frozenset())
 
     def at(self, time: float) -> VisualState:
         """Evaluate this object at absolute seconds using its local animation clock.
@@ -337,7 +353,7 @@ class VisualNode:
         declaration order. Conflicting captured channels or a clip beyond the lifetime raise
         before changing anything. Use a timeline for longer schedules.
         """
-        return replace(
+        return edit_record(
             self,
             animations=(
                 *self.animations,
@@ -348,10 +364,10 @@ class VisualNode:
     def copy(self, *, id: str, offset: Vec2 | None = None, delay: float = 0) -> Self:
         """Independent immutable object; animation clocks stay relative to birth."""
         if offset is None and not delay and self.reference is None:
-            return replace(self, id=id)
+            return edit_record(self, id=id)
         if offset is not None and not delay and not self.animations and self.reference is None:
-            return replace(self, id=id, state=replace(self.state, position=self.state.position + offset))
-        return replace(
+            return edit_record(self, id=id, state=edit_record(self.state, position=self.state.position + offset))
+        return edit_record(
             self,
             id=id,
             reference=None
@@ -359,7 +375,7 @@ class VisualNode:
             else self.reference.shifted(delay).translated(
                 Vec2() if offset is None else offset
             ),
-            state=replace(
+            state=edit_record(
                 self.state,
                 position=self.state.position
                 + (
@@ -383,9 +399,10 @@ class VisualNode:
         """Retarget copied dependency metadata after the whole tree is known."""
         if self.reference is None:
             return self
-        return replace(self, reference=self.reference.retarget(names, delay))
+        return edit_record(self, reference=self.reference.retarget(names, delay))
 
 
+@scene_record
 @dataclass(frozen=True, kw_only=True)
 class TextObject(VisualNode):
     """A text drawing with family name, pixel font size, shaping style, alignment, and inherited visual state.
@@ -431,6 +448,101 @@ class TextObject(VisualNode):
             raise ValueError("TextObject text cannot contain CR or NUL")
 
 
+    def _plain_ink(self) -> bool:
+        # Built-in immutable geometry has already been checked. User-defined
+        # scalar types, callback masks and references retain their constructors.
+        return (type(self) is TextObject and type(self.lifetime) is Lifetime and
+                _native_scalar(self.lifetime.start) and _native_scalar(self.lifetime.end) and
+                (self.clock_start is None or _native_scalar(self.clock_start)) and
+                type(self.id) is str and type(self.font) is str and type(self.text) is str and
+                type(self.font_size) in (int, float) and type(self.spacing) in (int, float) and
+                self.reference is None and type(self.material_effects) is tuple and
+                type(self.animations) is tuple and not self.animations and
+                (self.clip is None or type(self.clip) in (RectangleClip, _SweepClip, _ColorStripClip, _LyricPaintClip, _CellWipeClip)
+                 and (self.clip.deform is None or type(self.clip.deform) is RectangleKeyframes)))
+
+    def _retimed_ink(self, previous: Lifetime, display: Lifetime, *, trim: bool) -> TextObject | None:
+        if not self._plain_ink():
+            return None
+        mask = self.clip
+        if mask is None:
+            if self.lifetime.start != previous.start or self.lifetime.end != previous.end:
+                return self
+            origin = self.time_origin
+            if display.start == previous.start and display.end == previous.end and self.clock_start is not None:
+                return self
+            if 0. <= origin <= display.end:
+                return self._field_copy(lifetime=display, clock_start=origin)
+            return None
+        first = last = 0.
+        flags = int(self.clock_start is not None) | (int(trim) << 2)
+        if isinstance(mask, RectangleClip) and isinstance(mask.deform, RectangleKeyframes):
+            first, last = mask.deform._time_range
+            if not (_native_scalar(first) and _native_scalar(last)):
+                return None
+            flags |= 2
+        origin = self.time_origin
+        status = _core.retime_glyph(previous.start, previous.end, display.start, display.end, self.lifetime.start,
+                                    self.lifetime.end, origin, first, last, flags)
+        if status == 0:
+            return self
+        if status not in (1, 2):
+            # Use the ordinary constructor to report a rejected edit in source order.
+            return None
+        if status == 2:
+            assert isinstance(mask, RectangleClip) and isinstance(mask.deform, RectangleKeyframes)
+            mask = edit_record(mask, deform=mask.deform._trim_end(display.end - origin))
+        return self._field_copy(lifetime=display, clock_start=origin, clip=mask)
+
+    def _with_ink(self, clip: RectangleClip | VectorClip | None, scaled: bool,
+                  materials: tuple[MaterialClip, ...]) -> TextObject:
+        if not self._plain_ink():
+            return edit_record(self, clip=clip, scale_border=scaled, material_effects=materials)
+        ink = self._field_copy(clip=clip, scale_border=scaled, material_effects=materials)
+        if clip is not self.clip:
+            # A release can introduce a breakpoint past this ink's own lifetime.
+            VisualNode.__post_init__(ink)
+        return ink
+
+    def _with_bound_timeline(
+        self, animations: tuple[AnimationClip, ...], origin: EventOrigin | None, extrusion: Extrusion | None,
+    ) -> TextObject:
+        # Used only for an exact TextObject after Rust validated its timeline on
+        # this unchanged clock. All geometry and paint fields were validated at
+        # construction. As with dataclasses.replace, omit non-field attributes.
+        return self._field_copy(animations=animations, origin=origin, extrusion=extrusion)
+
+    def _field_copy(self, **changes: object) -> TextObject:
+        result = object.__new__(TextObject)
+        object.__setattr__(result, "__dict__", _text_native.copy_scene_fields(self, _TEXT_FIELDS, changes))
+        return result
+
+
+class _PaintFields(TypedDict, total=False):
+    id: str
+    state: VisualState
+    clip: RectangleClip | VectorClip | None
+    material: LinearGradient | None
+    extrusion: Extrusion | None
+    filled: bool
+    layer: int
+    material_effects: tuple[MaterialClip, ...]
+
+
+def _painted_ink(node: TextObject | PathObject, /, **changes: Unpack[_PaintFields]) -> TextObject | PathObject:
+    # A paint slot inherits text geometry. Its mask and host animation clocks
+    # still go through the ordinary visual validation on every new object.
+    if (type(node) is TextObject and type(node.text) is str and type(node.font) is str
+            and _native_scalar(node.font_size) and _native_scalar(node.spacing)):
+        ink = node._field_copy(**changes)
+        VisualNode.__post_init__(ink)
+        return ink
+    return edit_record(node, **changes)
+
+
+_TEXT_FIELDS = tuple(f.name for f in fields(TextObject))
+
+
 @dataclass(frozen=True, kw_only=True)
 class PathObject(VisualNode):
     """A visual VectorPath drawing with state, lifetime, and optional geometry deformation.
@@ -473,6 +585,7 @@ class PathObject(VisualNode):
         return path
 
 
+@scene_record
 @dataclass(frozen=True, kw_only=True)
 class ObjectGroup(VisualNode):
     """Local child coordinates; absolute lifetimes intersect parent lifetimes.
@@ -510,6 +623,14 @@ class ObjectGroup(VisualNode):
                 "group animations support position, scale, rotation, skew, opacity"
             )
 
+    def _nodes(self) -> Iterator[SceneObject]:
+        pending: list[SceneObject] = [self]
+        while pending:
+            node = pending.pop()
+            yield node
+            if isinstance(node, ObjectGroup):
+                pending.extend(reversed(node.children))
+
     def copy(self, *, id: str, offset: Vec2 | None = None, delay: float = 0) -> Self:
         """Copy the full hierarchy with unique identities, delayed local clocks, and remapped internal references."""
         names: dict[str, str] = {}
@@ -520,7 +641,7 @@ class ObjectGroup(VisualNode):
             copied = VisualNode.copy(node, id=identity, offset=shift, delay=delay)
             names[node.id] = copied.id
             if isinstance(node, ObjectGroup) and isinstance(copied, ObjectGroup):
-                copied = replace(
+                copied = edit_record(
                     copied,
                     children=tuple(
                         clone(
@@ -540,12 +661,12 @@ class ObjectGroup(VisualNode):
         def remap(node: SceneObject) -> SceneObject:
             result = node._retarget_copy(names, delay)
             if isinstance(result, ObjectGroup):
-                result = replace(
+                result = edit_record(
                     result, children=tuple(remap(child) for child in result.children)
                 )
             return result
 
-        return replace(
+        return edit_record(
             self,
             state=copied.state,
             id=copied.id,
@@ -558,6 +679,13 @@ class ObjectGroup(VisualNode):
 
 
 type SceneObject = TextObject | PathObject | ObjectGroup
+
+
+def _map_tree(
+    node: SceneObject, edit: Callable[[SceneObject, tuple[SceneObject, ...]], SceneObject],
+) -> SceneObject:
+    children = tuple(_map_tree(child, edit) for child in node.children) if isinstance(node, ObjectGroup) else ()
+    return edit(node, children)
 
 
 @dataclass(frozen=True)
@@ -610,6 +738,22 @@ class Scene:
 
         return SceneEvaluator(self)
 
+    def to_portable(
+        self, *, fps: float = 60, start: float = 0, duration: float | None = None,
+    ) -> dict[str, object]:
+        """Return a JSON-compatible scene for compile_scene_hook or the Wasm engine's exportDraws.
+
+        Outlined glyphs and vector geometry travel with their paint, motion and clocks.
+        The export window uses absolute seconds. An omitted duration extends to the last
+        visible object. fps supplies the fallback rate for players without media timestamps.
+        Python motion, rectangle callbacks and referenced world transforms are sampled at fps.
+        Child layers retain their local motion clocks. SceneCompileError identifies unsupported geometry and channels.
+        """
+        from .output.hook.draws import HookDrawResolver
+        from .output.hook.portable import describe
+
+        return describe(HookDrawResolver(self), fps, start, duration)
+
     def prepare_hook(self) -> PreparedHook:
         """Snapshot the scene for repeated window exports with a shared glyph cache."""
         return PreparedHook(self)
@@ -624,7 +768,7 @@ class Scene:
         Unsupported animations raise a compile error.
         The half-open window uses absolute media seconds. Hosts with only a frame
         counter use fps starting at start. Portable animation runs at media PTS.
-        Opaque Python motion and rectangle callbacks are sampled at fps.
+        Opaque Python motion, rectangle callbacks and referenced world transforms are sampled at fps.
         Render on opaque SDR video with matching aspect ratio.
         overlay advertises the occupied region to transparent overlay hosts.
         max_bytes limits the complete file before replacing the destination.
@@ -746,15 +890,14 @@ class PreparedHook:
         Unsupported animations raise a compile error.
         The half-open window uses absolute media seconds. Hosts with only a frame
         counter use fps starting at start. Portable animation runs at media PTS.
-        Opaque Python motion and rectangle callbacks are sampled at fps.
+        Opaque Python motion, rectangle callbacks and referenced world transforms are sampled at fps.
         Render on opaque SDR video with matching aspect ratio.
         overlay advertises the occupied region to transparent overlay hosts.
         max_bytes limits the complete file before replacing the destination.
         """
-        from .output.hook.export import export_continuous_hook
+        from .output.hook.portable import export
 
-        export_continuous_hook(self._frames, Path(path), start, duration, resources=False,
-                               source_fps=fps, callback_fps=fps, max_bytes=max_bytes, overlay=overlay)
+        export(self._frames, Path(path), start, duration, fps=fps, max_bytes=max_bytes, overlay=overlay)
 
     def export_resources(
         self, directory: str | Path, *, fps: float = 60, start: float = 0,
@@ -765,10 +908,9 @@ class PreparedHook:
         The clock and rendering contract match export(). Each .bin contains a
         row-aligned texture with dimensions given by textures.json.
         """
-        from .output.hook.export import export_continuous_hook
+        from .output.hook.portable import export
 
-        export_continuous_hook(self._frames, Path(directory), start, duration, resources=True,
-                               source_fps=fps, callback_fps=fps)
+        export(self._frames, Path(directory), start, duration, fps=fps, resources=True)
 
     def export_continuous(
         self, path: str | Path, *, start: float = 0, duration: float | None = None,
@@ -778,19 +920,17 @@ class PreparedHook:
 
         See Scene.export_continuous for the playback clock and window contract.
         """
-        from .output.hook.export import export_continuous_hook
+        from .output.hook.portable import export
 
-        export_continuous_hook(
-            self._frames, Path(path), start, duration, resources=False, source_fps=source_fps, max_bytes=max_bytes,
-        )
+        export(self._frames, Path(path), start, duration, source_fps=source_fps, max_bytes=max_bytes)
 
     def export_continuous_resources(
         self, directory: str | Path, *, start: float = 0, duration: float | None = None,
     ) -> None:
         """Write continuous-time resources using the same cache as other Hook exports."""
-        from .output.hook.export import export_continuous_hook
+        from .output.hook.portable import export
 
-        export_continuous_hook(self._frames, Path(directory), start, duration, resources=True)
+        export(self._frames, Path(directory), start, duration, resources=True)
 
 
 class PreparedLiveHook:
@@ -812,9 +952,9 @@ class PreparedLiveHook:
         Pass the same time to the shader. Python callbacks use the Scene's
         original local clocks. The resource manifest records the sample time.
         """
-        from .output.hook.export import export_live_frame
+        from .output.hook.portable import export_frame
 
-        export_live_frame(self._frames, Path(directory), time)
+        export_frame(self._frames, Path(directory), time)
 
 
 @dataclass(frozen=True)

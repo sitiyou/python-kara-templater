@@ -196,6 +196,23 @@ def test_document_range_bounds_include_animated_shear():
     assert actual.height == pytest.approx(original.height)
 
 
+def test_measured_range_samples_only_its_glyphs_on_every_seek(monkeypatch):
+    document = Document.create()
+    document.records.append(Line(text="ABCD", end_time=2000))
+    layout = layout_document_text(document, len(document.records) - 1)
+    calls = []
+
+    def sample(node, time):
+        calls.append((node.id, time))
+        return replace(node.state, position=node.state.position + Vec2(time, 0))
+
+    monkeypatch.setattr(TextObject, "at", sample)
+    original = layout.range_bounds(1, 3)
+    for time in (1.5, .25, 1.5):
+        assert layout.range_bounds(1, 3, time=time).left == pytest.approx(original.left + time)
+    assert calls == [(glyph.object.id, time) for time in (1.5, .25, 1.5) for glyph in layout.characters[1:3]]
+
+
 @pytest.mark.parametrize("scale", [Vec2(-1.8, 0.7), Vec2(1.8, -0.7), Vec2(-1.8, -0.7)])
 def test_reflected_parent_and_child_rotation_match_explicit_outline(scale):
     lifetime = Lifetime(0, 2)

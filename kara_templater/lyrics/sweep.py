@@ -3,6 +3,7 @@
 from dataclasses import dataclass, replace
 from math import radians, tan
 
+from .. import _core
 from ..composition import Color
 from ..geometry import Region, Vec2
 from ..lyric_line import LyricLine
@@ -56,36 +57,10 @@ def _sweep_points(
 
     passes = chosen[0].passes
     reverse = passes[0].reverse
-    points: list[tuple[float, float]] = []
-    current_round = passes[0].round
-
-    def add(time: float, progress: float) -> None:
-        key = (time + delay, progress)
-        if points and points[-1] == key:
-            return
-        if len(points) > 1 and points[-2][0] == key[0]:
-            points[-1] = key
-        else:
-            points.append(key)
-
-    for sweep in passes:
-        if sweep.round != current_round:
-            # A repeated sweep resets the face at the start of its note.
-            if points:
-                add(sweep.time.start, points[-1][1])
-                add(sweep.time.start, 0)
-            current_round = sweep.round
-        left, right = max(fragment.left, sweep.region.left), min(fragment.right, sweep.region.right)
-        if left >= right:
-            continue
-        for x in sweep._edges(Region(left, right)):
-            time = sweep.arrival(x)
-            assert time is not None
-            distance = fragment.right - x if reverse else x - fragment.left
-            add(time, distance / fragment.width)
-    if not points:
-        raise ValueError("replacement sweep range has no timed coverage")
-    return tuple(points), reverse
+    points = _core.replacement_clock((fragment.left, fragment.right), delay, reverse, [
+        (p.time.start, p.time.end, p.region.left, p.region.right, p.round) for p in passes
+    ])
+    return points, reverse
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -124,7 +99,8 @@ class LyricSweep:
         explicit clock origins preserve the sweep on a late-appearing drawing.
         The material is supported by browser and Hook output.
         """
-        ink = tuple(g.ink_bounds for g in glyphs if g.ink_bounds and g.ink_bounds.width)
+        ink = [(box.left, box.top, box.right, box.top + box.height)
+               for g in glyphs if (box := g.ink_bounds) and box.width]
         if not ink:
             raise ValueError("replacement sweep needs measured text ink")
         size = glyphs[0].object.font_size
@@ -151,19 +127,13 @@ class LyricSweep:
         if angle is None:
             angle = _ITALIC_SWEEP_ANGLE if any(g._italic for g in glyphs) else 0
         slope = tan(radians(angle))
-        left = min(b.left + min(slope * b.top, slope * (b.top + b.height)) for b in ink)
-        right = max(b.right + max(slope * b.top, slope * (b.top + b.height)) for b in ink)
-        sign = -1 if self._reverse else 1
-        extent = Region(-right - padding, -left + padding) if self._reverse else Region(left - padding, right + padding)
-
+        poses = [(g.object.state.transform, g.object.time_origin) for g in glyphs]
+        tracks = _core.replacement_paint(self._points, ink, poses, slope, padding, self._reverse)
         result = []
-        for glyph in glyphs:
+        for glyph, (axis, data) in zip(glyphs, tracks, strict=True):
             node = glyph.object
-            transform = node.state.transform
-            axis = Vec2(sign * (transform.a + slope * transform.b), sign * (transform.c + slope * transform.d))
-            offset = sign * (transform.tx + slope * transform.ty)
             clock = node.time_origin
-            front = _PaintTrack(tuple((time - clock, extent.at(progress) - offset) for time, progress in self._points))
+            front = _PaintTrack._from_data(data)
             state = replace(node.state, fill=self._after)
             materials = (*node.material_effects, MaterialClip(
                 effect=_WipeTint(front, axis, self._before, feather), start=-clock,

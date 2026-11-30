@@ -6,6 +6,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from math import cos, hypot, isfinite, radians, sin
 
+from ._scene_records import scene_record
+
 
 def finite(*values: float) -> None:
     if not all(map(isfinite, values)):
@@ -235,28 +237,13 @@ class VectorPath:
     def drawing(self) -> str:
         """Standard ASS p1 path, preserving winding and all contours."""
 
-        def point(value: Vec2) -> str:
-            return f"{value.x:.4f} {value.y:.4f}"
+        from ._core import path_edit
 
-        parts: list[str] = []
-        for contour in self.contours:
-            parts.append("m " + point(contour.start))
-            for segment in contour.segments:
-                if isinstance(segment, LineSegment):
-                    parts.append("l " + point(segment.end))
-                else:
-                    parts.append(
-                        "b "
-                        + " ".join(
-                            point(p)
-                            for p in (segment.control1, segment.control2, segment.end)
-                        )
-                    )
-            if contour.closed:
-                parts.append("l " + point(contour.start))
-        return " ".join(parts)
+        return path_edit(self, 0).decode("ascii")
 
 
+
+@scene_record
 @dataclass(frozen=True)
 class Box:
     """An axis-aligned layout rectangle in script pixels.

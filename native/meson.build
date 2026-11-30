@@ -5,6 +5,7 @@ project(
 )
 
 python = import('python').find_installation(get_option('python'))
-python.extension_module('_text_native', 'metrics.cpp', 'hook_index.cpp', dependencies: [
+python.extension_module('_text_native', 'metrics.cpp', dependencies: [
     dependency('freetype2'), dependency('harfbuzz'), dependency('fribidi'), dependency('fontconfig'),
-])
+], link_args: [get_option('text_archive')] + get_option('text_libraries'),
+   link_depends: get_option('text_archive'))

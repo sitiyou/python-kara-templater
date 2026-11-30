@@ -1,0 +1,112 @@
+//! Coordinate tracks in one layout space before constructing paint or motion.
+use crate::{
+    pages::source::TrackLayout,
+    tracks::{self, PlacedLine},
+};
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+#[derive(Serialize)]
+pub(super) struct Conflict {
+    // Group track index and its stable source ID.
+    previous: (usize, String),
+    next: (usize, String),
+    window: [f64; 2],
+}
+pub(super) fn coordinate(plans: &mut [&mut TrackLayout]) -> Result<Vec<Conflict>, super::Error> {
+    let mut entries = Vec::new();
+    let mut placed = Vec::new();
+    let mut ids = BTreeMap::new();
+    let canvas = plans.first().map(|p| [p.width, p.height]);
+    for (track, p) in plans.iter().enumerate() {
+        if Some([p.width, p.height]) != canvas {
+            return Err("track canvas dimensions differ".into());
+        }
+        for (i, l) in p.lines.iter().enumerate() {
+            let n = ids.len();
+            let id = *ids.entry(l.id.clone()).or_insert(n);
+            entries.push((track, i));
+            let [x, y, w, h] = l.layout.bounds;
+            placed.push(PlacedLine::new(
+                l.occupancy,
+                track,
+                id,
+                [x + l.position[0], y + l.position[1], w, h],
+                p.lane_gap,
+                l.display,
+            ));
+        }
+    }
+    let mut conflicts = Vec::new();
+    let mut changed = std::collections::BTreeSet::new();
+    for h in tracks::resolve(&placed) {
+        let (a, i) = entries[h.previous];
+        let (b, j) = entries[h.next];
+        if h.conflict {
+            conflicts.push(Conflict {
+                previous: (a, plans[a].lines[i].id.clone()),
+                next: (b, plans[b].lines[j].id.clone()),
+                window: h.times,
+            });
+        } else {
+            for (track, row, side, t) in [(a, i, 1, h.times[0]), (b, j, 0, h.times[1])] {
+                let clock = &mut plans[track].lines[row].display[side];
+                if *clock != t {
+                    *clock = t;
+                    changed.insert((track, row));
+                }
+            }
+        }
+    }
+    for (track, i) in changed {
+        let plan = &mut plans[track];
+        let l = &mut plan.lines[i];
+        l.transitions = l.schedule.playback(
+            &l.layout,
+            [&plan.style, &plan.ruby_style],
+            plan.height,
+            [l.occupancy.start, l.occupancy.end],
+            l.display,
+            l.row,
+        );
+    }
+    Ok(conflicts)
+}
+
+/// # Safety
+/// The input spans len JSON bytes; faces contains count live bound handles.
+/// Release the status-prefixed JSON with kara_free_bytes.
+#[no_mangle]
+pub unsafe extern "C" fn kara_layout_tracks(
+    ptr: *const u8,
+    len: usize,
+    out: *mut usize,
+    faces: *const &super::Font,
+    count: usize,
+) -> *mut u8 {
+    let result = (|| {
+        let layers: Vec<super::TrackLayer> =
+            serde_json::from_slice(std::slice::from_raw_parts(ptr, len))
+                .map_err(|e| super::Error::Message(e.to_string()))?;
+        let fonts = if count == 0 {
+            &[][..]
+        } else {
+            std::slice::from_raw_parts(faces, count)
+        };
+        let mut tracks = layers
+            .into_iter()
+            .map(|l| l.prepare(fonts).map(|t| t.plan))
+            .collect::<Result<Vec<_>, _>>()?;
+        let conflicts = coordinate(&mut tracks.iter_mut().collect::<Vec<_>>())?;
+        #[derive(Serialize)]
+        struct Batch {
+            tracks: Vec<TrackLayout>,
+            conflicts: Vec<Conflict>,
+        }
+        let mut reply = vec![0];
+        serde_json::to_writer(&mut reply, &Batch { tracks, conflicts })
+            .map_err(|e| super::Error::Message(e.to_string()))?;
+        Ok(reply)
+    })();
+    super::super::response(result, &mut *out)
+}

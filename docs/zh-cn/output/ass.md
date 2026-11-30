@@ -17,6 +17,21 @@ result.document.save("song.ass")
 
 ASS 事件的起止时间会四舍五入到最近的厘秒（10 ms），恰好位于中点时向偶数厘秒舍入。`result.max_time_quantization` 会报告整曲中最大的时间边界偏移（单位秒）。直接调用 `Document.save()` 保存原始文档不受此规则影响。
 
+Wasm 的 `engine.assVisualText` 将已求得位置、样式的绘制对象转换为标准 ASS 事件的 Text 字段。文字按 Unicode 原文输入，矢量图形使用 `drawing: {mode, commands}`。`move` 可指定目标位置和相对于事件起点的两个毫秒时间值。Python 导出场景时使用相同的文字转义、变换、绘制样式和硬裁剪实现。
+
+场景导出器和浏览器的 `engine.planAssRectangle(plan)` 共用 Rust 规划器，将平滑动画拟合到 ASS 时钟。使用 `kind: "motion"` 时，把连续的运动阶段表示为 `[起点秒数, 终点秒数, 位移变化, 缩放变化, 不透明度变化]` 并放入 `phases`，另提供布尔值 `smoother` 和整数分段预算 `budget`。位移和缩放各用一对 x/y 分量表示。若有独立的匀速移动，先从位移变化中减去该部分。返回区间将位置误差控制在 0.1 像素、缩放误差控制在 0.001、不透明度误差控制在一个 8 位等级以内。使用 `kind: "scale"` 时，提供 `[秒数, [横向缩放, 纵向缩放]]` 格式的 `knots` 和 `smoother`，即可取得原生缩放变换系数。如果预算、时间精度或缩放必须为正的约束使动画无法表示，则返回 `null`。
+
+`engine.assClipSections(knots, [start, end], boundsAt)` 按厘秒时钟对屏幕空间的分段二次矩形边界做细分。传入每个边界多项式发生变化的时刻。回调接收绝对秒数和表示是否取重置左极限的布尔值，返回 `[左, 上, 右, 下]`。规划器以实际写入 ASS 的整数边界计算最大插值误差，同时考虑可见窗口。第四个参数可传 `clipErrorPx` 和 `maxEvents`，默认值与 `AssBudget` 相同。
+
+```js
+const doc = engine.createDocument();
+doc.records.push({
+    kind: "dialogue", start_time: 1000, end_time: 2500,
+    text: engine.assVisualText({text: {value: "第一句"}, state: {position: [40, 80]}}),
+});
+const ass = engine.serializeDocument(doc);
+```
+
 ## 资源预算与编译报告
 
 编译阶段会检查全场景资源预算（资源上限），防止生成的字幕文件过于庞大而拖垮播放器。一旦超出预算，编译器会直接报错，不会悄悄降低精度或删减细节。

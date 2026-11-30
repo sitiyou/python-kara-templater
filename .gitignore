@@ -16,3 +16,7 @@ __pycache__/
 /AGENTS.md
 /site/node_modules/
 /site/.astro/
+/native/core/target/
+/kara_templater/kara_core.dll
+/kara_templater/libkara_core.dylib
+/native/target/

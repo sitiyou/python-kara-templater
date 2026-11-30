@@ -14,7 +14,7 @@ Related guides: [Animation and timing](../guides/animation.md) · [Core concepts
 
 ## Animation
 
-*class* · [Source](../../kara_templater/parameters.py#L111)
+*class* · [Source](../../kara_templater/parameters.py#L120)
 
 Animation.duration reads the requested animation duration or its bound interval.
 
@@ -24,7 +24,7 @@ Animation()
 
 ## AnimationClip
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L668)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L721)
 
 A positive-duration state animation starting at local clock seconds.
 
@@ -65,7 +65,7 @@ Type: `float`.
 
 ## AnimationSequence
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L913)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L1075)
 
 A nested schedule evaluated by the same clip evaluator as a visual node.
 
@@ -146,7 +146,7 @@ BackRate.__call__(
 
 ## Canvas
 
-*class* · [Source](../../kara_templater/parameters.py#L99)
+*class* · [Source](../../kara_templater/parameters.py#L108)
 
 Canvas.height reads the document's vertical script resolution.
 
@@ -164,7 +164,7 @@ type Channel = Literal['position', 'scale', 'rotation', 'skew', 'opacity', 'face
 
 ## Crossing
 
-*dataclass* · [Source](../../kara_templater/fronts.py#L22)
+*dataclass* · [Source](../../kara_templater/fronts.py#L23)
 
 Arrival at a layout coordinate in local seconds, with signed travel direction.
 
@@ -184,7 +184,7 @@ Crossing(
 
 ## CrossingFront
 
-*protocol* · [Source](../../kara_templater/fronts.py#L30)
+*protocol* · [Source](../../kara_templater/fronts.py#L31)
 
 A front that also reports arrivals in time order, once per traversal.
 
@@ -212,7 +212,7 @@ CrossingFront.crossings(
 
 ## CurveIn
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L563)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L616)
 
 Reveal text along a quadratic local-offset trajectory to its base pose.
 
@@ -262,7 +262,7 @@ CurveIn.sample(
 
 ## DriftOut
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L522)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L575)
 
 Drift away while shrinking and fading, using the common relative transform.
 
@@ -312,7 +312,7 @@ DriftOut.sample(
 
 ## FadeIn
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L404)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L457)
 
 Reveal the incoming opacity from zero, using normalized progress.
 
@@ -350,7 +350,7 @@ FadeIn.sample(
 
 ## FadeOut
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L424)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L477)
 
 Reduce the incoming opacity to zero, using normalized progress.
 
@@ -385,7 +385,7 @@ FadeOut.sample(
 
 ## FrontTarget
 
-*dataclass* · [Source](../../kara_templater/fronts.py#L86)
+*dataclass* · [Source](../../kara_templater/fronts.py#L70)
 
 A layout center projected onto a front, with an absolute clock origin.
 
@@ -427,7 +427,7 @@ FrontTarget.arrivals(
 
 ## Glyph
 
-*class* · [Source](../../kara_templater/parameters.py#L93)
+*class* · [Source](../../kara_templater/parameters.py#L102)
 
 Glyph.font_size reads the current body or reading's authored font size.
 
@@ -437,7 +437,7 @@ Glyph()
 
 ## Jump
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L440)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L493)
 
 Move up and return to the captured position over normalized progress.
 
@@ -475,7 +475,7 @@ Jump.sample(
 
 ## KeyframeFront
 
-*dataclass* · [Source](../../kara_templater/fronts.py#L39)
+*dataclass* · [Source](../../kara_templater/fronts.py#L40)
 
 Piecewise-linear (local seconds, axis position) keys with held endpoints.
 
@@ -519,7 +519,7 @@ KeyframeFront.crossings(
 
 ## LengthExpr
 
-*dataclass* · [Source](../../kara_templater/parameters.py#L71)
+*dataclass* · [Source](../../kara_templater/parameters.py#L80)
 
 A script-pixel length measured from a glyph or canvas at preparation.
 
@@ -538,9 +538,17 @@ LengthExpr.clamp(
 ) -> Self
 ```
 
+### LengthExpr.to_portable
+
+Return the relative field and ordered arithmetic steps for a portable template.
+
+```python
+LengthExpr.to_portable() -> dict[str, object]
+```
+
 ## LyricFront
 
-*dataclass* · [Source](../../kara_templater/fronts.py#L138)
+*dataclass* · [Source](../../kara_templater/fronts.py#L122)
 
 A painted body sweep for one lyric unit. Sample at original song seconds.
 
@@ -565,7 +573,7 @@ LyricFront(
 
 ## Note
 
-*class* · [Source](../../kara_templater/parameters.py#L105)
+*class* · [Source](../../kara_templater/parameters.py#L114)
 
 Note.duration reads the source timing interval, including each repeat.
 
@@ -575,7 +583,7 @@ Note()
 
 ## OnCrossing
 
-*dataclass* · [Source](../../kara_templater/fronts.py#L112)
+*dataclass* · [Source](../../kara_templater/fronts.py#L96)
 
 Start an animation on first or every arrival at a fixed layout coordinate.
 
@@ -683,7 +691,7 @@ ProgressCurve.two_stage(
 
 ## ScalePulse
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L464)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L517)
 
 Scale up and back around a fixed local pivot over normalized progress.
 
@@ -733,7 +741,7 @@ ScalePulse.sample(
 
 ## ShaderMotion
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L639)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L692)
 
 Affine GPU animation with a seekable Python evaluator for state capture.
 
@@ -780,7 +788,7 @@ ShaderMotion.sample(
 
 ## Slide
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L368)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L421)
 
 Translate by a relative offset in script pixels and fade over the bound interval.
 
@@ -826,7 +834,7 @@ Slide.sample(
 
 ## StateAnimation
 
-*protocol* · [Source](../../kara_templater/scene_animation.py#L232)
+*protocol* · [Source](../../kara_templater/scene_animation.py#L284)
 
 Protocol for a pure normalized-progress state animation with explicitly declared written channels.
 
@@ -851,7 +859,7 @@ StateAnimation.sample(
 
 ## StateFunction
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L620)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L673)
 
 Custom pure evaluator. Declare written channels for conflict detection.
 
@@ -885,7 +893,7 @@ StateFunction.sample(
 
 ## StateKeyframe
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L601)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L654)
 
 A target reached at a positive local time, with an incoming easing curve.
 
@@ -907,7 +915,7 @@ StateKeyframe(
 
 ## StatePatch
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L158)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L185)
 
 A sparse set of VisualState targets for interpolation.
 
@@ -965,7 +973,7 @@ StatePatch.interpolate(
 
 ## SweepFront
 
-*protocol* · [Source](../../kara_templater/fronts.py#L14)
+*protocol* · [Source](../../kara_templater/fronts.py#L15)
 
 A position on a layout axis at local seconds, independent of prior queries.
 
@@ -982,7 +990,7 @@ SweepFront.at(
 
 ## TimeExpr
 
-*dataclass* · [Source](../../kara_templater/parameters.py#L82)
+*dataclass* · [Source](../../kara_templater/parameters.py#L91)
 
 Seconds measured from a timing interval or its bound animation.
 
@@ -1001,9 +1009,17 @@ TimeExpr.clamp(
 ) -> Self
 ```
 
+### TimeExpr.to_portable
+
+Return the relative field and ordered arithmetic steps for a portable template.
+
+```python
+TimeExpr.to_portable() -> dict[str, object]
+```
+
 ## TimeSpan
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L72)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L81)
 
 A finite seconds interval, including zero-length timing spans.
 
@@ -1037,7 +1053,7 @@ Type: `TimeSpan`.
 
 ## Timeline
 
-*class* · [Source](../../kara_templater/scene_animation.py#L812)
+*class* · [Source](../../kara_templater/scene_animation.py#L974)
 
 Author sequential/parallel plays. Times are local to the object's birth.
 
@@ -1115,7 +1131,7 @@ Timeline.wait(
 
 ## Transform
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L249)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L301)
 
 Custom relative motion from normalized progress, with inferred channels.
 
@@ -1174,7 +1190,7 @@ Transform.sample(
 
 ## Tween
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L346)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L399)
 
 Interpolate a StatePatch from the incoming VisualState using normalized progress and an easing rate.
 
@@ -1213,7 +1229,7 @@ Tween.sample(
 
 ## VisualState
 
-*dataclass* · [Source](../../kara_templater/scene_animation.py#L106)
+*dataclass* · [Source](../../kara_templater/scene_animation.py#L115)
 
 Finite drawing state in script pixels, degrees, RGB colors, and opacity 0 through 1.
 
@@ -1305,7 +1321,7 @@ ease_out(
 
 ## linear_rate
 
-*function* · [Source](../../kara_templater/scene_animation.py#L53)
+*function* · [Source](../../kara_templater/scene_animation.py#L62)
 
 Return normalized Scene animation progress unchanged.
 
@@ -1317,7 +1333,7 @@ linear_rate(
 
 ## smooth_rate
 
-*function* · [Source](../../kara_templater/scene_animation.py#L58)
+*function* · [Source](../../kara_templater/scene_animation.py#L67)
 
 Ease Scene animation progress smoothly between endpoints.
 
@@ -1329,7 +1345,7 @@ smooth_rate(
 
 ## smoother_rate
 
-*function* · [Source](../../kara_templater/scene_animation.py#L63)
+*function* · [Source](../../kara_templater/scene_animation.py#L72)
 
 Quintic easing with zero velocity and acceleration at both endpoints.
 

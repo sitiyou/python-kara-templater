@@ -1,5 +1,6 @@
 from dataclasses import replace
 from math import ceil, floor
+from pathlib import Path
 
 import pytest
 
@@ -9,12 +10,15 @@ from kara_templater import (
     Document,
     Lifetime,
     Line,
+    LyricUnit,
     Style,
     layout_document_lyrics,
     layout_document_text,
+    layout_lyrics,
     parse_document_lyrics,
 )
 from kara_templater.characters import LayoutCapabilityError
+from kara_templater.fonts import load_font
 
 
 def document(text):
@@ -205,6 +209,17 @@ def test_ligature_across_syllables_is_preserved_until_split_requested():
     assert len(layout_document_lyrics(doc, index).body.characters) == 1
 
 
+@pytest.mark.parametrize("rtl", [False, True])
+def test_ligature_tracks_overlapping_units_including_internal_empty_units(rtl):
+    doc, index = document("Affi")
+    lyrics = replace(doc.lyrics_at(index), units=tuple(
+        LyricUnit(a, b) for a, b in ((0, 1), (1, 1), (1, 2), (2, 2), (2, 4), (4, 4))
+    ))
+    layout = layout_lyrics(doc, lyrics, id="voice", display=Lifetime(1, 4), right_to_left=rtl)
+    origins = [glyph.object.origin for glyph in layout.body.characters]
+    assert [tuple(ref.unit_index for ref in origin.sources) for origin in origins if origin] == [(0,), (2, 3, 4)]
+
+
 def test_named_style_reset_changes_ruby_font_but_not_body_scope():
     doc, index = document(r"{\k20}A|a{\k20\rOther}B|b")
     doc.records.insert(index, replace(doc.styles["Default"], name="Other", fontsize=80))
@@ -380,6 +395,7 @@ def test_italic_reading_follows_the_ink_axis_without_moving_body(right_to_left):
 
 
 def test_tight_italic_reading_can_follow_slant_beyond_its_body_cell():
+    load_font(Path(__file__).parent / "fonts/DejaVuSans-Oblique.ttf")
     doc, index = document(r"{\k50}H|HH")
     doc.styles["Default"].italic = True
     layout = layout_document_lyrics(doc, index, studio_spacing=True)

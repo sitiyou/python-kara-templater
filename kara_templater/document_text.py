@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from . import _core
 from .ass import Document, Line, Style
 from .composition import Color
 from .geometry import finite
@@ -192,22 +193,6 @@ def _overrides(block: str) -> tuple[str, ...]:
     return tuple(block[a:b] for a, b in zip(starts, starts[1:], strict=False))
 
 
-def _cue(block: str, offset: int) -> CueMarker:
-    parts = shlex.split(block)
-    if parts[:2] != ["kara:v1", "cue"]:
-        raise ValueError("unsupported kara annotation version or kind")
-    values: dict[str, str] = {}
-    for part in parts[2:]:
-        key, sep, value = part.partition("=")
-        if not sep or key not in {"id", "preset", "placement"} or key in values:
-            raise ValueError(f"invalid or duplicate cue parameter: {part!r}")
-        values[key] = value
-    placement = values.get("placement", "inline")
-    if placement not in ("inline", "independent"):
-        raise ValueError("cue placement must be inline or independent")
-    return CueMarker(values.get("id", ""), values.get("preset", ""), offset, placement)
-
-
 def _soft_break(document: Document) -> str:
     # Records are the serialized source of truth. Direct Document construction
     # need not duplicate every Script Info entry in its metrics metadata cache.
@@ -247,128 +232,32 @@ def _read_document_text(
     style_name = "Default" if lyrics_only else record.style
     if style_name not in styles:
         raise ValueError(f"record {record_index}: unknown style {record.style!r}")
-    baseline = _appearance(styles[style_name])
-    appearance = baseline
-    tokens: list[TextToken] = []
-    runs: list[TextRun] = []
-    timing: list[TimingTag] = []
-    cues: list[CueMarker] = []
-    issues: list[TextIssue] = []
-    offset = 0
-    position = 0
-    drawing = False
-    while position < len(record.text):
-        start = position
-        if record.text[position] != "{":
-            decoded: list[str] = []
-            escapes = {
-                "N": "\n",
-                "n": soft_break,
-                "h": "\u00a0",
-                "{": "{",
-                "}": "}",
-                "\u2060": "\\",
+    event = _core.bind_ass_text(record.text, soft_break, record_index, style_name, styles, lyrics_only)
+    return _bound_view(record_index, style_name, event, styles, {})
+
+
+def _bound_view(record_index: int, style_name: str, event: _core._EventText, styles: Mapping[str, Style],
+                baselines: dict[str, TextAppearance]) -> DocumentText:
+    if style_name not in baselines:
+        baselines[style_name] = _appearance(styles[style_name])
+    for name in event["resets"]:
+        if name not in baselines:
+            baselines[name] = _appearance(styles[name])
+    runs = []
+    for text, first, end, name, colors in event["runs"]:
+        appearance = baselines[name]
+        if any(value is not None for value in colors):
+            channels = {
+                channel: Color(v & 255, v >> 8 & 255, v >> 16 & 255)
+                for channel, v in zip(("primary", "secondary", "outline", "shadow"), colors, strict=True)
+                if v is not None
             }
-            while position < len(record.text) and record.text[position] != "{":
-                char = record.text[position]
-                if (
-                    char == "\\"
-                    and position + 1 < len(record.text)
-                    and record.text[position + 1] in escapes
-                ):
-                    decoded.append(escapes[record.text[position + 1]])
-                    position += 2
-                else:
-                    decoded.append(char)
-                    position += 1
-            raw = record.text[start:position]
-            text = "".join(decoded)
-            tokens.append(TextToken(raw, offset))
-            if not drawing:
-                runs.append(TextRun(text, offset, offset + len(text), appearance))
-                offset += len(text)
-            continue
-        end = record.text.find("}", position)
-        if end < 0:
-            raise ValueError(
-                f"record {record_index}, text offset {start}: unclosed block"
-            )
-        position = end + 1
-        raw = record.text[start:position]
-        tokens.append(TextToken(raw, offset, True))
-        block = raw[1:-1]
-        if block.startswith("kara:"):
-            try:
-                cue = _cue(block, offset)
-                if any(previous.id == cue.id for previous in cues):
-                    raise ValueError(f"duplicate cue id {cue.id!r}")
-                cues.append(cue)
-            except ValueError as error:
-                raise ValueError(
-                    f"record {record_index}, text offset {start}: {error}"
-                ) from error
-            continue
-        for tag in _overrides(block):
-            timing_match = re.fullmatch(r"\\(kf|ko|k|K)(\d+)", tag)
-            if tag.startswith(r"\kt"):
-                continue
-            if lyrics_only:
-                drawing_match = re.fullmatch(r"\\p(\d+)", tag)
-                if drawing_match:
-                    drawing = int(drawing_match[1]) != 0
-                if timing_match and not drawing:
-                    timing.append(TimingTag(offset, "k", int(timing_match[2]) / 100))
-                continue
-            color = re.fullmatch(r"\\([1-4]?)c(&H[0-9a-fA-F]{1,6}&?)?", tag)
-            if color:
-                channel = {
-                    "": "primary",
-                    "1": "primary",
-                    "2": "secondary",
-                    "3": "outline",
-                    "4": "shadow",
-                }[color[1]]
-                value = (
-                    _color(color[2])
-                    if color[2]
-                    else {
-                        "primary": baseline.primary,
-                        "secondary": baseline.secondary,
-                        "outline": baseline.outline,
-                        "shadow": baseline.shadow,
-                    }[channel]
-                )
-                inline = (
-                    appearance.inline_colors | {channel}
-                    if color[2]
-                    else appearance.inline_colors - {channel}
-                )
-                appearance = replace(
-                    appearance, **{channel: value}, inline_colors=frozenset(inline)
-                )
-            elif tag.startswith(r"\r"):
-                name = tag[2:] or record.style
-                if name not in styles:
-                    raise ValueError(
-                        f"record {record_index}: unknown reset style {name!r}"
-                    )
-                baseline = _appearance(styles[name])
-                appearance = baseline
-            elif timing_match:
-                kind = timing_match[1]
-                assert kind in ("k", "K", "kf", "ko")
-                timing.append(TimingTag(offset, kind, int(timing_match[2]) / 100))
-            else:
-                issues.append(
-                    TextIssue(record_index, start, tag, "unsupported override")
-                )
+            appearance = replace(appearance, **channels, inline_colors=frozenset(channels))
+        runs.append(TextRun(text, first, end, appearance))
     return DocumentText(
-        record_index,
-        tuple(tokens),
-        tuple(runs),
-        tuple(timing),
-        tuple(cues),
-        tuple(issues),
+        record_index, tuple(TextToken(*t) for t in event["tokens"]), tuple(runs),
+        tuple(TimingTag(*t) for t in event["timing"]), tuple(CueMarker(*c) for c in event["cues"]),
+        tuple(TextIssue(record_index, start, tag, "unsupported override") for start, tag in event["issues"]),
     )
 
 
@@ -395,19 +284,7 @@ class TimedTextSpan:
 
 def resolve_timing(source: DocumentText, start: float) -> tuple[TimedTextSpan, ...]:
     finite(start)
-    if start < 0:
-        raise ValueError("timing start must be nonnegative")
-    cursor = start
-    result: list[TimedTextSpan] = []
-    for index, tag in enumerate(source.timing):
-        end_offset = (
-            source.timing[index + 1].offset
-            if index + 1 < len(source.timing)
-            else len(source.text)
-        )
-        if end_offset > tag.offset:
-            result.append(
-                TimedTextSpan(tag.offset, end_offset, cursor, cursor + tag.seconds, tag.kind)
-            )
-        cursor += tag.seconds
-    return tuple(result)
+    return tuple(
+        TimedTextSpan(a, b, begin, end, source.timing[i].kind)
+        for i, a, b, begin, end in _core.lyric_spans(source, start)
+    )

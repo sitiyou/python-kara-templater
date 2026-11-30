@@ -139,6 +139,10 @@ def validate(archive: Path, wheel: Path, output: Path, interpreter: str) -> None
         raise AssertionError(f"wheel modules differ from source archive: {mismatched}")
     extensions = [name for name in files if name.startswith("kara_templater/")
                   and name.endswith((".so", ".pyd"))]
+    core = "kara_templater/kara_core.dll" if windows else "kara_templater/libkara_core.so"
+    if core not in files:
+        raise AssertionError(f"wheel is missing {core}")
+    extensions = [name for name in extensions if name != core]
     if len(extensions) != 1 or not extensions[0].startswith("kara_templater/_text_native."):
         raise AssertionError(f"unexpected wheel extensions: {extensions}")
     compiler = "kara_templater/_kara_wgsl.exe" if windows else "kara_templater/_kara_wgsl"
@@ -146,9 +150,15 @@ def validate(archive: Path, wheel: Path, output: Path, interpreter: str) -> None
         raise AssertionError(f"wheel is missing {compiler}")
     for relative in (
         "native/metrics.cpp",
-        "native/hook_index.cpp",
+        "native/text/src/lib.rs",
+        "native/text/api.h",
+        "native/font-geometry/src/lib.rs",
+        "native/core/src/hook_index.rs",
+        "native/core/Cargo.toml",
+        "native/Cargo.lock",
+        "native/core/src/lib.rs",
         "native/wgsl/Cargo.toml",
-        "native/wgsl/Cargo.lock",
+        "native/Cargo.toml",
         "native/wgsl/src/main.rs",
         "tests/fonts/KaraTestCJK.ttf",
         "tests/fonts/KaraTestMultiscript.ttf",

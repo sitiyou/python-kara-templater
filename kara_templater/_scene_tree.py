@@ -1,14 +1,14 @@
 """Resolve drawable leaves in scene order and intersect their visible lifetimes."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
+from ._scene_branches import Branch
 from .scene import (
     AssDialogue,
     ObjectGroup,
     PathObject,
     Scene,
-    SceneCompileError,
-    SceneObject,
     TextObject,
 )
 from .scene_animation import VisualState
@@ -24,6 +24,11 @@ class SceneLeaf:
     end: float
     evaluator: SceneEvaluator
 
+    @property
+    def referenced(self) -> bool:
+        # This slot already belongs to the validated evaluator snapshot.
+        return self.node.id in self.evaluator._dependent
+
     def at(self, time: float) -> VisualState:
         return self.evaluator.at(self.node.id, time)
 
@@ -36,35 +41,28 @@ def scene_leaves(
     tuple[AssDialogue, ...],
     tuple[str, ...],
 ]:
+    evaluator._materialize_all_planned()
+    return branch_leaves(evaluator._branches, evaluator)
+
+
+def branch_leaves(
+    branches: Iterable[Branch], evaluator: SceneEvaluator,
+) -> tuple[tuple[SceneLeaf, ...], tuple[AssDialogue, ...], tuple[str, ...]]:
     leaves: list[SceneLeaf] = []
     native: list[AssDialogue] = []
     order: list[str] = []
-    ids: set[str] = set()
-
-    def visit(
-        node: SceneObject | AssDialogue, parents: tuple[ObjectGroup, ...]
-    ) -> None:
-        if node.id in ids:
-            raise SceneCompileError(
-                "duplicate object identity or group cycle", object_id=node.id
-            )
-        ids.add(node.id)
-        if isinstance(node, AssDialogue):
-            native.append(node)
-            order.append(node.id)
-            return
-        if isinstance(node, ObjectGroup):
-            for child in node.children:
-                visit(child, (*parents, node))
-            return
-        start = max(n.lifetime.start for n in (*parents, node))
-        end = min(n.lifetime.end for n in (*parents, node))
-        if end > start:
-            if isinstance(node, _VectorGuideText):
-                node = text_to_path(node, path=node.outline.path)
-            leaves.append(SceneLeaf(node, parents, start, end, evaluator))
-            order.append(node.id)
-
-    for node in scene.objects:
-        visit(node, ())
+    for branch in branches:
+        for i, (node, parents) in enumerate(branch.entries):
+            if isinstance(node, AssDialogue):
+                native.append(node)
+                order.append(node.id)
+                continue
+            if isinstance(node, ObjectGroup):
+                continue
+            start, end = branch.native.windows[i * 2:i * 2 + 2]
+            if end > start:
+                if isinstance(node, _VectorGuideText):
+                    node = text_to_path(node, path=node.outline.path)
+                leaves.append(SceneLeaf(node, parents, start, end, evaluator))
+                order.append(node.id)
     return tuple(leaves), tuple(native), tuple(order)

@@ -220,3 +220,75 @@ def test_reading_ranges_validate_bounds_and_preserve_combining_clusters():
     line = LyricLine.from_layout(layout)
     assert len(line.query("ruby")) == 2
     assert document.dumps() == original
+
+
+def test_painted_target_query_survives_row_serialization():
+    import pickle
+
+    _, line = subject()
+    syllable = line.query("syllable")[0]
+    sibling = line.query("syllable")[1]
+    painted = replace(line, targets=tuple(
+        replace(target, aliases=(sibling.node_id,)) if target is syllable else target
+        for target in line.targets
+    ))
+    keep = painted.query("syllable", "character")
+    restored = pickle.loads(pickle.dumps(painted))
+    assert restored.query("syllable", "character") == keep
+    other = restored.query("character")[-1]
+    selected = restored._rule_targets(LyricRule((other, syllable), "timing", Jump()))
+    assert tuple(target.id for target in selected) == (syllable.id,)
+
+
+def test_paint_aliases_share_ordered_clips_and_keep_their_own_visibility():
+    from kara_templater import AnimationClip, ObjectGroup
+
+    _, line = subject(r"{\k100}A")
+    target, = line.query("character")
+    group, = line.children
+    assert isinstance(group, ObjectGroup)
+    glyph, = group.children
+    assert isinstance(glyph, TextObject)
+    face = replace(glyph, animations=(AnimationClip(0, .2, Jump()),))
+    backing = replace(face, id="backing")
+    delayed = replace(face, id="delayed", clock_start=.25)
+    updated = replace(target, aliases=(backing.id, delayed.id))
+    row = replace(line, children=(replace(group, children=(face, backing, delayed)),),
+                  targets=tuple(updated if t is target else t for t in line.targets))
+    bound = row.bind(LyricRule("character", "enter", FadeIn(), offset=.5, duration=.25))
+    bound_group, = bound.children
+    assert isinstance(bound_group, ObjectGroup)
+    first, second, third = bound_group.children
+    assert first.animations is second.animations
+    assert first.animations[0] is third.animations[0] is face.animations[0]
+    assert first.animations[-1].start == .5
+    assert third.animations[-1].start == .25
+    assert face.animations == backing.animations == delayed.animations == (first.animations[0],)
+    with pytest.raises(ValueError, match="overlapping animation channels"):
+        bound.bind(LyricRule("character", "enter", FadeOut(), offset=.55, duration=.1))
+
+
+def test_lyric_binding_runs_subclass_constructor_and_respects_overridden_clip_endpoint():
+    from kara_templater import AnimationClip, ObjectGroup
+
+    class NoFade(TextObject):
+        def __post_init__(self):
+            super().__post_init__()
+            if self.animations:
+                raise ValueError("face forbids motion")
+
+    class LongClip(AnimationClip):
+        @property
+        def end(self) -> float:
+            return 8.
+
+    _, line = subject(r"{\k100}A")
+    group, = line.children
+    assert isinstance(group, ObjectGroup)
+    glyph, = group.children
+    assert isinstance(glyph, TextObject)
+    row = replace(line, children=(replace(group, children=(NoFade(**vars(glyph)),)),))
+    with pytest.raises(ValueError, match="face forbids motion"):
+        row.bind(LyricRule("character", "enter", FadeIn(), offset=.5, duration=.25))
+    with pytest.raises(ValueError, match="animation extends beyond lifetime"):
+        replace(glyph, animations=(LongClip(0, .25, FadeIn()),))

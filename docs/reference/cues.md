@@ -14,7 +14,7 @@ Related guides: [Ruby readings and cues](../guides/text-and-cues.md) · [All pub
 
 ## BarsCue
 
-*dataclass* · [Source](../../kara_templater/cues.py#L199)
+*dataclass* · [Source](../../kara_templater/cues.py#L188)
 
 A CueFactory producing a stepwise bar countdown from vector objects.
 
@@ -55,7 +55,7 @@ BarsCue.__call__(
 
 ## CueContent
 
-*dataclass* · [Source](../../kara_templater/cues.py#L61)
+*dataclass* · [Source](../../kara_templater/cues.py#L62)
 
 Local objects and reserved space. ink_center_y aligns visible ink for inline cues.
 
@@ -95,7 +95,7 @@ CueContent.from_line(
 
 ## CueContext
 
-*dataclass* · [Source](../../kara_templater/cues.py#L36)
+*dataclass* · [Source](../../kara_templater/cues.py#L37)
 
 Factory input containing a stable cue ID, absolute seconds lifetime, absolute step boundaries, and source origin.
 
@@ -142,7 +142,7 @@ CueContext(
 
 ## CueFactory
 
-*protocol* · [Source](../../kara_templater/cues.py#L98)
+*protocol* · [Source](../../kara_templater/cues.py#L99)
 
 A typed callable that maps CueContext to local CueContent.
 
@@ -170,7 +170,7 @@ type CueIcon = Literal['circle', 'square', 'rounded', 'star', 'petal', 'note8', 
 
 ## CuePlacement
 
-*dataclass* · [Source](../../kara_templater/cues.py#L293)
+*dataclass* · [Source](../../kara_templater/cues.py#L272)
 
 A bound marker, preset, content, and trigger placement in the lyric layout.
 
@@ -208,7 +208,7 @@ Type: `float`.
 
 ## CuePreset
 
-*dataclass* · [Source](../../kara_templater/cues.py#L110)
+*dataclass* · [Source](../../kara_templater/cues.py#L111)
 
 A cue factory with lead/duration in seconds, normalized step fractions, gap, position, and reservation policy.
 
@@ -269,7 +269,7 @@ CuePreset.resolve_timing(
 
 ## CuedLayout
 
-*dataclass* · [Source](../../kara_templater/cues.py#L320)
+*dataclass* · [Source](../../kara_templater/cues.py#L299)
 
 A plain-text layout after cue binding, with inline and independent cue groups.
 
@@ -306,7 +306,7 @@ CuedLayout.group(
 
 ## CuedLyrics
 
-*dataclass* · [Source](../../kara_templater/cues.py#L571)
+*dataclass* · [Source](../../kara_templater/cues.py#L543)
 
 Body/ruby with shared cue reservations; independent cues remain separate.
 
@@ -341,7 +341,7 @@ CuedLyrics.group(
 
 ## SignalCue
 
-*dataclass* · [Source](../../kara_templater/karaoke_cues.py#L591)
+*dataclass* · [Source](../../kara_templater/karaoke_cues.py#L451)
 
 A row of vector lamps extinguishing on cue steps, right to left by default.
 
@@ -397,7 +397,7 @@ SignalCue.__call__(
 
 ## TextCue
 
-*dataclass* · [Source](../../kara_templater/cues.py#L248)
+*dataclass* · [Source](../../kara_templater/cues.py#L229)
 
 A CueFactory displaying configurable countdown text for each step.
 
@@ -434,7 +434,7 @@ TextCue.__call__(
 
 ## VolumeCue
 
-*dataclass* · [Source](../../kara_templater/karaoke_cues.py#L173)
+*dataclass* · [Source](../../kara_templater/karaoke_cues.py#L144)
 
 Descending inline columns. Flash together, then fill from left to right.
 
@@ -501,7 +501,7 @@ VolumeCue.__call__(
 
 ## WipeCue
 
-*dataclass* · [Source](../../kara_templater/karaoke_cues.py#L444)
+*dataclass* · [Source](../../kara_templater/karaoke_cues.py#L327)
 
 Change an icon from its waiting color to its sung color during a count-in.
 
@@ -567,7 +567,7 @@ WipeCue.__call__(
 
 ## bind_cues
 
-*function* · [Source](../../kara_templater/cues.py#L360)
+*function* · [Source](../../kara_templater/cues.py#L339)
 
 Bind input markers or equivalent Python values to the same object model.
 
@@ -587,7 +587,7 @@ bind_cues(
 
 ## bind_lyric_cues
 
-*function* · [Source](../../kara_templater/cues.py#L597)
+*function* · [Source](../../kara_templater/cues.py#L569)
 
 Reserve/release body space and translate associated ruby by the same rule.
 
@@ -607,7 +607,7 @@ bind_lyric_cues(
 
 ## cue_icon
 
-*function* · [Source](../../kara_templater/karaoke_cues.py#L394)
+*function* · [Source](../../kara_templater/karaoke_cues.py#L294)
 
 Return cue geometry in a local square of the given size in script pixels.
 

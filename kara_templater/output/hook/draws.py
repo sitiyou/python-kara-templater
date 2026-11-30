@@ -7,15 +7,21 @@ It does not serialize author callbacks or invent a second animation evaluator.
 
 from __future__ import annotations
 
+from array import array
 from collections import OrderedDict
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 from math import log, sqrt
+from typing import TYPE_CHECKING
 
+from ... import _metrics
 from ..._contour_stroke import ContourStroke, contour_grid
+from ..._core import LifetimeIndex, decoded_path
 from ..._native_types import RasterImage
 from ..._path_raster import STROKE_FACE, cutout_border, path_coverage
-from ..._scene_tree import SceneLeaf, scene_leaves
+from ..._scene_branches import Branch, paint_order
+from ..._scene_tree import SceneLeaf, branch_leaves
 from ...composition import Color
 from ...geometry import Affine2D, Vec2, VectorPath, finite
 from ...lyrics.materials import _solid_glow
@@ -28,10 +34,17 @@ from ...scene import (
     Scene,
     SceneCompileError,
     TextObject,
-    _LyricPaintClip,
 )
 from ...scene_animation import VisualState, local_seconds
-from ...text_geometry import outline_text
+from ...text_geometry import _glyph_outline
+from .leaf_table import PaintBranch, RowPasses, geometry_issue, side
+from .leaf_table import _ExtrusionSide as _ExtrusionSide
+from .planned import is_planned_eligible
+
+if TYPE_CHECKING:
+    from ...lyric_line import LyricLine
+    from ...lyrics._planned_rows import _PlannedRow
+    from .composed_motion import AuthoredMotion
 
 
 @dataclass(frozen=True)
@@ -91,8 +104,43 @@ def _isometry(transform: Affine2D) -> bool:
     return max(abs(a * a + b * b - 1), abs(c * c + d * d - 1), abs(a * c + b * d)) < 1e-9
 
 
-class _ExtrusionSide(SceneLeaf):
-    """A second paint pass sharing the face's scene identity and animation clock."""
+@dataclass
+class _GlyphOutline:
+    data: bytes
+
+    @cached_property
+    def path(self) -> VectorPath | None:
+        return decoded_path(self.data)
+
+
+_DEFAULT_GLYPH_OUTLINE = _glyph_outline
+_SHARED_OUTLINES: OrderedDict[tuple[object, ...], _GlyphOutline] = OrderedDict()
+_SHARED_OUTLINE_BYTES = 0
+_SHARED_OUTLINE_LIMIT = 8 * 1024 * 1024
+_SHARED_OUTLINE_GEN = -1
+
+
+def _cached_text_outline(node: TextObject) -> _GlyphOutline:
+    global _SHARED_OUTLINE_BYTES, _SHARED_OUTLINE_GEN
+    gen = _metrics._font_generation
+    if gen != _SHARED_OUTLINE_GEN:
+        _SHARED_OUTLINES.clear()
+        _SHARED_OUTLINE_BYTES = 0
+        _SHARED_OUTLINE_GEN = gen
+    key = _text_key(node)
+    cached = _SHARED_OUTLINES.get(key)
+    if cached is not None:
+        _SHARED_OUTLINES.move_to_end(key)
+        return cached
+    outline = _GlyphOutline(_glyph_outline(node, 200_000)[2])
+    size = len(outline.data)
+    if 0 < size <= _SHARED_OUTLINE_LIMIT:
+        while _SHARED_OUTLINE_BYTES + size > _SHARED_OUTLINE_LIMIT:
+            _, removed = _SHARED_OUTLINES.popitem(last=False)
+            _SHARED_OUTLINE_BYTES -= len(removed.data)
+        _SHARED_OUTLINES[key] = outline
+        _SHARED_OUTLINE_BYTES += size
+    return outline
 
 
 def _text_key(node: TextObject) -> tuple[object, ...]:
@@ -139,17 +187,92 @@ def _coverage(
     return images, contour_grid(path, 1)[1] if screen_space_stroke else None
 
 
+@dataclass(frozen=True)
+class SampledLeaf:
+    leaf: SceneLeaf
+    state: VisualState
+    clip: GpuClip | None
+    inherited: tuple[GpuClip, ...]
+
+
 class HookDrawResolver:
     """Seekable draws using SceneEvaluator and bounded, reusable native coverage."""
 
     def __init__(self, scene: Scene, *, cache_bytes: int = 64 * 1024 * 1024, live: bool = False) -> None:
         if type(cache_bytes) is not int or cache_bytes < 1:
             raise ValueError("GPU scene cache budget must be a positive integer")
+        self._live = live
         self._evaluator = scene.evaluator()
+        self._root_indices: dict[int, int] = {id(obj): i for i, obj in enumerate(scene.objects)}
         # Hook export traverses simultaneous leaves from the same group.
         # Reuse their world poses within this immutable snapshot only.
         self._states: dict[tuple[str, float], VisualState] = {}
-        leaves, native, _ = scene_leaves(scene, self._evaluator)
+        self._motion_decls: dict[int, AuthoredMotion] = {}
+        if live or any(b.wide_layers for b in self._evaluator._branches):
+            self._evaluator._materialize_all_planned()
+        elif self._evaluator._planned_indices:
+            ineligible = {
+                idx for idx in self._evaluator._planned_indices
+                if (pr := self._evaluator._branches[idx].planned_row) is not None
+                and not is_planned_eligible(pr, self._motion_decls)
+            }
+            if ineligible:
+                self._evaluator._materialize_planned(ineligible)
+        self._planned_rows: tuple[tuple[int, LyricLine, _PlannedRow], ...] = ()
+        self._build_leaves()
+        self._cache: OrderedDict[tuple[object, ...], _CachedCoverage] = (
+            OrderedDict()
+        )
+        self._paint_leaf: SceneLeaf | None = None
+        self._paint_variants: dict[tuple[object, ...], DrawCommand] = {}
+        self._bytes = 0
+        self._outlines: OrderedDict[tuple[object, ...], _GlyphOutline] = OrderedDict()
+        self._outline_bytes = 0
+        self._limit = cache_bytes
+        self.resolution = (scene.document.meta.res_x, scene.document.meta.res_y)
+
+    def _build_leaves(self) -> None:
+        live = self._live
+        all_branches = self._evaluator._branches
+        planned_rows: list[tuple[int, LyricLine, _PlannedRow]] = []
+        branches: list[Branch] = []
+        end = 0.0
+        has_materials = False
+        for branch in all_branches:
+            if branch.planned_row is not None:
+                assert branch.root is not None
+                root = branch.root
+                planned_rows.append((self._root_indices[id(root)], root, branch.planned_row))
+                end = max(end, root.lifetime.end)
+                effect = branch.planned_row.paint.effect
+                has_materials |= (
+                    "scanline" in effect.highlight
+                    or (
+                        branch.planned_row.paint.highlighter.blend_glow
+                        and (effect.glow is not None or effect.base_glow is not None)
+                    )
+                )
+            else:
+                branches.append(branch)
+        self._planned_rows = tuple(planned_rows)
+        blocks: list[PaintBranch] = []
+        deferred = any(b.paint is not None for b in branches)
+        if deferred:
+            eager_leaves: list[SceneLeaf] = []
+            events = []
+            for branch in branches:
+                if branch.paint is not None:
+                    has_materials |= branch.paint.materials
+                    end = max(end, branch.paint.end)
+                    blocks.append(branch)
+                else:
+                    visible, dialogues, _ = branch_leaves((branch,), self._evaluator)
+                    events.extend(dialogues)
+                    blocks.append(visible)
+                    eager_leaves.extend(visible)
+            leaves, native = tuple(eager_leaves), tuple(events)
+        else:
+            leaves, native, _ = branch_leaves(branches, self._evaluator)
         if native:
             event = native[0]
             raise SceneCompileError(
@@ -159,18 +282,7 @@ class HookDrawResolver:
         group_clips: dict[str, tuple[tuple[ObjectGroup, RectangleClip], ...]] = {}
         for leaf in leaves:
             node = leaf.node
-            reason = None
-            if not live and isinstance(node, PathObject) and node.deform is not None:
-                reason = "deformed paths"
-            elif node.clip is not None and (
-                not isinstance(node.clip, RectangleClip) or node.clip.inverse
-            ):
-                reason = "vector/inverse clips"
-            if isinstance(node.material, LinearGradient) and any(
-                ramp is not None and len(ramp.stops) > 16
-                for ramp in (node.material.fill, node.material.outline)
-            ):
-                reason = "gradients with more than 16 stops"
+            reason = geometry_issue(node, live)
             if reason:
                 raise SceneCompileError(
                     f"hook cannot compile {reason} at {leaf.start:g}s",
@@ -200,63 +312,38 @@ class HookDrawResolver:
             if inherited:
                 group_clips[node.id] = tuple(inherited)
         self.group_clips = group_clips
-        passes = list(leaves)
-        for leaf in leaves:
-            node = leaf.node
-            if node.extrusion is None or node.extrusion.offset == Vec2():
-                continue
-            # Only a timing-color partition is face-specific. User clip masks
-            # still cut the entire extruded object.
-            side = replace(node, material=None, shader_paint=None, material_effects=(),
-                           clip=None if isinstance(node.clip, _LyricPaintClip) else node.clip)
-            passes.append(_ExtrusionSide(side, leaf.parents, leaf.start, leaf.end, leaf.evaluator))
-        self.leaves = tuple(sorted(passes, key=lambda leaf: (
-            leaf.node.layer + sum(p.layer for p in leaf.parents),
-            0 if isinstance(leaf, _ExtrusionSide) else 1,
-        )))
-        self.has_materials = any(leaf.node.material_effects for leaf in self.leaves)
-        self._cache: OrderedDict[tuple[object, ...], _CachedCoverage] = (
-            OrderedDict()
+        order = paint_order(branches, local=deferred) if branches else array("I")
+        self.leaves: Sequence[SceneLeaf] = (
+            RowPasses(blocks, order, self._evaluator) if deferred else
+            tuple(side(leaves[i >> 1]) if i & 1 else leaves[i >> 1] for i in order)
         )
-        self._paint_leaf: SceneLeaf | None = None
-        self._paint_variants: dict[tuple[object, ...], DrawCommand] = {}
-        self._bytes = 0
-        self._outlines: OrderedDict[tuple[object, ...], tuple[VectorPath, int]] = OrderedDict()
-        self._outline_points = 0
-        self._limit = cache_bytes
-        self.resolution = (scene.document.meta.res_x, scene.document.meta.res_y)
-        self.end = max((leaf.end for leaf in leaves), default=0.0)
+        self.has_materials = has_materials or any(leaf.node.material_effects for leaf in leaves)
+        self.end = max(end, max((leaf.end for leaf in leaves), default=0.0))
+        vars(self).pop("_lifetime_index", None)
+
+    def _ensure_materialized(self) -> None:
+        if self._planned_rows:
+            self._evaluator._materialize_all_planned()
+            self._build_leaves()
 
     @property
     def cached_bytes(self) -> int:
         return self._bytes
 
     @cached_property
-    def _lifetime_index(self) -> tuple[list[int], list[tuple[float, float]]]:
-        # Adjacent leaves in this tree have nearby start times. Each internal
-        # node bounds its entire subtree, including long-lived overlays.
-        order = sorted(range(len(self.leaves)), key=lambda i: self.leaves[i].start)
-        count = len(order)
-        bounds = [(0.0, 0.0)] * count + [(self.leaves[i].start, self.leaves[i].end) for i in order]
-        for parent in range(count - 1, 0, -1):
-            left, right = bounds[2 * parent], bounds[2 * parent + 1]
-            bounds[parent] = min(left[0], right[0]), max(left[1], right[1])
-        return order, bounds
+    def _lifetime_index(self) -> LifetimeIndex:
+        if isinstance(self.leaves, RowPasses):
+            return LifetimeIndex(self.leaves.windows())
+        return LifetimeIndex((leaf.start, leaf.end) for leaf in self.leaves)
 
     def active_orders(self, time: float) -> list[int]:
-        order, bounds = self._lifetime_index
-        pending = [1] if order else []
-        active: list[int] = []
-        while pending:
-            index = pending.pop()
-            start, end = bounds[index]
-            if start <= time < end:
-                if index >= len(order):
-                    active.append(order[index - len(order)])
-                else:
-                    pending.extend((2 * index, 2 * index + 1))
-        active.sort()
-        return active
+        self._ensure_materialized()
+        return self._lifetime_index.query(time)
+
+    def window_orders(self, start: float, end: float) -> range | list[int]:
+        if start == 0 and self.end <= end:
+            return range(len(self.leaves))
+        return self._lifetime_index.query(start, end)
 
     def at(self, time: float) -> tuple[DrawCommand, ...]:
         finite(time)
@@ -268,6 +355,16 @@ class HookDrawResolver:
         return tuple(result)
 
     def draw_at(self, leaf: SceneLeaf, time: float) -> DrawCommand | None:
+        sampled = self.sample_leaf(leaf, time)
+        if sampled is None:
+            return None
+        return self.draw_sample(sampled)
+
+    def draw_sample(self, sampled: SampledLeaf) -> DrawCommand:
+        draw = self.draw_state(sampled.leaf, sampled.state, sampled.clip)
+        return replace(draw, inherited_clips=sampled.inherited) if sampled.inherited else draw
+
+    def sample_leaf(self, leaf: SceneLeaf, time: float) -> SampledLeaf | None:
         if len(self._states) >= 4096:
             self._states.clear()
         state = self._evaluator._at(leaf.node.id, time, self._states)
@@ -290,30 +387,32 @@ class HookDrawResolver:
             if path is None:
                 return None
             leaf = replace(leaf, node=replace(node, path=path, deform=None))
-        draw = self.draw_state(leaf, state, clip)
-        return replace(draw, inherited_clips=tuple(inherited)) if inherited else draw
+        return SampledLeaf(leaf, state, clip, tuple(inherited))
 
     def _coverage_path(self, node: TextObject | PathObject) -> VectorPath | None:
         if isinstance(node.shader_paint, ContourStroke):
             return None
         if isinstance(node, PathObject):
             return node.path
+        return self._text_outline(node).path
+
+    def _text_outline(self, node: TextObject) -> _GlyphOutline:
+        if _glyph_outline is _DEFAULT_GLYPH_OUTLINE:
+            return _cached_text_outline(node)
         key = _text_key(node)
         cached = self._outlines.get(key)
         if cached is not None:
             self._outlines.move_to_end(key)
-            return cached[0]
-        path = outline_text(node, max_points=200_000).path
-        # Face, outline and glow masks use the same local glyph outline.
-        # Bound retained geometry by control points, including on small caches.
-        budget = min(32_768, self._limit // 256)
-        if path is not None and 0 < (points := path.point_count) <= budget:
-            while self._outline_points + points > budget:
-                _, (_, removed) = self._outlines.popitem(last=False)
-                self._outline_points -= removed
-            self._outlines[key] = path, points
-            self._outline_points += points
-        return path
+            return cached
+        outline = _GlyphOutline(_glyph_outline(node, 200_000)[2])
+        budget = min(512 * 1024, self._limit // 16)
+        if 0 < (size := len(outline.data)) <= budget:
+            while self._outline_bytes + size > budget:
+                _, removed = self._outlines.popitem(last=False)
+                self._outline_bytes -= len(removed.data)
+            self._outlines[key] = outline
+            self._outline_bytes += size
+        return outline
 
     def draw_state(
         self, leaf: SceneLeaf, state: VisualState, clip: GpuClip | None, *,

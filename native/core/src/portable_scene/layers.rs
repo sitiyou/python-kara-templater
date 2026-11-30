@@ -1,0 +1,1009 @@
+//! Compile ordered motion channels on nested visual layers.
+pub(super) mod authored;
+pub(super) use authored::Program as Animation;
+mod capture;
+mod packed;
+pub(super) use packed::unpack;
+mod channels;
+use channels::{BORDER, FILL, GEOMETRY, OPACITY, OUTLINE, POSITION, SCALE, SKEW};
+pub(super) mod fold;
+mod world;
+use super::{Curve, Draw, Programs, Result};
+use crate::timeline::seconds;
+use serde::Deserialize;
+use std::{collections::HashMap, rc::Rc};
+
+fn one() -> f64 {
+    1.
+}
+fn unit() -> [f64; 2] {
+    [1., 1.]
+}
+fn white() -> [f64; 3] {
+    [1.; 3]
+}
+fn hold() -> bool {
+    true
+}
+
+#[derive(Clone, Deserialize, PartialEq)]
+#[serde(default)]
+pub(super) struct Pose {
+    pub position: [f64; 2],
+    pub scale: [f64; 2],
+    pub skew: [f64; 2],
+    pub rotation: f64,
+    pub opacity: f64,
+    pub border: f64,
+    pub fill: [f64; 3],
+    pub outline: [f64; 3],
+}
+impl Default for Pose {
+    fn default() -> Self {
+        Self {
+            position: [0.; 2],
+            scale: unit(),
+            skew: [0.; 2],
+            rotation: 0.,
+            opacity: one(),
+            border: 0.,
+            fill: white(),
+            outline: [0.; 3],
+        }
+    }
+}
+impl Pose {
+    fn geometry(&self) -> [f64; 8] {
+        [
+            self.position[0],
+            self.position[1],
+            self.scale[0],
+            self.scale[1],
+            self.skew[0],
+            self.skew[1],
+            self.rotation,
+            self.opacity,
+        ]
+    }
+    fn validate(&self) -> Result<()> {
+        if !(0. ..=1.).contains(&self.opacity)
+            || !self
+                .geometry()
+                .iter()
+                .chain([&self.border])
+                .all(|v| (*v as f32).is_finite())
+            || self.border < 0.
+            || !self
+                .fill
+                .iter()
+                .chain(&self.outline)
+                .all(|v| (0. ..=1.).contains(v))
+        {
+            return Err("invalid motion layer pose");
+        }
+        Ok(())
+    }
+    fn write(&self, out: &mut Vec<u8>) -> Result<()> {
+        self.validate()?;
+        for v in self
+            .position
+            .into_iter()
+            .chain(self.scale)
+            .chain(self.skew)
+            .chain([self.rotation, self.opacity, self.border])
+            .chain(self.fill)
+            .chain(self.outline)
+        {
+            out.extend((v as f32).to_le_bytes());
+        }
+        Ok(())
+    }
+    fn outer(draw: &Draw) -> Self {
+        let [a, b, c, d, x, y] = draw.transform;
+        let sx = a.hypot(b);
+        let (sy, skew, angle) = if sx == 0. {
+            (c.hypot(d), 0., (-c).atan2(d))
+        } else {
+            let (u, v) = (a / sx, b / sx);
+            (-v * c + u * d, (u * c + v * d) / sx, b.atan2(a))
+        };
+        Self {
+            position: [x, y],
+            scale: [sx, sy],
+            skew: [skew, 0.],
+            rotation: angle.to_degrees(),
+            opacity: draw.opacity,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Call {
+    effect: String,
+    #[serde(default)]
+    options: u32,
+    #[serde(default)]
+    parameters: Vec<f64>,
+    #[serde(deserialize_with = "channels::read")]
+    channels: u32,
+    start: f64,
+    duration: f64,
+    #[serde(default = "hold")]
+    hold: bool,
+    captured: Option<Pose>,
+    #[serde(default)]
+    capture_base: bool,
+    #[serde(default)]
+    capture_at_start: bool,
+    #[serde(default)]
+    samples: Vec<(f64, Pose)>,
+    #[serde(skip)]
+    note_pulse: bool,
+    #[serde(default)]
+    curve: Curve,
+    #[serde(default = "one")]
+    progress_scale: f64,
+    #[serde(default)]
+    progress_offset: f64,
+}
+#[derive(Clone)]
+pub(super) struct Layer {
+    base: Pose,
+    calls: Rc<Vec<Call>>,
+}
+
+// Saved layers can share a local pose and an independently captured schedule.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Definition {
+    base: Option<Pose>,
+    base_values: Option<([f64; 9], u32, u32)>,
+    base_from: Option<usize>,
+    calls: Option<Rc<Vec<Call>>>,
+    calls_from: Option<usize>,
+    timeline: Option<authored::Timeline>,
+    world: Option<world::World>,
+}
+
+// The raw schedule remains alive in the catalog while captures are resolved.
+type Captures = HashMap<([u64; 15], usize), Rc<Layer>>;
+
+impl Definition {
+    fn resolve(
+        self,
+        layers: &[Rc<Layer>],
+        schedules: &[Rc<Vec<Call>>],
+        programs: &[Animation],
+        captures: &mut Captures,
+    ) -> Result<(Rc<Layer>, Rc<Vec<Call>>)> {
+        let base = match (self.base, self.base_values) {
+            (Some(_), Some(_)) => return Err("motion layer cannot set both base and baseValues"),
+            (None, Some(([x, y, sx, sy, kx, ky, rotation, opacity, border], fill, outline))) => {
+                if fill > 0xffffff || outline > 0xffffff {
+                    return Err("motion layer colors must be 24-bit RGB");
+                }
+                let rgb =
+                    |c: u32| [16, 8, 0].map(|shift: u32| f64::from((c >> shift) & 255) / 255.);
+                Some(Pose {
+                    position: [x, y],
+                    scale: [sx, sy],
+                    skew: [kx, ky],
+                    rotation,
+                    opacity,
+                    border,
+                    fill: rgb(fill),
+                    outline: rgb(outline),
+                })
+            }
+            (named, None) => named,
+        };
+        if let Some(world) = self.world {
+            if base.is_some()
+                || self.base_from.is_some()
+                || self.calls.is_some()
+                || self.timeline.is_some()
+                || self.calls_from.is_some()
+            {
+                return Err("a world motion layer supplies its own base and calls");
+            }
+            let layer = world.layer(layers)?;
+            let calls = layer.calls.clone();
+            return Ok((Rc::new(layer), calls));
+        }
+        let base = match (base, self.base_from) {
+            (Some(_), Some(_)) => return Err("motion layer cannot set both base and baseFrom"),
+            (None, Some(i)) => layers
+                .get(i)
+                .ok_or("baseFrom must refer to an earlier motion layer")?
+                .base
+                .clone(),
+            (base, None) => base.unwrap_or_default(),
+        };
+        let declared = match (self.timeline, self.calls) {
+            (Some(_), Some(_)) => return Err("motion layer cannot set both timeline and calls"),
+            (Some(timeline), None) => Some(timeline.calls(programs)?),
+            (None, calls) => calls,
+        };
+        let raw = match (self.calls_from, declared) {
+            (Some(_), Some(_)) => return Err("motion layer cannot set both calls and callsFrom"),
+            (Some(i), None) => schedules
+                .get(i)
+                .ok_or("callsFrom must refer to an earlier motion layer")?
+                .clone(),
+            (None, calls) => calls.unwrap_or_default(),
+        };
+        let [x, y, sx, sy, kx, ky, r, a] = base.geometry();
+        let [fr, fg, fb] = base.fill;
+        let [or, og, ob] = base.outline;
+        let pose = [
+            x,
+            y,
+            sx,
+            sy,
+            kx,
+            ky,
+            r,
+            a,
+            base.border,
+            fr,
+            fg,
+            fb,
+            or,
+            og,
+            ob,
+        ]
+        .map(f64::to_bits);
+        let schedule = if raw.is_empty() {
+            0
+        } else {
+            Rc::as_ptr(&raw) as usize
+        };
+        let layer = match captures.entry((pose, schedule)) {
+            std::collections::hash_map::Entry::Occupied(e) => e.get().clone(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                let calls = capture::resolve(&base, raw.clone())?;
+                e.insert(Rc::new(Layer { base, calls })).clone()
+            }
+        };
+        Ok((layer, raw))
+    }
+}
+
+impl Definition {
+    pub(super) fn standalone(self, programs: &[Animation]) -> Result<Layer> {
+        Ok(Rc::unwrap_or_clone(
+            self.resolve(&[], &[], programs, &mut Captures::new())?.0,
+        ))
+    }
+}
+
+pub(super) fn definitions(
+    input: Vec<Definition>,
+    programs: &[Animation],
+) -> Result<Vec<Rc<Layer>>> {
+    let mut schedules = Vec::with_capacity(input.len());
+    let mut layers = Vec::with_capacity(input.len());
+    let mut captures = Captures::with_capacity(input.len());
+    for definition in input {
+        let (layer, calls) = definition.resolve(&layers, &schedules, programs, &mut captures)?;
+        layers.push(layer);
+        schedules.push(calls);
+    }
+    Ok(layers)
+}
+
+impl Layer {
+    pub(super) fn static_pose(base: Pose) -> Rc<Self> {
+        Rc::new(Self {
+            base,
+            calls: Rc::default(),
+        })
+    }
+
+    pub(super) fn from_timeline(
+        base: Pose,
+        timeline: authored::Timeline,
+        programs: &[Animation],
+    ) -> Result<Rc<Self>> {
+        let raw = timeline.calls(programs)?;
+        let calls = capture::resolve(&base, raw)?;
+        Ok(Rc::new(Self { base, calls }))
+    }
+
+    pub(super) fn writes_colors(&self) -> bool {
+        self.calls
+            .iter()
+            .any(|c| c.channels & (FILL | OUTLINE) != 0)
+    }
+    pub(super) fn static_transform(&self) -> Result<Option<(crate::affine::Pose, f64)>> {
+        let p = &self.base;
+        if !(0. ..=1.).contains(&p.opacity) {
+            return Err("invalid group opacity");
+        }
+        if self
+            .calls
+            .iter()
+            .any(|c| c.duration <= 0. || c.channels & !GEOMETRY != 0)
+        {
+            return Err(
+                "group motion requires positive duration and transform or opacity channels",
+            );
+        }
+        let pose = crate::affine::State::from([
+            p.position[0],
+            p.position[1],
+            p.scale[0],
+            p.scale[1],
+            p.skew[0],
+            p.skew[1],
+            p.rotation,
+            p.opacity,
+        ]);
+        Ok(self.calls.is_empty().then(|| (pose.matrix(), p.opacity)))
+    }
+
+    pub(super) fn append_draw(draw: &mut Draw, layers: &mut Vec<Rc<Self>>) -> Result<()> {
+        let outer = Pose::outer(draw);
+        let mut basis = Self {
+            base: outer,
+            calls: Rc::default(),
+        };
+        let Some(motion) = draw.motion.take() else {
+            layers.push(Rc::new(basis));
+            return Ok(());
+        };
+        let make_call =
+            |effect, parameters, start: Option<f64>, duration: Option<f64>, curve| Call {
+                effect,
+                parameters,
+                start: start.unwrap_or(draw.first),
+                duration: duration.unwrap_or(draw.stop - draw.first),
+                channels: GEOMETRY,
+                curve,
+                captured: None,
+                capture_base: false,
+                capture_at_start: false,
+                samples: Vec::new(),
+                options: 0,
+                hold: true,
+                note_pulse: false,
+                progress_scale: 1.,
+                progress_offset: 0.,
+            };
+        match motion {
+            super::Motion::DeclaredLayers { .. } => {
+                return Err("unresolved motion layer definitions")
+            }
+            super::Motion::Layers { layers: local } => {
+                layers.push(Rc::new(basis));
+                layers.extend(local);
+            }
+            super::Motion::Glyph {
+                effect,
+                parameters,
+                start,
+                duration,
+            } => {
+                let alpha = basis.base.opacity;
+                basis.base.opacity = 1.;
+                layers.push(Rc::new(basis));
+                let call = make_call(effect, parameters, start, duration, Curve::default());
+                let mut calls = Vec::new();
+                if call.start > draw.first {
+                    // A single glyph shader evaluates p=0 throughout its preroll.
+                    calls.push(Call {
+                        start: draw.first,
+                        duration: call.start - draw.first,
+                        hold: false,
+                        progress_scale: 0.,
+                        ..call.clone()
+                    });
+                }
+                calls.push(call);
+                layers.push(Rc::new(Self {
+                    base: Pose {
+                        opacity: alpha,
+                        ..Default::default()
+                    },
+                    calls: Rc::new(calls),
+                }));
+            }
+            super::Motion::Tween {
+                start,
+                duration,
+                transform,
+                opacity,
+                curve,
+                peak,
+                fast_reveal,
+            } => {
+                let alpha = opacity.unwrap_or(draw.opacity);
+                if !(0. ..1.).contains(&peak) || !(0. ..=1.).contains(&alpha) {
+                    return Err("invalid tween peak or opacity");
+                }
+                let mut params = transform.unwrap_or(draw.transform).to_vec();
+                params.extend([alpha, peak, f64::from(fast_reveal)]);
+                Rc::make_mut(&mut basis.calls).push(make_call(
+                    "AffineTween".into(),
+                    params,
+                    start,
+                    duration,
+                    curve,
+                ));
+                layers.push(Rc::new(basis));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn cue(
+        releases: &[[f64; 3]],
+        flashes: &[(f64, f64, f64, bool)],
+        origin: f64,
+        scale: [f64; 2],
+        rotation: f64,
+    ) -> Option<Rc<Self>> {
+        if releases.is_empty() && flashes.is_empty() {
+            return None;
+        }
+        let mut calls = Vec::with_capacity(releases.len() + flashes.len());
+        let mut add = |effect: &str,
+                       parameters: Vec<f64>,
+                       channels: u32,
+                       start: f64,
+                       duration: f64,
+                       hold: bool| {
+            calls.push(Call {
+                effect: effect.into(),
+                parameters,
+                channels,
+                start,
+                duration,
+                hold,
+                options: 0,
+                captured: None,
+                capture_base: false,
+                capture_at_start: false,
+                samples: vec![],
+                note_pulse: false,
+                curve: Curve::default(),
+                progress_scale: 1.,
+                progress_offset: 0.,
+            });
+        };
+        for &[time, x, y] in releases {
+            add(
+                "Translation",
+                vec![0., 0., -x, -y, 1., 1., 0., 1.],
+                POSITION,
+                time,
+                0.01,
+                true,
+            );
+        }
+        for &(time, duration, alpha, hold) in flashes {
+            if hold {
+                add("Tween", vec![alpha], OPACITY, origin + time, duration, true);
+            } else {
+                add(
+                    "Translation",
+                    vec![0.; 8],
+                    OPACITY,
+                    origin + time,
+                    duration,
+                    false,
+                );
+            }
+        }
+        Some(Rc::new(Self {
+            base: Pose {
+                scale,
+                rotation,
+                ..Default::default()
+            },
+            calls: Rc::new(calls),
+        }))
+    }
+
+    pub(super) fn lamp_exit(end: f64, [duration, dx, dy]: [f64; 3]) -> Rc<Self> {
+        let (effect, channels, parameters) = if dx == 0. && dy == 0. {
+            ("FadeOut", OPACITY, vec![])
+        } else {
+            ("Tween", POSITION | OPACITY, vec![dx, dy, 0.])
+        };
+        Rc::new(Self {
+            base: Pose::default(),
+            calls: Rc::new(vec![Call {
+                effect: effect.into(),
+                channels,
+                parameters,
+                start: end - duration,
+                duration,
+                hold: true,
+                options: 0,
+                captured: None,
+                capture_base: false,
+                capture_at_start: false,
+                samples: vec![],
+                note_pulse: false,
+                curve: Curve::default(),
+                progress_scale: 1.,
+                progress_offset: 0.,
+            }]),
+        })
+    }
+
+    pub(super) fn transitions<'a>(
+        rules: impl Iterator<Item = &'a crate::transitions::preset::Playback>,
+        position: [f64; 2],
+        scale: [f64; 2],
+        rotation: f64,
+    ) -> Option<Rc<Self>> {
+        let calls: Vec<_> = rules
+            .map(|r| {
+                let (effect, parameters, channels) = match r.effect {
+                    "hide" => ("Translation", vec![0.; 8], OPACITY),
+                    "char_drip" => (r.effect, r.parameters.clone(), POSITION | SKEW | OPACITY),
+                    "ZoomPulse" => ("Transform", r.parameters.clone(), POSITION | SCALE),
+                    "ScalePulse" => (r.effect, r.parameters.clone(), POSITION | SCALE),
+                    "stroke_flash" => (r.effect, r.parameters.clone(), OPACITY | BORDER),
+                    "stretch_halo" => (
+                        r.effect,
+                        r.parameters.clone(),
+                        POSITION | SCALE | OPACITY | BORDER,
+                    ),
+                    "glow" | "glow_echo" | "stretch" => {
+                        (r.effect, r.parameters.clone(), POSITION | SCALE | OPACITY)
+                    }
+                    "Slide" => (r.effect, r.parameters.clone(), POSITION | OPACITY),
+                    "FadeIn" | "FadeOut" => (r.effect, Vec::new(), OPACITY),
+                    "assemble_in" | "dissolve_out" => (r.effect, r.parameters.clone(), OPACITY),
+                    _ => (r.effect, r.parameters.clone(), GEOMETRY),
+                };
+                Call {
+                    effect: effect.into(),
+                    parameters,
+                    channels,
+                    start: r.start,
+                    duration: r.duration,
+                    hold: !matches!(r.effect, "hide" | "ScalePulse" | "ZoomPulse"),
+                    options: if r.effect == "ZoomPulse" { 3 } else { 0 },
+                    captured: None,
+                    capture_base: false,
+                    capture_at_start: false,
+                    samples: Vec::new(),
+                    note_pulse: r.effect == "ScalePulse",
+                    curve: Curve::Named(r.rate),
+                    progress_scale: r.progress[1],
+                    progress_offset: r.progress[0],
+                }
+            })
+            .collect();
+        (!calls.is_empty()).then(|| {
+            Rc::new(Self {
+                base: Pose {
+                    position,
+                    scale,
+                    rotation,
+                    ..Pose::default()
+                },
+                calls: Rc::new(calls),
+            })
+        })
+    }
+}
+impl Call {
+    fn validate_capture(&self) -> Result<()> {
+        if self.duration <= 0. {
+            return Err("motion duration must be positive");
+        }
+        if let Some(p) = &self.captured {
+            p.validate()?;
+        }
+        if self.capture_base && (self.captured.is_some() || !self.samples.is_empty()) {
+            return Err("captureBase cannot be combined with an explicit capture");
+        }
+        if (self.effect == "SamplePose") == self.samples.is_empty()
+            || !self.samples.is_empty() && (self.captured.is_some() || !self.parameters.is_empty())
+        {
+            return Err("SamplePose requires timed poses and no separate capture or parameters");
+        }
+        for (i, (t, p)) in self.samples.iter().enumerate() {
+            if i > 0 && *t <= self.samples[i - 1].0 {
+                return Err("sample times must increase");
+            }
+            p.validate()?;
+        }
+        Ok(())
+    }
+
+    fn has_capture(&self) -> bool {
+        self.capture_base || self.captured.is_some() || !self.samples.is_empty()
+    }
+
+    fn capture_at<'a>(&'a self, time: f64, base: &'a Pose) -> Option<&'a Pose> {
+        if self.capture_base {
+            return Some(base);
+        }
+        if self.samples.is_empty() {
+            return self.captured.as_ref();
+        }
+        let n = self.samples.partition_point(|(t, _)| seconds(*t) <= time);
+        Some(&self.samples[n.saturating_sub(1)].1)
+    }
+
+    fn write(
+        &self,
+        programs: &mut Programs,
+        time: f64,
+        base: &Pose,
+        out: &mut Vec<u8>,
+    ) -> Result<()> {
+        let channels = self.channels;
+        let opts = if self.effect == "Tween" {
+            channels
+        } else {
+            self.options
+        };
+        let expected = match self.effect.as_str() {
+            "FadeIn" | "FadeOut" | "SamplePose" => 0,
+            "Jump" | "stroke_flash" => 2,
+            "ScalePulse" | "Slide" => 4,
+            "DriftOut" => 6,
+            "CurveIn" | "Translation" => 8,
+            "Transform" => {
+                if opts & 2 == 0 {
+                    8
+                } else {
+                    11
+                }
+            }
+            "AffineTween" => 9,
+            "Tween" => [2, 2, 2, 1, 1, 1, 3, 3]
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| channels & (1 << i) != 0)
+                .map(|(_, n)| *n)
+                .sum(),
+            other if programs.modules.contains_key(other) => self.parameters.len(),
+            other => super::glyph_args(other)?,
+        };
+        if self.parameters.len() != expected
+            || self.parameters.iter().any(|&v| !(v as f32).is_finite())
+        {
+            return Err("invalid layer motion parameters");
+        }
+        let id = programs.id(&self.effect, opts)?;
+        let captured = self.capture_at(time, base);
+        for n in [id, channels, u32::from(captured.is_some()), expected as u32] {
+            out.extend(n.to_le_bytes());
+        }
+        for v in [
+            self.start,
+            self.duration,
+            self.progress_scale,
+            self.progress_offset,
+        ] {
+            out.extend(v.to_le_bytes());
+        }
+        for &v in &self.parameters {
+            out.extend((v as f32).to_le_bytes());
+        }
+        if let Some(p) = captured {
+            p.write(out)?;
+        }
+        self.curve.write(out)
+    }
+}
+
+// Catalog geometry can bound a composed draw when one local basis moves
+// over the current interval. Unsupported compositions retain full-canvas coverage.
+pub(super) fn envelope(layers: &[Rc<Layer>], draw: &Draw, time: f64) -> Result<Vec<u8>> {
+    use crate::affine::{Pose as Matrix, State};
+    let mut outer = Matrix::from(draw.transform);
+    let mut inner = Matrix::from(super::identity());
+    let mut motion = None;
+    for layer in layers {
+        let mut base = layer.base.geometry();
+        let mut active = None;
+        for call in layer.calls.iter() {
+            let mask = call.channels & 15;
+            if seconds(time - call.start) < 0. || mask == 0 {
+                continue;
+            }
+            if !call.has_capture()
+                && matches!(
+                    call.effect.as_str(),
+                    "transition_fade" | "assemble_in" | "dissolve_out"
+                )
+            {
+                continue;
+            }
+            let done = time >= seconds(call.start + call.duration);
+            if done && !call.hold {
+                continue;
+            }
+            if call.progress_offset < 0.
+                || call.progress_scale < 0.
+                || call.progress_offset + call.progress_scale > 1.
+            {
+                return Ok(Vec::new());
+            }
+            let endpoint = done
+                && call.progress_offset + call.progress_scale == 1.
+                && !matches!(call.curve, Curve::Named(super::Rate::Jump));
+            // An uncaptured entrance returns its incoming geometry at the endpoint,
+            // even when an earlier call on the same layer is still in flight.
+            if endpoint
+                && !call.has_capture()
+                && (matches!(call.effect.as_str(), "tilt_pop" | "utopia_in")
+                    || matches!(
+                        call.effect.as_str(),
+                        "spin_flip" | "char_drip" | "glow" | "stretch" | "Slide"
+                    ) && call.parameters.get(2).is_some_and(|v| *v != 0.))
+            {
+                continue;
+            }
+            let captured = call
+                .capture_at(time, &layer.base)
+                .map_or(base, Pose::geometry);
+            if active.is_some() {
+                if mask != 15 || !call.has_capture() {
+                    return Ok(Vec::new());
+                }
+                active = None;
+            }
+            // A held glyph pose is fixed over this entire window. Later captures can
+            // overwrite only some of its channels before the next moving effect.
+            if endpoint && layer.calls.iter().any(Call::has_capture) {
+                if let Some(pose) = crate::affine::glyph::sample(
+                    &call.effect,
+                    State::from(captured),
+                    1.,
+                    &call.parameters,
+                ) {
+                    for (i, bit) in [1, 1, 2, 2, 4, 4, 8].into_iter().enumerate() {
+                        if mask & bit != 0 {
+                            base[i] = pose.values()[i];
+                        }
+                    }
+                    continue;
+                }
+            }
+            let particle = crate::particles::arity(&call.effect).is_some();
+            let particle_channels = if matches!(
+                call.effect.as_str(),
+                "particle_ring" | "particle_note" | "particle_twinkle"
+            ) {
+                3
+            } else {
+                11
+            };
+            let bounded_particle =
+                particle && mask & particle_channels == particle_channels && base == captured;
+            let bounded_slide = call.effect == "Slide"
+                && mask == 1
+                && base == captured
+                && call.parameters.len() == 4
+                && matches!(call.curve, Curve::Named(_));
+            let bounded_shear = call.effect == "char_drip" && mask == 5 && base == captured;
+            if !bounded_slide
+                && !bounded_shear
+                && !bounded_particle
+                && ((mask != 15
+                    && !(matches!(
+                        call.effect.as_str(),
+                        "ScalePulse" | "glow" | "glow_echo" | "stretch" | "stretch_halo"
+                    ) && mask == 3
+                        && base[4..7] == captured[4..7]))
+                    || !matches!(
+                        call.effect.as_str(),
+                        "utopia_in"
+                            | "tilt_pop"
+                            | "spin_flip"
+                            | "glow"
+                            | "glow_echo"
+                            | "stretch"
+                            | "stretch_halo"
+                            | "ScalePulse"
+                    ))
+            {
+                return Ok(Vec::new());
+            }
+            active = Some((call, captured));
+        }
+        if let Some(active) = active {
+            if motion.replace(active).is_some() {
+                return Ok(Vec::new());
+            }
+        } else {
+            let m = State::from(base).matrix();
+            if motion.is_some() {
+                inner = inner.compose(m);
+            } else {
+                outer = outer.compose(m);
+            }
+        }
+    }
+    if let Some((call, base)) = motion {
+        if call.effect == "Slide" {
+            let local = State::from(base).matrix();
+            let shifted = Matrix {
+                x: local.x + call.parameters[0],
+                y: local.y + call.parameters[1],
+                ..local
+            };
+            let mut result = 1u32.to_le_bytes().to_vec();
+            result.extend(2u32.to_le_bytes());
+            for pose in [local, shifted] {
+                for value in outer.compose(pose).compose(inner).values() {
+                    result.extend(value.to_le_bytes());
+                }
+            }
+            result.extend(1f64.to_le_bytes());
+            return Ok(result);
+        }
+        return super::glyph_envelope(
+            &call.effect,
+            &call.parameters,
+            base,
+            outer.values(),
+            inner.values(),
+        );
+    }
+    let mut out = 1u32.to_le_bytes().repeat(2);
+    for v in outer.values().into_iter().chain([0.]) {
+        out.extend(v.to_le_bytes());
+    }
+    Ok(out)
+}
+
+// A complete isolated note is affine on either side of its attack peak.
+// Interpolating its two world-space matrices also avoids per-frame composition.
+pub(super) fn note_tween(
+    layers: &[Rc<Layer>],
+    draw: &Draw,
+    time: f64,
+) -> Option<([f64; 6], super::Motion)> {
+    use crate::affine::{Pose as Matrix, State};
+    let mut base = Matrix::from(draw.transform);
+    let mut peak = base;
+    let mut active = None;
+    for layer in layers {
+        let b = &layer.base;
+        if b.opacity != 1. {
+            return None;
+        }
+        let local = State::from([
+            b.position[0],
+            b.position[1],
+            b.scale[0],
+            b.scale[1],
+            b.skew[0],
+            b.skew[1],
+            b.rotation,
+            b.opacity,
+        ])
+        .matrix();
+        base = base.compose(local);
+        peak = peak.compose(local);
+        for call in layer.calls.iter() {
+            if seconds(time - call.start) < 0. {
+                continue;
+            }
+            if time >= seconds(call.start + call.duration) {
+                // The catalog entrances are identities at their held endpoints.
+                if !call.hold
+                    || !call.has_capture()
+                        && call.progress_offset + call.progress_scale == 1.
+                        && !matches!(call.curve, Curve::Named(super::Rate::Jump))
+                        && (matches!(call.effect.as_str(), "utopia_in" | "tilt_pop" | "FadeIn")
+                            || matches!(
+                                call.effect.as_str(),
+                                "spin_flip" | "char_drip" | "glow" | "stretch" | "Slide"
+                            ) && call.parameters.get(2).is_some_and(|v| *v != 0.))
+                {
+                    continue;
+                }
+            }
+            if !call.note_pulse
+                || active.is_some()
+                || call.progress_offset != 0.
+                || call.progress_scale != 1.
+            {
+                return None;
+            }
+            let &[px, py, size, _] = call.parameters.as_slice() else {
+                return None;
+            };
+            peak = peak.compose(Matrix::from([
+                size,
+                0.,
+                0.,
+                size,
+                px - size * px,
+                py - size * py,
+            ]));
+            active = Some(call);
+        }
+    }
+    let call = active?;
+    Some((
+        base.values(),
+        super::Motion::Tween {
+            start: Some(call.start),
+            duration: Some(call.duration),
+            transform: Some(peak.values()),
+            opacity: Some(draw.opacity),
+            curve: Curve::Named(super::Rate::Linear),
+            peak: call.parameters[3],
+            fast_reveal: false,
+        },
+    ))
+}
+
+pub(super) fn contains_note(layers: &[Rc<Layer>]) -> bool {
+    layers.iter().any(|l| l.calls.iter().any(|c| c.note_pulse))
+}
+
+pub(super) fn windows(layers: &[Rc<Layer>], visible: &[[f64; 2]]) -> Result<Vec<[f64; 2]>> {
+    if layers.is_empty() {
+        return Err("empty motion layers");
+    }
+    let mut boundaries = Vec::new();
+    for layer in layers {
+        layer.base.validate()?;
+        for call in layer.calls.iter() {
+            call.validate_capture()?;
+            boundaries.extend(call.samples.iter().map(|(t, _)| seconds(*t)));
+            boundaries.extend([seconds(call.start), seconds(call.start + call.duration)]);
+        }
+    }
+    boundaries.sort_unstable_by(f64::total_cmp);
+    boundaries.dedup();
+    let mut result = Vec::new();
+    for &[lo, hi] in visible {
+        let first = boundaries.partition_point(|t| *t <= lo);
+        let stop = boundaries.partition_point(|t| *t < hi);
+        let mut prev = lo;
+        for &t in &boundaries[first..stop] {
+            result.push([prev, t]);
+            prev = t;
+        }
+        result.push([prev, hi]);
+    }
+    Ok(result)
+}
+
+pub(super) fn encode(
+    layers: &[Rc<Layer>],
+    draw: &Draw,
+    time: f64,
+    programs: &mut Programs,
+) -> Result<Vec<u8>> {
+    let outer = draw.transform != super::identity() || draw.opacity != 1.;
+    let mut out = 3u32.to_le_bytes().to_vec();
+    out.extend(((layers.len() + usize::from(outer)) as u32).to_le_bytes());
+    if outer {
+        Pose::outer(draw).write(&mut out)?;
+        out.extend(0u32.to_le_bytes());
+    }
+    for layer in layers {
+        layer.base.write(&mut out)?;
+        let position = out.len();
+        out.extend(0u32.to_le_bytes());
+        let mut count = 0u32;
+        for call in layer.calls.iter() {
+            if seconds(time - call.start) >= 0.
+                && (call.hold || time < seconds(call.start + call.duration))
+            {
+                call.write(programs, time, &layer.base, &mut out)?;
+                count += 1;
+            }
+        }
+        out[position..position + 4].copy_from_slice(&count.to_le_bytes());
+    }
+    Ok(out)
+}

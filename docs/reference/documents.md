@@ -12,7 +12,7 @@ Related guides: [Import timed lyrics](../guides/documents.md) · [Core concepts]
 
 ## CueMarker
 
-*dataclass* · [Source](../../kara_templater/document_text.py#L73)
+*dataclass* · [Source](../../kara_templater/document_text.py#L74)
 
 A non-executable cue anchor with ID, preset key, decoded body offset, and inline/independent placement.
 
@@ -47,7 +47,7 @@ CueMarker.markup() -> str
 
 ## Document
 
-*dataclass* · [Source](../../kara_templater/ass.py#L207)
+*dataclass* · [Source](../../kara_templater/ass.py#L137)
 
 An ordered ASS record collection with optional structured lyric sources.
 
@@ -163,7 +163,7 @@ Document.text_at(
 
 ## DocumentLyrics
 
-*dataclass* · [Source](../../kara_templater/document_lyrics.py#L96)
+*dataclass* · [Source](../../kara_templater/document_lyrics.py#L83)
 
 A decoded body/ruby projection with source mappings and ordered lyric units.
 
@@ -189,7 +189,7 @@ DocumentLyrics(
 
 ## DocumentText
 
-*dataclass* · [Source](../../kara_templater/document_text.py#L118)
+*dataclass* · [Source](../../kara_templater/document_text.py#L119)
 
 A source-preserving decoded ASS text view with tokens, appearance runs, karaoke tags, cues, and issues.
 
@@ -266,7 +266,7 @@ EventOrigin(
 
 ## Line
 
-*dataclass* · [Source](../../kara_templater/ass.py#L139)
+*dataclass* · [Source](../../kara_templater/ass.py#L73)
 
 An ASS Dialogue or Comment event with millisecond start/end times and preserved extra fields.
 
@@ -317,7 +317,7 @@ Line.serialize() -> str
 
 ## LyricMapping
 
-*dataclass* · [Source](../../kara_templater/document_lyrics.py#L9)
+*dataclass* · [Source](../../kara_templater/document_lyrics.py#L11)
 
 One unchanged text slice from the original decoded text into a component.
 
@@ -341,7 +341,7 @@ LyricMapping(
 
 ## LyricSegment
 
-*dataclass* · [Source](../../kara_templater/document_lyrics.py#L31)
+*dataclass* · [Source](../../kara_templater/document_lyrics.py#L33)
 
 One absolute-seconds timing interval and its optional RubyText, retaining source text bounds.
 
@@ -367,7 +367,7 @@ LyricSegment(
 
 ## LyricUnit
 
-*dataclass* · [Source](../../kara_templater/document_lyrics.py#L44)
+*dataclass* · [Source](../../kara_templater/document_lyrics.py#L46)
 
 A decoded body range and its ordered timing segments.
 
@@ -395,7 +395,7 @@ LyricUnit(
 
 ## Record
 
-*class* · [Source](../../kara_templater/ass.py#L14)
+*class* · [Source](../../kara_templater/ass.py#L16)
 
 Script metadata with attribute access to keys such as res_x and res_y.
 
@@ -412,7 +412,7 @@ Example: `Record(res_x=1280, res_y=720)`.
 
 ## RubyText
 
-*dataclass* · [Source](../../kara_templater/document_lyrics.py#L19)
+*dataclass* · [Source](../../kara_templater/document_lyrics.py#L21)
 
 A reading text view with mappings back to source text and join/break/spill mode.
 
@@ -461,7 +461,7 @@ SourceRef(
 
 ## Style
 
-*dataclass* · [Source](../../kara_templater/ass.py#L70)
+*dataclass* · [Source](../../kara_templater/ass.py#L43)
 
 An ASS style with typed font/layout fields and preserved raw style columns.
 
@@ -520,7 +520,7 @@ Style.serialize() -> str
 
 ## TextAppearance
 
-*dataclass* · [Source](../../kara_templater/document_text.py#L33)
+*dataclass* · [Source](../../kara_templater/document_text.py#L34)
 
 The active style and resolved RGB channel colors for a text run.
 
@@ -550,7 +550,7 @@ TextAppearance(
 
 ## TextIssue
 
-*dataclass* · [Source](../../kara_templater/document_text.py#L105)
+*dataclass* · [Source](../../kara_templater/document_text.py#L106)
 
 A source offset and diagnostic message for text semantics a binder may reject.
 
@@ -576,7 +576,7 @@ TextIssue(
 
 ## TextRun
 
-*dataclass* · [Source](../../kara_templater/document_text.py#L48)
+*dataclass* · [Source](../../kara_templater/document_text.py#L49)
 
 A half-open decoded text range with its resolved appearance.
 
@@ -602,7 +602,7 @@ TextRun(
 
 ## TextToken
 
-*dataclass* · [Source](../../kara_templater/document_text.py#L21)
+*dataclass* · [Source](../../kara_templater/document_text.py#L22)
 
 An original literal or override token with its source Text-string offset.
 
@@ -626,7 +626,7 @@ TextToken(
 
 ## TimedTextSpan
 
-*dataclass* · [Source](../../kara_templater/document_text.py#L375)
+*dataclass* · [Source](../../kara_templater/document_text.py#L264)
 
 Source text offsets and absolute timing intervals, including zero duration.
 
@@ -652,7 +652,7 @@ TimedTextSpan(
 
 ## TimingTag
 
-*dataclass* · [Source](../../kara_templater/document_text.py#L61)
+*dataclass* · [Source](../../kara_templater/document_text.py#L62)
 
 A decoded karaoke timing tag at a text offset.
 
@@ -676,7 +676,7 @@ TimingTag(
 
 ## parse_document_lyrics
 
-*function* · [Source](../../kara_templater/document_lyrics.py#L144)
+*function* · [Source](../../kara_templater/document_lyrics.py#L127)
 
 Project text|ruby and # continuations; all timing times remain absolute.
 
@@ -695,7 +695,7 @@ parse_document_lyrics(
 
 ## read_document_text
 
-*function* · [Source](../../kara_templater/document_text.py#L229)
+*function* · [Source](../../kara_templater/document_text.py#L214)
 
 Bind one event's text while preserving every original byte of its text.
 

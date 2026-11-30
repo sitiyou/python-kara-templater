@@ -4,10 +4,11 @@ An override receives the entire ordered sequence and returns placements. Local
 variables are sufficient for custom rotation, lead resets and exceptional lines.
 """
 
-from bisect import bisect_right
+from array import array
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from .. import _core
 from ..document_text import CueMarker
 from ..geometry import Box, Vec2, finite
 from ..scene import Lifetime
@@ -97,66 +98,22 @@ class LineLayoutRequest:
         )
 
 
-def _adaptive_windows(
-    old: LineLayoutRequest, before: Lifetime, new: LineLayoutRequest, after: Lifetime, lane_gap: float = 0,
-) -> tuple[Lifetime, Lifetime]:
-    left, right = old.required_display.end, new.required_display.start
-    if left > right:
+def _line_fields(line: LineLayoutRequest) -> tuple[float, ...]:
+    required = line.required_display
+    return (
+        line.timing.start, line.timing.end, required.start, required.end,
+        line.requested_display.start, line.requested_display.end, line.entrance,
+        line.exit, line.lead, line._adaptive_handoff,
+    )
+
+
+def _row_overlap(old: LineLayoutRequest, new: LineLayoutRequest) -> ValueError:
+    message = f"{new.id}: required window overlaps {old.id} on the same row"
+    if new._adaptive_handoff:
         cues = ", ".join(cue.id for line in (old, new) for cue in line.cues)
         detail = f"; cues: {cues}" if cues else ""
-        raise ValueError(f"{new.id}: required window overlaps {old.id} on the same row "
-                         f"({left:.3f}s > {right:.3f}s{detail})")
-    if before.end + lane_gap <= after.start:
-        return before, after
-    available = new.timing.start - old.timing.end
-    motion = old.exit + new.entrance
-    if available < motion:
-        desired = old.timing.end + available * old.exit / motion
-    else:
-        desired = min(before.end, new.timing.start - new.entrance)
-    # A real cue or an independently timed effect can constrain either side.
-    boundary = max(left, min(right, desired))
-    end = min(before.end, boundary)
-    start = max(after.start, boundary)
-    # Preserve an optional lane gap only from spare preview before the entry.
-    start = max(start, min(right, new.timing.start - new.entrance, end + lane_gap))
-    return Lifetime(before.start, end), Lifetime(start, after.end)
-
-
-def _cross_track_handoff(
-    old: LineLayoutRequest,
-    before: Lifetime,
-    new: LineLayoutRequest,
-    after: Lifetime,
-    lane_gap: float = 0,
-) -> tuple[Lifetime, Lifetime]:
-    """Shorten optional display padding between two spatially overlapping tracks."""
-    left, right = old.required_display.end, new.required_display.start
-    if left > right:
-        return before, after
-    if before.end + lane_gap <= after.start:
-        return before, after
-    if old._adaptive_handoff or new._adaptive_handoff:
-        available = new.timing.start - old.timing.end
-        motion = old.exit + new.entrance
-        if available < motion and motion > 0:
-            desired = old.timing.end + available * old.exit / motion
-            boundary = max(left, min(right, desired))
-            end = min(before.end, boundary)
-            start = max(after.start, boundary)
-            return Lifetime(before.start, end), Lifetime(start, after.end)
-        old_exit_end = max(left, old.timing.end + old.exit)
-        new_entry_start = min(right, new.timing.start - new.entrance)
-        if new_entry_start >= old_exit_end:
-            gap = min(lane_gap, new_entry_start - old_exit_end)
-            end = max(old_exit_end, min(before.end, new_entry_start - gap))
-            start = max(after.start, min(right, new_entry_start, end + gap))
-            return Lifetime(before.start, end), Lifetime(start, after.end)
-        return _adaptive_windows(old, before, new, after, lane_gap)
-    gap = min(lane_gap, right - left)
-    end = max(left, min(before.end, after.start - gap))
-    start = max(after.start, min(right, end + gap))
-    return Lifetime(before.start, end), Lifetime(start, after.end)
+        message += f" ({old.required_display.end:.3f}s > {new.required_display.start:.3f}s{detail})"
+    return ValueError(message)
 
 
 @dataclass(frozen=True)
@@ -238,29 +195,16 @@ def _lane_distances(
     body: float, clearance: float, *, from_bottom: bool = False,
 ) -> dict[str, float]:
     """Pack co-visible measured boxes outward from one edge, across page handoffs."""
-    lanes: dict[int, list[Placement]] = {}
+    batch = array("d")
+    ids: list[str] = []
     for placement in placements:
-        if placement.row is not None:
-            lanes.setdefault(placement.row, []).append(placement)
-    offsets: dict[str, float] = {}
-    earlier: list[tuple[int, list[Placement], list[float]]] = []
-    for slot in range(max(rows, max(lanes, default=-1) + 1)):
-        row = rows - 1 - slot if from_bottom and slot < rows else slot
-        current = sorted(lanes.get(row, ()), key=lambda p: p.display.start)
-        for item in current:
-            distances: list[float] = []
-            for prior_slot, peers, ends in earlier:
-                skipped = slot - prior_slot - 1
-                index = bisect_right(ends, item.display.start)
-                while index < len(peers) and peers[index].display.start < item.display.end:
-                    peer = peers[index]
-                    distances.append(offsets[peer.id] + extents[peer.id]
-                                     + clearance + skipped * (body + clearance))
-                    index += 1
-            offsets[item.id] = max(distances, default=slot * (body + clearance))
-        if current:
-            earlier.append((slot, current, [p.display.end for p in current]))
-    return offsets
+        row = placement.row
+        if row is None:
+            continue
+        slot = rows - 1 - row if from_bottom and row < rows else row
+        batch.extend((slot, placement.display.start, placement.display.end, extents[placement.id]))
+        ids.append(placement.id)
+    return dict(zip(ids, _core.lane_distances(batch, body, clearance), strict=True))
 
 
 type _Alignment = Literal["left", "center", "right"]
@@ -354,64 +298,24 @@ class Layout:
         ):
             raise ValueError("layout lines must be in timing order")
         result: list[Placement] = []
-        occupied: dict[int, int] = {}
-        next_row = 0
-        latest_end: float | None = None
-        origin = self.position or Vec2(context.region.left, context.region.top)
+        batch = array("d")
         for line in lines:
-            if (self.reset_on_lead and line.lead) or (
-                self.reset_after is not None
-                and latest_end is not None
-                and line.timing.start - latest_end >= self.reset_after
-            ):
-                next_row = 0
-            row = next_row
-            if self.policy == "available":
-                candidates = (
-                    (next_row + offset) % self.rows for offset in range(self.rows)
-                )
-                row = next(
-                    (
-                        candidate
-                        for candidate in candidates
-                        if candidate not in occupied
-                        or lines[occupied[candidate]].required_display.end
-                        <= line.required_display.start
-                    ),
-                    next_row,
-                )
-            previous = occupied.get(row)
-            display = line.requested_display
-            reasons: tuple[str, ...] = ()
-            if previous is not None:
-                prior_line, prior = lines[previous], result[previous]
-                if line._adaptive_handoff:
-                    old_display, display = _adaptive_windows(prior_line, prior.display, line, display)
-                    if old_display != prior.display:
-                        result[previous] = replace(prior, display=old_display, adjustments=(
-                            *prior.adjustments, f"tail shortened for {line.id}",
-                        ))
-                    if display != line.requested_display:
-                        reasons = (f"preview shortened after {prior.id}",)
-                elif prior_line.required_display.end > line.required_display.start:
-                    raise ValueError(
-                        f"{line.id}: row {row} occupied by {prior_line.id}; "
-                        "required timing/animation intervals overlap"
-                    )
-                elif prior.display.end > display.start:
-                    boundary = max(prior_line.required_display.end, display.start)
-                    if prior.display.end > boundary:
-                        result[previous] = replace(
-                            prior,
-                            display=Lifetime(prior.display.start, boundary),
-                            adjustments=(
-                                *prior.adjustments,
-                                f"tail shortened for {line.id}",
-                            ),
-                        )
-                    if display.start < boundary:
-                        display = Lifetime(boundary, display.end)
-                        reasons = (f"preview shortened after {prior.id}",)
+            batch.extend(_line_fields(line))
+        assigned, failed = _core.schedule(batch, self.rows, self.policy == "available",
+                                          self.reset_on_lead, self.reset_after or float("inf"))
+        if failed:
+            index = failed - 1
+            line = lines[index]
+            prior = lines[int(assigned[index * 5 + 3])]
+            if line._adaptive_handoff:
+                raise _row_overlap(prior, line)
+            row = int(assigned[index * 5])
+            raise ValueError(f"{line.id}: row {row} occupied by {prior.id}; "
+                             "required timing/animation intervals overlap")
+        origin = self.position or Vec2(context.region.left, context.region.top)
+        geometry = array("d")
+        for i, line in enumerate(lines):
+            row = int(assigned[i * 5])
             align = (
                 self.alignment[row]
                 if isinstance(self.alignment, tuple)
@@ -420,18 +324,21 @@ class Layout:
             fraction = {"left": 0, "center": 0.5, "right": 1, "alternating": row % 2}[
                 align
             ]
-            position = Vec2(
-                origin.x
-                + (context.region.width - line.bounds.width) * fraction
-                - line.bounds.left,
-                origin.y - line.bounds.top,
+            offset = self.offsets[row] if self.offsets else Vec2()
+            geometry.extend((line.bounds.left, line.bounds.top, line.bounds.width, fraction, offset.x, offset.y))
+        origins = _core.line_origins(geometry, origin, context.region.width)
+        for index, (line, (x, y)) in enumerate(zip(lines, origins, strict=True)):
+            lane, start, end, prior_index, following_index = assigned[index * 5:index * 5 + 5]
+            row = int(lane)
+            display = Lifetime(start, end)
+            reasons = tuple(
+                message for message in (
+                    f"preview shortened after {lines[int(prior_index)].id}" if prior_index >= 0 else "",
+                    f"tail shortened for {lines[int(following_index)].id}" if following_index >= 0 else "",
+                ) if message
             )
-            if self.offsets:
-                position += self.offsets[row]
+            position = Vec2(x, y)
             result.append(Placement(line.id, position, display, row, reasons))
-            occupied[row] = len(result) - 1
-            next_row = (row + 1) % self.rows
-            latest_end = max(line.timing.end, latest_end or line.timing.end)
         offsets = self.row_offsets(lines, tuple(result))
         placements = tuple(replace(p, position=p.position + Vec2(0, offsets[p.id])) for p in result)
         validate_placements(lines, placements)
@@ -506,253 +413,42 @@ class KaraokeRows:
     ) -> tuple[Placement, ...]:
         """Paginate the track, resolve handoffs, and align each measured row."""
         region = context.region
-        scale = (context.script_height or region.height) / 1080
-        spacing = (90, 45, 60, 40, 25, 15, 8, 0)[self.rows - 1] * scale
-        margin = (60 if self.rows == 2 else 80) * scale
-        if lines and lines[0]._vertical:
-            return self._place_columns(lines, region, round(margin), round(spacing))
-        inset = min(50 * scale, region.width / 4)
-        metrics = tuple(
-            line._row_metrics or _RowMetrics(line.bounds.top, 0, line.bounds.height, 0)
-            for line in lines
-        )
-        area = Box(
-            region.left + inset, region.top, region.width - 2 * inset, region.height
-        )
-        alignments = (
-            ("center",)
-            if self.rows == 1
-            else ("left", "center", "right")
-            if self.rows == 3
-            else tuple("left" if i % 2 == 0 else "right" for i in range(self.rows))
-        )
-        pages, windows = self._timed_pages(lines)
-        adjusted: list[Placement] = []
-        for page in pages:
-            adjusted.extend(
-                self._place_page(
-                    lines,
-                    page,
-                    windows,
-                    area,
-                    alignments,
-                )
-            )
-        placements = tuple(adjusted)
-        extents = {line.id: m.ascent + m.descent + m.ruby_headroom
-                   for line, m in zip(lines, metrics, strict=True)}
-        body_height = max((m.ascent + m.descent for m in metrics), default=0)
-        above = _lane_distances(placements, extents, self.rows, body_height, spacing)
-        below = _lane_distances(placements, extents, self.rows, body_height, spacing, from_bottom=True)
-        for i, (p, m) in enumerate(zip(placements, metrics, strict=True)):
-            top = region.top + margin + above[p.id]
-            bottom = region.top + region.height - margin - below[p.id] - extents[p.id]
-            y = top if self.anchor == "top" else bottom if self.anchor == "bottom" else (top + bottom) / 2
-            adjusted[i] = replace(p, position=Vec2(p.position.x, y + m.ruby_headroom + m.ascent - m.baseline))
-        validate_placements(lines, tuple(adjusted))
-        return tuple(adjusted)
-
-    def _timed_pages(
-        self, lines: tuple[LineLayoutRequest, ...]
-    ) -> tuple[list[range], list[Lifetime]]:
-        """Resolve page occupancy and display windows independently of geometry."""
-        sections: list[list[range]] = []
-        page_start = 0
-        pages: list[range] = []
-        for i in range(1, len(lines)):
-            if lines[i].timing.start < lines[i - 1].timing.start:
-                raise ValueError("layout lines must be in timing order")
-            boundary = self.break_before(lines[i - 1], lines[i])
-            if boundary != "none" or i - page_start == self.rows:
-                pages.append(range(page_start, i))
-                page_start = i
-            if boundary == "section":
-                sections.append(pages)
-                pages = []
-        if lines:
-            pages.append(range(page_start, len(lines)))
-            sections.append(pages)
-
-        windows = [line.requested_display for line in lines]
+        canvas = array("d", (region.left, region.top, region.width, region.height,
+                             context.script_height or region.height))
         vertical = bool(lines and lines[0]._vertical)
-        last_in_row: dict[int, int] = {}
-        for pages in sections:
-            self._page_windows(lines, pages, windows, vertical=vertical)
-            # Reserved cues and tails may reach across pages or sections.
-            for page in pages:
-                for row, i in enumerate(
-                    page, start=self._row_offset(len(page), lines[page.start], vertical=vertical)
-                ):
-                    j = last_in_row.get(row)
-                    if (
-                        j is not None
-                        and windows[j].end + self.lane_gap > windows[i].start
-                    ):
-                        windows[j], windows[i] = self._handoff(
-                            lines[j], windows[j], lines[i], windows[i]
-                        )
-                    last_in_row[row] = i
-
-        for pages in sections:
-            for page in pages:
-                # Exit in reading order, preserving any authored timing, cue and transition.
-                for i in reversed(page[:-1]):
-                    end = max(lines[i].required_display.end, windows[i + 1].end)
-                    if windows[i].end > end:
-                        windows[i] = Lifetime(windows[i].start, end)
-        return [page for pages in sections for page in pages], windows
-
-    def _row_offset(self, count: int, first: LineLayoutRequest, *, vertical: bool = False) -> int:
-        if vertical or (self.reset_on_lead and first.lead):
-            return 0
-        if self.anchor == "bottom" and count > 1:
-            return self.rows - count
-        if self.anchor == "center":
-            return (self.rows - count + 1) // 2
-        return 0
-
-    def _place_page(
-        self,
-        lines: tuple[LineLayoutRequest, ...],
-        indices: range,
-        windows: list[Lifetime],
-        area: Box,
-        alignments: tuple[str, ...],
-    ) -> list[Placement]:
-        adjusted: list[Placement] = []
-        page = lines[indices.start : indices.stop]
-        lead_page = self.reset_on_lead and page[0].lead
-        offset = self._row_offset(len(page), page[0])
-        # Studio measures page widths using page-local lanes. At draw time the
-        # same alignment lookup receives the physical lane of the placed line.
-        slot_offset = self.rows - len(page) if self.anchor == "bottom" and not lead_page else 0
-        widths = {"left": 0.0, "center": 0.0, "right": 0.0}
-        for lane, line in enumerate(page):
-            slot = alignments[slot_offset + lane]
-            widths[slot] = max(widths[slot], line.bounds.width if line._lyric_width is None else line._lyric_width)
-        head_em = page[0].em_size or page[0].bounds.height
-        page_slack = area.width - sum(widths.values()) + head_em
-        for i, line in zip(indices, page, strict=True):
-            row = offset + i - indices.start
-            slot = alignments[min(slot_offset + row, self.rows - 1)]
-            width = line.bounds.width
-            room = area.width - width
-            if slot == "center" or (len(page) == 1 and self.smart_horizontal != "none" and not lead_page):
-                x = room / 2
-            else:
-                inset_x = 0.0
-                if self.smart_horizontal == "equal_margins":
-                    # Studio measures peers as lyrics alone. Only the line being
-                    # placed contributes its inline cue to the page widths.
-                    measured_slot = alignments[slot_offset + i - indices.start]
-                    extra = max(0, width - widths[measured_slot])
-                    if widths["left"] and widths["right"]:
-                        inset_x = max(0, page_slack - extra) / 2
-                elif self.smart_horizontal == "center_position":
-                    inset_x = max(
-                        0,
-                        (area.width + (line.em_size or line.bounds.height)) / 2 - width,
-                    )
-                x = inset_x if slot == "left" else room - inset_x
-            position = Vec2(
-                area.left + x - line.bounds.left,
-                0,
-            )
-            adjusted.append(Placement(line.id, position, windows[i], row))
-        return adjusted
-
-    def _page_windows(
-        self,
-        lines: tuple[LineLayoutRequest, ...],
-        pages: list[range],
-        windows: list[Lifetime],
-        *,
-        vertical: bool,
-    ) -> None:
-        """Resolve adjacent page occupants before synchronizing a section."""
-        predecessors: dict[int, int] = {}
-        successors: dict[int, int] = {}
-        for before, after in zip(pages, pages[1:], strict=False):
-            offset = self._row_offset(len(after), lines[after.start], vertical=vertical) - self._row_offset(
-                len(before), lines[before.start], vertical=vertical
-            )
-            for i in after:
-                j = before.start + offset + i - after.start
-                if j in before:
-                    predecessors[i] = j
-                    successors[j] = i
-                    windows[j], windows[i] = self._handoff(
-                        lines[j], windows[j], lines[i], windows[i]
-                    )
-        for page in pages:
-            first = min(lines[i].requested_display.start for i in page)
-            last = max(windows[i].end for i in page)
-            for i in page:
-                start, end = windows[i].start, windows[i].end
-                if self.sync_entry and (page == pages[0] or self.sync_each_page):
-                    floor = (
-                        windows[predecessors[i]].end + self.lane_gap
-                        if i in predecessors
-                        else 0
-                    )
-                    start = min(start, max(floor, first))
-                if self.sync_ending and (page == pages[-1] or self.sync_each_page):
-                    ceiling = (
-                        windows[successors[i]].start - self.lane_gap
-                        if i in successors
-                        else last
-                    )
-                    end = max(end, min(ceiling, last))
-                windows[i] = Lifetime(start, end)
-        if self.fill_section:
-            section_end = max(windows[i].end for i in pages[-1])
-            for page in pages:
-                for i in page:
-                    end = windows[i].end
-                    if i in successors:
-                        end = max(end, windows[successors[i]].start - self.lane_gap)
-                    elif page == pages[-1]:
-                        end = section_end
-                    windows[i] = Lifetime(windows[i].start, end)
-
-    def _handoff(
-        self,
-        previous: LineLayoutRequest,
-        before: Lifetime,
-        following: LineLayoutRequest,
-        after: Lifetime,
-    ) -> tuple[Lifetime, Lifetime]:
-        if following._adaptive_handoff:
-            return _adaptive_windows(previous, before, following, after, self.lane_gap)
-        room = following.required_display.start - previous.required_display.end
-        if room < 0:
-            raise ValueError(
-                f"{following.id}: required window overlaps {previous.id} on the same row"
-            )
-        gap = min(self.lane_gap, room)
-        end = max(previous.required_display.end, min(before.end, after.start - gap))
-        return Lifetime(before.start, end), Lifetime(
-            max(after.start, min(following.required_display.start, end + gap)), after.end
-        )
-
-    def _place_columns(
-        self, lines: tuple[LineLayoutRequest, ...], region: Box, margin: float, spacing: float
-    ) -> tuple[Placement, ...]:
-        if not all(line._vertical for line in lines):
+        if vertical and not all(line._vertical for line in lines):
             raise ValueError("a column layout requires vertical measurements for every line")
-        pages, windows = self._timed_pages(lines)
-        lanes = tuple(Placement(lines[i].id, Vec2(), windows[i], lane)
-                      for page in pages for lane, i in enumerate(page))
-        widths = {line.id: line.bounds.width for line in lines}
-        body = max((line.body_bounds or line.bounds).width for line in lines)
-        distances = _lane_distances(lanes, widths, self.rows, body, spacing)
-        placements: list[Placement] = []
-        for line, lane in zip(lines, lanes, strict=True):
-            room = region.height - line.bounds.height
-            top = margin if self.anchor == "top" else max(room // 2, 0) if self.anchor == "center" else room - margin
-            x = region.width - margin - distances[line.id] - line.bounds.right
-            origin = Vec2(region.left + round(x), region.top + top - line.bounds.top)
-            placements.append(replace(lane, position=origin))
-        result = tuple(placements)
-        validate_placements(lines, result)
-        return result
+        boxes = array("d")
+        batch = array("d")
+        for i, line in enumerate(lines):
+            boundary = "none"
+            if i:
+                if line.timing.start < lines[i - 1].timing.start:
+                    raise ValueError("layout lines must be in timing order")
+                boundary = self.break_before(lines[i - 1], line)
+            batch.extend(_line_fields(line))
+            batch.append({"none": 0, "page": 1, "section": 2}[boundary])
+            bounds = line.bounds
+            metrics = line._row_metrics or _RowMetrics(bounds.top, 0, bounds.height, 0)
+            boxes.extend((bounds.left, bounds.top, bounds.width, bounds.height,
+                          (line.body_bounds or bounds).width, line.em_size or bounds.height,
+                          bounds.width if line._lyric_width is None else line._lyric_width,
+                          metrics.baseline, metrics.ascent, metrics.descent, metrics.ruby_headroom))
+        flags = sum((1 << bit) for bit, enabled in enumerate((
+            vertical, self.reset_on_lead, self.sync_entry, self.sync_ending,
+            self.sync_each_page, self.fill_section,
+        )) if enabled)
+        assigned, failed = _core.layout_rows(
+            batch, boxes, canvas, self.rows, {"top": 0, "center": 1, "bottom": 2}[self.anchor],
+            {"none": 0, "equal_margins": 1, "center_position": 2}[self.smart_horizontal], flags, self.lane_gap,
+        )
+        if failed:
+            i = failed - 1
+            raise _row_overlap(lines[int(assigned[i * 6 + 1])], lines[i])
+        result: list[Placement] = []
+        for i, line in enumerate(lines):
+            _, row, start, end, x, y = assigned[i * 6:i * 6 + 6]
+            result.append(Placement(line.id, Vec2(x, y), Lifetime(start, end), int(row)))
+        placements = tuple(result)
+        validate_placements(lines, placements)
+        return placements

@@ -1,9 +1,8 @@
 """Source-mapped, independently drawable clusters verified against shaped glyph outlines."""
 
 from dataclasses import dataclass, field, replace
-from unicodedata import category, name
 
-from . import _metrics
+from . import _core, _metrics
 from .ass import Style
 from .geometry import Box, Region, Vec2, _finite
 from .sources import _source_location
@@ -109,51 +108,12 @@ class DrawableCharacter:
         )
 
 
-def _clusters(text):
-    """Conservative LTR repertoire, not a replacement for Unicode segmentation.
-
-    Latin/Greek/Cyrillic, CJK, kana, modern Hangul, digits, punctuation and
-    common lyric symbols are candidates. Combining marks stay with the preceding base. Joining
-    scripts, bidi controls, emoji sequences and archaic jamo require a later backend.
-    Candidate segmentation is subsequently checked against actual outlines.
-    """
-    result = []
-    for index, char in enumerate(text):
-        kind = category(char)
-        label = name(char, "")
-        if kind.startswith("M") and result and not result[-1][2].isspace():
-            start, _, previous = result.pop()
-            result.append((start, index + 1, previous + char))
-            continue
-        accepted = (
-            kind == "Zs"
-            or char
-            in "々ー●|☆★♥♡♪♫"  # Lyric marks, shape-checked below.
-            or 0x1100 <= ord(char) <= 0x1112
-            or 0x1161 <= ord(char) <= 0x1175
-            or 0x11A8 <= ord(char) <= 0x11C2
-            or kind.startswith("P")
-            or label.startswith(
-                (
-                    "LATIN ",
-                    "GREEK ",
-                    "CYRILLIC ",
-                    "CJK UNIFIED IDEOGRAPH",
-                    "CJK COMPATIBILITY IDEOGRAPH",
-                    "HIRAGANA ",
-                    "KATAKANA ",
-                    "HANGUL SYLLABLE ",
-                    "DIGIT ",
-                    "FULLWIDTH ",
-                )
-            )
-        )
-        if not accepted or char in "\\{}\n\r\t" or kind.startswith("C"):
-            raise LayoutCapabilityError(
-                f"unsupported cluster at source offset {index}: U+{ord(char):04X}"
-            )
-        result.append((index, index + 1, char))
-    return result
+def _clusters(text: str) -> list[tuple[int, int, str]]:
+    try:
+        ends = _core.cluster_ends(text)
+    except ValueError as error:
+        raise LayoutCapabilityError(str(error)) from error
+    return [(a, b, text[a:b]) for a, b in zip([0, *ends], ends, strict=False)]
 
 
 def _shape(style, text, placement_x=0, *, palt=False):
@@ -240,6 +200,37 @@ def _measure_clusters(
         return ()
     result = []
     with _source_location(index):
+        try:
+            plan = _metrics.cluster_layout(
+                style.fontname, style.bold, style.italic, source_text,
+                (style.fontsize, style.scale_x, style.scale_y, style.spacing, bounds.left, 0.), palt,
+            )
+        except ValueError as error:
+            raise LayoutCapabilityError(f"unit {index}: {error}") from error
+        if plan is not None:
+            width, baseline, placements, inks = plan
+            if abs(width - bounds.width) > 1 / 64:
+                raise LayoutCapabilityError(f"unit {index}: supplied style does not match original layout")
+            for i, (start, end, first, stop, dx, dy, cw, ch, cb, px, py) in enumerate(placements):
+                source = TextRange(index, start, end)
+                group = inks[first:stop]
+                boxes = [box for box, *_ in group if box is not None]
+                ink = None
+                if boxes:
+                    x, y = min(b[0] for b in boxes), min(b[1] for b in boxes)
+                    ink = Box(bounds.left + x, bounds.top + baseline + y,
+                              max(b[2] for b in boxes) - x, max(b[3] for b in boxes) - y)
+                box = Box(bounds.left + dx, bounds.top + baseline + dy - cb, cw, ch)
+                left = box.left if i else bounds.left
+                right = bounds.left + placements[i + 1][4] if i + 1 < len(placements) else bounds.right
+                if right < left:
+                    raise LayoutCapabilityError(f"{source}: non-monotone character positions")
+                result.append(DrawableCharacter(
+                    source, source_text[start:end], box, ink, Region(left, right),
+                    tuple(dict.fromkeys(FontFace(family, name, em) for _, family, name, em in group)), Vec2(px, py),
+                ))
+            return tuple(result)
+        # Legacy font formats supported only by the platform's FreeType backend.
         try:
             clusters = _clusters(source_text)
         except LayoutCapabilityError as error:

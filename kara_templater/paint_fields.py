@@ -1,19 +1,25 @@
 """Continuous RGB gradients, extrusion, and shader paint for scene rendering."""
 
 from dataclasses import dataclass
-from typing import ClassVar, Literal
+from functools import cached_property
+from struct import Struct, iter_unpack
+from typing import ClassVar, Literal, Self
 
+from . import _core
 from .composition import Color
 from .geometry import Vec2, finite
 
 
+def _rgb(color: Color) -> int:
+    return color.red << 16 | color.green << 8 | color.blue
+
+
+def _color(rgb: int) -> Color:
+    return Color(rgb >> 16, rgb >> 8 & 255, rgb & 255)
+
+
 def _mix(a: Color, b: Color, progress: float) -> Color:
-    p = max(0.0, min(1.0, progress))
-    return Color(
-        round(a.red + (b.red - a.red) * p),
-        round(a.green + (b.green - a.green) * p),
-        round(a.blue + (b.blue - a.blue) * p),
-    )
+    return _color(_core.mix_rgb(_rgb(a), _rgb(b), progress))
 
 
 @dataclass(frozen=True)
@@ -56,10 +62,35 @@ type PaintValue = float | Color | Vec2
 
 
 @dataclass(frozen=True)
-class _PaintTrack:
-    """Piecewise-linear material argument on its object's local clock."""
-
+class _TrackKeys:
     keys: tuple[tuple[float, float], ...]
+
+
+_PAINT_KEY = Struct("<dd")
+
+
+@dataclass(frozen=True)
+class _PaintTrack(_TrackKeys):
+    """Piecewise-linear scalar argument. Native tracks retain their wire format."""
+
+    @classmethod
+    def _from_data(cls, data: bytes) -> Self:
+        track = cls.__new__(cls)
+        track.__dict__["_packed"] = data
+        return track
+
+    @cached_property
+    def keys(self) -> tuple[tuple[float, float], ...]:
+        return tuple((float(t), float(x)) for t, x in iter_unpack("<dd", self._packed))
+
+    @cached_property
+    def _packed(self) -> bytes:
+        return b"".join(_PAINT_KEY.pack(t, x) for t, x in self.keys)
+
+    def __getstate__(self) -> object:
+        if type(self) is _PaintTrack and "_packed" in self.__dict__:
+            return {"_packed": self._packed}
+        return vars(self)
 
 
 @dataclass(frozen=True)
@@ -197,14 +228,7 @@ class ColorRamp:
     def at(self, position: float) -> Color:
         """Evaluate the RGB ramp at a script-space position, extending endpoint colors outside its stops."""
         finite(position)
-        for a, b in zip(self.stops, self.stops[1:], strict=False):
-            if position <= b.position:
-                return _mix(
-                    a.color,
-                    b.color,
-                    (position - a.position) / (b.position - a.position),
-                )
-        return self.stops[-1].color
+        return _color(_core.sample_ramp(((s.position, _rgb(s.color)) for s in self.stops), position))
 
 
 @dataclass(frozen=True, kw_only=True)

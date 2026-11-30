@@ -73,7 +73,7 @@ Color.hex(
 
 ## ColorRamp
 
-*dataclass* · [Source](../../kara_templater/paint_fields.py#L184)
+*dataclass* · [Source](../../kara_templater/paint_fields.py#L215)
 
 Piecewise linear colors at absolute script coordinates; ends clamp.
 
@@ -101,7 +101,7 @@ ColorRamp.at(
 
 ## ColorStop
 
-*dataclass* · [Source](../../kara_templater/paint_fields.py#L170)
+*dataclass* · [Source](../../kara_templater/paint_fields.py#L201)
 
 An RGB color at a finite script-space position along a paint field axis.
 
@@ -123,7 +123,7 @@ ColorStop(
 
 ## Extrusion
 
-*dataclass* · [Source](../../kara_templater/paint_fields.py#L19)
+*dataclass* · [Source](../../kara_templater/paint_fields.py#L25)
 
 A solid side swept from a drawing's hard silhouette in local script pixels.
 
@@ -210,7 +210,7 @@ Glow.from_studio(
 
 ## Highlight
 
-*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L269)
+*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L293)
 
 A named paint contribution for one lyric unit, independent of Track streams.
 
@@ -256,7 +256,7 @@ Highlight.regions(
 
 ## HighlightArrival
 
-*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L1322)
+*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L1118)
 
 Bind common animations to measured character crossings before allocation.
 
@@ -303,7 +303,7 @@ HighlightArrival.__call__(
 
 ## HighlightPass
 
-*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L160)
+*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L180)
 
 One horizontal pass, with absolute seconds and measured line-local x.
 
@@ -405,7 +405,7 @@ KaraokeTheme.overlay(
 
 ## LinearGradient
 
-*dataclass* · [Source](../../kara_templater/paint_fields.py#L210)
+*dataclass* · [Source](../../kara_templater/paint_fields.py#L234)
 
 An x/y gradient for fill, outline, or both; screen coordinates by default.
 
@@ -447,7 +447,7 @@ type LyricGlow = Glow | Callable[[LyricLine, LyricTarget], Glow | None] | None
 
 ## LyricGradient
 
-*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L85)
+*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L105)
 
 A fill or outline gradient on measured lyrics. Vertical colors span each glyph.
 Horizontal colors span all body glyphs sharing an ASS style and their readings.
@@ -491,7 +491,7 @@ LyricGradient.__call__(
 
 ## LyricHighlights
 
-*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L720)
+*dataclass* · [Source](../../kara_templater/lyrics/highlights.py#L650)
 
 Build named union/priority/layer highlights with common visual objects.
 
@@ -613,7 +613,7 @@ LyricHighlights.from_timing(
 
 ## LyricSweep
 
-*dataclass* · [Source](../../kara_templater/lyrics/sweep.py#L91)
+*dataclass* · [Source](../../kara_templater/lyrics/sweep.py#L66)
 
 A measured lyric sweep that can paint either version of a glyph run.
 
@@ -658,7 +658,7 @@ MAGENTA = Color(red=255, green=0, blue=255)
 
 ## MaterialClip
 
-*dataclass* · [Source](../../kara_templater/paint_fields.py#L147)
+*dataclass* · [Source](../../kara_templater/paint_fields.py#L178)
 
 Apply a WGSL effect to one or all coverage planes over a local interval.
 
@@ -686,7 +686,7 @@ MaterialClip(
 
 ## MaterialEffect
 
-*class* · [Source](../../kara_templater/paint_fields.py#L124)
+*class* · [Source](../../kara_templater/paint_fields.py#L155)
 
 A reusable WGSL function evaluated after sampling a coverage plane.
 
@@ -773,7 +773,7 @@ Paint(
 
 ## PaintControl
 
-*dataclass* · [Source](../../kara_templater/paint_fields.py#L65)
+*dataclass* · [Source](../../kara_templater/paint_fields.py#L96)
 
 Describe a browser control for a named paint input.
 
@@ -805,7 +805,7 @@ PaintControl(
 
 ## PaintInput
 
-*dataclass* · [Source](../../kara_templater/paint_fields.py#L92)
+*dataclass* · [Source](../../kara_templater/paint_fields.py#L123)
 
 A named material value that a preview host may update while playing.
 
@@ -892,7 +892,7 @@ SecondaryOutline(
 
 ## ShaderPaint
 
-*dataclass* · [Source](../../kara_templater/paint_fields.py#L34)
+*dataclass* · [Source](../../kara_templater/paint_fields.py#L40)
 
 GLSL applied per covered pixel after the normal material and feather.
 

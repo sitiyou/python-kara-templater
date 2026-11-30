@@ -1,13 +1,12 @@
 """Partition each leaf at authored clock boundaries. Lower supported animations to seekable shader parameters."""
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
-from functools import lru_cache
 from itertools import pairwise
-from math import ceil
 from typing import TypeGuard
 
 from ..._contour_stroke import ContourStroke
+from ..._core import motion_intervals, sample_times
 from ..._karaoke_motion import RowSlide, ZoomScale, _LyricShaderMotion
 from ..._native_types import RasterImage
 from ..._path_raster import cutout_border
@@ -180,42 +179,12 @@ def _varies(clip: AnimationClip) -> bool:
     return True
 
 
-def _callback_times(start: float, end: float, rate: float) -> Iterator[float]:
+def _callback_times(start: float, end: float, rate: float, breakpoints: Iterable[float] = ()) -> Iterator[float]:
     """Sample just this Python callback on the song clock, including window boundaries."""
-    first, stop = ceil(start * rate), ceil(end * rate)
-    if stop - first > 250000:
-        raise SceneCompileError("Python callback exceeds 250000 samples in this window")
-    yield start
-    for index in range(first, stop):
-        time = index / rate
-        if start < time < end:
-            yield time
-    yield end
-
-
-@lru_cache(maxsize=2048)
-def _motion_intervals(
-    first: float, stop: float, schedule: tuple[tuple[float, float, float, bool, bool, bool], ...],
-) -> tuple[tuple[float, float, tuple[int, ...], bool], ...]:
-    """Compile an object's clock once for every paint layer using the same clip schedule."""
-    bounds = {first, stop}
-    for origin, start, end, *_ in schedule:
-        bounds.add(local_seconds(origin + start, 0))
-        bounds.add(local_seconds(origin + end, 0))
-    intervals = []
-    for lo, hi in pairwise(sorted(t for t in bounds if first <= t <= stop)):
-        active = []
-        composed = False
-        for index, (origin, start, end, varies, compose, hold) in enumerate(schedule):
-            now = local_seconds(lo, origin)
-            if now >= local_seconds(start, 0):
-                running = now < local_seconds(end, 0)
-                if varies and running:
-                    active.append(index)
-                if compose and (hold or running):
-                    composed = True
-        intervals.append((lo, hi, tuple(active), composed))
-    return tuple(intervals)
+    try:
+        return iter(sample_times(start, end, rate, breakpoints))
+    except ValueError as error:
+        raise SceneCompileError(str(error)) from error
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,13 +219,13 @@ def _resolve_poses(
         (node.time_origin, clip.start, clip.end, _varies(clip), clip.compose, clip.hold)
         for node, clip in clips
     )
-    unsupported_dependencies = leaf.evaluator.referenced(leaf.node.id)
+    unsupported_dependencies = leaf.referenced
     parent = None
     if not any(node.animations for node in leaf.parents):
         parent = _IDENTITY
         for node in leaf.parents:
             parent = compose_states(parent, node.state)
-    for lo, hi, indices, composed in _motion_intervals(first, stop, schedule):
+    for lo, hi, indices, composed in motion_intervals(first, stop, schedule):
         windows = tuple(_windows(lo, hi, visible))
         if not windows:
             continue

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from array import array
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache
 from itertools import groupby
-from math import ceil, floor
 
+from .. import _core
+from .._scene_records import scene_record
 from ..ass import Document, Line, Style
 from ..characters import (
     DrawableCharacter,
@@ -30,6 +32,7 @@ from ..sources import EventOrigin, SourceRef
 from .measurement import text_extents
 
 
+@scene_record
 @dataclass(frozen=True)
 class PositionedText:
     """A drawable text cluster, decoded source range, measured advance/ink bounds, and selected font faces.
@@ -102,88 +105,71 @@ class TextLayout:
         )
 
     @cached_property
-    def _sweeps(self) -> dict[tuple[int, int, float, Box], Box]:
+    def _measured_cells(self) -> array[float]:
+        data = array("d")
+        for c in self.characters:
+            box, ink = c.bounds, c.ink_bounds
+            data.extend((c.start, c.end, box.left, box.top, box.width, box.height))
+            data.extend((ink.left, ink.top, ink.width, ink.height) if ink is not None else (0., 0., 0., 0.))
+            data.extend((ink is not None, c._gap_shift, c.object.state.border))
+        return data
+
+    @cached_property
+    def _boxes(self) -> dict[tuple[int, int, float, Box | None], Box]:
         return {}
+
+    def _measure_ranges(self, requests: tuple[tuple[int, int, float, Box | None], ...]) -> tuple[Box, ...]:
+        missing = tuple(dict.fromkeys(q for q in requests if q not in self._boxes))
+        if missing:
+            batch = array("d")
+            for start, end, gap, box in missing:
+                batch.extend((start, end, box is not None, gap))
+                batch.extend((box.left, box.top, box.width, box.height) if box is not None else (0., 0., 0., 0.))
+            result = _core.text_bounds(self._measured_cells, batch, len(self.source.text),
+                                       int(self._studio_spacing) | int(self._right_to_left) << 1)
+            for i, key in enumerate(missing):
+                status, x, y, width, height = result[5*i:5*i+5]
+                if status < 0:
+                    raise ValueError("text range must be a nonempty interval within the source")
+                if not status:
+                    raise LayoutCapabilityError("range boundary splits a shaped cluster")
+                self._boxes[key] = Box(x, y, width, height)
+        return tuple(self._boxes[q] for q in requests)
 
     def _sweep_bounds(self, start: int, end: int, glyph: PositionedText) -> Box:
         """Measure the moving front, excluding clearance, extra outlines and blur."""
         key = start, end, glyph._gap_shift, glyph.bounds
-        cached = self._sweeps.get(key)
-        if cached is not None:
-            return cached
-        selected = tuple(c for c in self.characters if start <= c.start and c.end <= end)
-        boxes = []
-        for c in selected:
-            box = c.bounds
-            if self._studio_spacing:
-                if c.ink_bounds is None:
-                    continue
-                edge = round(2 * c.object.state.border) // 2
-                left = c.bounds.left + floor(c.ink_bounds.left - c.bounds.left) - edge
-                right = c.bounds.left + ceil(c.ink_bounds.right - c.bounds.left) + edge
-                box = replace(c.ink_bounds, left=left, width=right - left)
-            boxes.append(replace(box, left=box.left - c._gap_shift + glyph._gap_shift))
-        if not boxes:
-            return replace(glyph.bounds, width=0)
-        sweep = _union(tuple(boxes))
-        if self._studio_spacing and end < len(self.source.text):
-            following = next((c for c in self.characters if c.start == end), None)
-            if following is not None:
-                # N3 AdjustWipeEnd evaluates overlap in inclusive layout cells,
-                # then applies the fraction to the visible primary stroke.
-                if self._right_to_left:
-                    start_x = selected[0].bounds.right - selected[0]._gap_shift
-                    end_x = selected[-1].bounds.left - selected[-1]._gap_shift
-                    next_x = following.bounds.right - following._gap_shift
-                else:
-                    start_x = selected[0].bounds.left - selected[0]._gap_shift
-                    end_x = selected[-1].bounds.right - selected[-1]._gap_shift
-                    next_x = following.bounds.left - following._gap_shift
-                if min(start_x, end_x) <= next_x <= max(start_x, end_x):
-                    fraction = abs(next_x - start_x) / (abs(end_x - start_x) + 1)
-                    width = sweep.width * fraction
-                    left = sweep.right - width if self._right_to_left else sweep.left
-                    sweep = replace(sweep, left=left, width=width)
-        self._sweeps[key] = sweep
-        return sweep
+        return self._boxes.get(key) or self._measure_ranges((key,))[0]
+
+    @cached_property
+    def _animated_cells(self) -> array[float]:
+        cells = array("d")
+        for item in self.characters:
+            box, scale = item.bounds, item.layout_scale
+            assert scale is not None
+            cells.extend((item.start, item.end, box.left, box.width, box.height,
+                          item.object.state.position.x, scale.x, scale.y))
+        return cells
+
+    @cached_property
+    def _animated_ranges(self) -> dict[tuple[int, int], _core.TextRangePlan]:
+        return {}
 
     def range_bounds(self, start: int, end: int, *, time: float | None = None) -> Box:
         """Bounds for an explicit word/range; reject splits within shaping clusters."""
-        if start < 0 or end <= start or end > len(self.source.text):
-            raise ValueError("text range must be a nonempty interval within the source")
-        selected = tuple(
-            item for item in self.characters if item.start < end and item.end > start
-        )
-        if not selected or selected[0].start != start or selected[-1].end != end:
-            raise LayoutCapabilityError("range boundary splits a shaped cluster")
         if time is None:
-            return _union(tuple(item.bounds for item in selected))
-        boxes: list[Box] = []
-        for item in selected:
-            state = item.object.at(time)
-            assert item.layout_scale is not None
-            width = item.bounds.width / item.layout_scale.x
-            height = item.bounds.height / item.layout_scale.y
-            left = (item.bounds.left - item.object.state.position.x) / item.layout_scale.x
-            corners = tuple(
-                state.transform.apply(point)
-                for point in (
-                    Vec2(left, 0),
-                    Vec2(left + width, 0),
-                    Vec2(left + width, height),
-                    Vec2(left, height),
-                )
-            )
-            left, top = min(p.x for p in corners), min(p.y for p in corners)
-            boxes.append(
-                Box(
-                    left,
-                    top,
-                    max(p.x for p in corners) - left,
-                    max(p.y for p in corners) - top,
-                )
-            )
-        return _union(tuple(boxes))
+            key = start, end, 0., None
+            return self._boxes.get(key) or self._measure_ranges((key,))[0]
+        key = (start, end)
+        if (plan := self._animated_ranges.get(key)) is None:
+            plan = _core.prepare_text_range(self._animated_cells, len(self.source.text), start, end)
+            if plan is None:
+                raise LayoutCapabilityError("range boundary splits a shaped cluster")
+            # Each animated range retains a record per selected cell.
+            if len(self._animated_ranges) >= 16:
+                self._animated_ranges.pop(next(iter(self._animated_ranges)), None)
+            self._animated_ranges[key] = plan
+        return Box(*_core.posed_text_bounds(plan, lambda i: self.characters[i].object.at(time).transform))
 
     def background(
         self,
@@ -345,6 +331,7 @@ def _layout_document_view(
     timing: tuple[TimedTextSpan, ...] | None = None,
     guide_markers: Collection[str] = (),
     palt: bool = False,
+    text_origins: bool = True,
 ) -> TextLayout:
     """Measure an event into verified drawable clusters without changing its times.
 
@@ -415,7 +402,7 @@ def _layout_document_view(
                 raise LayoutCapabilityError(
                     "colored shadows require separate shadow-color lowering"
                 )
-            origin = EventOrigin((SourceRef(identifier, len(items)),), "document text")
+            origin = EventOrigin((SourceRef(identifier, len(items)),), "document text") if text_origins else None
             obj = TextObject(
                 id=f"{identifier}/text:{start}:{end}",
                 text=character.text if marker is None else group[0].text,

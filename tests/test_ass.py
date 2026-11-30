@@ -3,7 +3,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from kara_templater import Document, Scene, Style, text_extents
-from kara_templater.ass import STYLE_FORMAT, format_time, parse_time
+from kara_templater.ass import STYLE_FORMAT, Line, format_time, parse_time
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -52,6 +52,18 @@ class AssTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_time("0:61:00.00")
 
+    def test_typed_reader_preserves_large_clocks_and_custom_fields(self):
+        hours = 10**35
+        source = (
+            "[Events]\nFormat: Start, End, Name, Custom, Text\n"
+            f"Dialogue: ０:００:０１.２５,{hours}:00:00.00, singer ,custom,  word, comma "
+        )
+        event = Document.parse(source).lines[0]
+        self.assertEqual((event.start_time, event.end_time), (1250, hours * 3_600_000))
+        self.assertEqual((event.actor, event.text), ("singer", "  word, comma "))
+        self.assertIn("custom,  word, comma ", event.serialize())
+        self.assertEqual(format_time(event.end_time), f"{hours}:00:00.00")
+
     def test_fractional_style_values(self):
         style = Style(
             fontsize=20.5,
@@ -70,6 +82,23 @@ class AssTests(unittest.TestCase):
         style = Style(fontsize=123456.75)
         text = "[V4+ Styles]\nFormat: " + STYLE_FORMAT + "\n" + style.serialize()
         self.assertEqual(Document.parse(text).styles["Default"].fontsize, 123456.75)
+
+    def test_serialize_edited_records_preserves_numeric_spelling_and_custom_writer(self):
+        class CustomLine(Line):
+            def serialize(self):
+                return "; editor marker"
+
+        source = "[V4+ Styles]\nFormat: 42, Spacing, Bold, FontSize, 2\nStyle: x,0,0,42,y"
+        doc = Document.parse(source)
+        style = doc.styles["Default"]
+        style.bold = True
+        style.spacing = 0.0000001
+        style.fontsize = 1e30
+        doc.records.extend([CustomLine(), Line(text="字", start_time=1234.56, end_time=10**35)])
+        lines = doc.dumps().splitlines()
+        self.assertEqual(lines[2], f"Style: x,1e-07,-1,{int(1e30)},y")
+        self.assertEqual(lines[3], "; editor marker")
+        self.assertEqual(lines[4], f"Dialogue: 0,0:00:01.23,{format_time(10**35)},Default,,0,0,0,,字")
 
     def test_resolution(self):
         self.assertEqual(Document.parse("").meta.res_x, 384)

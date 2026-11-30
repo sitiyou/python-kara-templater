@@ -152,6 +152,8 @@ marker = CueMarker("count-in", "intro", placement="inline")
 > [!NOTE]
 > 提示标记解析报错时，诊断信息中的偏移是原始 ASS `Text` 字段里的字符偏移（包含前面的标签），与解码后的正文偏移不同。
 
+浏览器模板可用 `engine.planCueClock({trigger, bpm, steps})` 计算提示的绝对起止秒数和各步时刻。把这些时刻传给 `engine.planBarsCue({steps})` 可取得每根柱的局部矩形和消失时刻。`engine.planVolumeCue({lifetime})` 返回闪烁区间、柱形矩形和各柱的填充时刻。尺寸参数与对应的 Python 工厂相同，JavaScript 使用驼峰命名。`engine.layoutCues` 将提示框插入字形流，返回正文与注音的位移。`engine.placeRowCues` 根据已占用的矩形安排独立提示的位置。
+
 ## 用矢量图形替换行内计时符号
 
 如果希望某些符号随歌词一起走字并在唱过后留在屏幕上（例如换气符号或竖排节奏引导符），先在正文中给每个符号分配普通 `\k` 计时（如 `{\k30}◆{\k30}◆{\k50}歌`），再通过 `Track.guide_symbols` 将它映射到矢量路径：

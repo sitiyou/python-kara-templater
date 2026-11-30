@@ -1,5 +1,6 @@
 """The delivery contract is FFmpeg alone, including a precise first/last frame."""
 
+import json
 import shutil
 import subprocess
 from array import array
@@ -115,17 +116,18 @@ def test_hook_rejects_excessive_fragment_work_before_writing(tmp_path, size, cop
 
 
 def test_large_hook_record_and_curve_addresses_survive_float32_storage():
-    from kara_templater.output.hook.clock import HookClock
-    from kara_templater.output.hook.export import _HookRecordTable
+    from kara_templater._core import RecordTable
 
-    table = _HookRecordTable(HookClock(0, 1))
-    table.values = array("f", [0]) * (2**24 + 1)
-    curve = table.add(0.0, 0.5, 1.0)
-    references = table.add(curve, 4 + curve, -4 - curve)
-    direct, samples, knots = table.values[references : references + 3]
+    base = 2**24 + 1
+    table = RecordTable(base)
+    curve = table.add((0.0, 0.5, 1.0))
+    references = table.add((curve, 4 + curve, -4 - curve))
+    values = array("f")
+    values.frombytes(table.records())
+    direct, samples, knots = values[references - base : references - base + 3]
     assert direct == samples - 4 == -4 - knots == curve
-    assert list(table.values[curve : curve + 3]) == [0.0, 0.5, 1.0]
-    assert table.add(0.0, 0.5, 1.0) == curve
+    assert list(values[curve - base : curve - base + 3]) == [0.0, 0.5, 1.0]
+    assert table.add((0.0, 0.5, 1.0)) == curve
 
 
 def test_hook_keeps_fixed_border_under_inherited_scale_and_a_pulse(tmp_path, vulkan):
@@ -164,8 +166,19 @@ def test_hook_keeps_fixed_border_under_inherited_scale_and_a_pulse(tmp_path, vul
     assert pixel(1, 63, 64) > 250
 
 
-def _render_hook(scene, directory, *, fps=2, background="black", duration=1):
-    scene.export(directory / "test.hook", fps=fps, duration=duration)
+def _export_resolved(scene, path, *, fps=60, start=0, duration=None, resources=False, source_fps=None):
+    from kara_templater.output.hook.draws import HookDrawResolver
+    from kara_templater.output.hook.export import export_continuous_hook
+
+    export_continuous_hook(HookDrawResolver(scene), path, start, duration, resources=resources,
+                           source_fps=source_fps or fps, callback_fps=fps)
+
+
+def _render_hook(scene, directory, *, fps=2, background="black", duration=1, resolved=False):
+    if resolved:
+        _export_resolved(scene, directory / "test.hook", fps=fps, duration=duration)
+    else:
+        scene.export(directory / "test.hook", fps=fps, duration=duration)
     return subprocess.check_output(
         [
             "ffmpeg", "-v", "error", "-init_hw_device", "vulkan=vk", "-f", "lavfi",
@@ -227,7 +240,7 @@ def test_repeated_placements_share_draw_records_across_parallel_export(tmp_path,
     for workers in (5, 1):
         monkeypatch.setattr(parallel, "compiler_workers", lambda _, count=workers: count)
         output = tmp_path / str(workers)
-        scene.export_resources(output)
+        _export_resolved(scene, output, resources=True)
         sizes.append((output / "KARADATA.bin").stat().st_size)
     assert sizes[0] == sizes[1]
 
@@ -261,7 +274,7 @@ fn shade(ink: vec4<f32>, context: KaraPaintContext) -> vec4<f32> {
         return linked
 
     monkeypatch.setattr(parallel, "lower_song", partition)
-    actual = _render_hook(scene, tmp_path, fps=4)
+    actual = _render_hook(scene, tmp_path, fps=4, resolved=True)
     assert any(serial)
     assert max(abs(a - b) for a, b in zip(actual, serial, strict=True)) <= 1
 
@@ -527,7 +540,7 @@ def test_parametric_motion_matches_the_scene_evaluator(
 
     with monkeypatch.context() as reference:
         reference.setattr(hook, "continuous_draw_spans", oracle)
-        build(True).export(tmp_path / "sampled.hook", fps=20)
+        _export_resolved(build(True), tmp_path / "sampled.hook", fps=20)
 
     def forbid_full_draw(*args):
         pytest.fail("ordinary motion unexpectedly sampled a full draw")
@@ -623,8 +636,9 @@ def test_feather_mixes_ink_inside_glyph_coverage(tmp_path, vulkan, core, gradien
     assert max(rgb(24, 2)) < 10
 
 
-def test_contour_stroke_changes_width_around_both_sides_of_path(tmp_path, vulkan):
-    from kara_templater import ShaderMotion
+@pytest.mark.parametrize("portable", [False, True])
+def test_contour_stroke_changes_width_around_both_sides_of_path(tmp_path, vulkan, portable):
+    from kara_templater import ShaderMotion, compile_scene_hook
     from kara_templater._contour_stroke import contour_stroke
 
     path = VectorPath.rectangle(16, 16)
@@ -643,9 +657,11 @@ def test_contour_stroke_changes_width_around_both_sides_of_path(tmp_path, vulkan
         ),
         duration=1,
     )
-    Scene(Document.create(width=32, height=32)).add(node).export(
-        tmp_path / "stroke.hook", fps=4
-    )
+    scene = Scene(Document.create(width=32, height=32)).add(node)
+    if portable:
+        (tmp_path / "stroke.hook").write_bytes(compile_scene_hook(scene.to_portable(fps=4)))
+    else:
+        scene.export(tmp_path / "stroke.hook", fps=4)
     pixels = subprocess.check_output(
         [
             "ffmpeg",
@@ -709,18 +725,18 @@ def test_prepared_hook_reuses_masks_across_seeks_and_snapshots_scene(
     from kara_templater.output.hook import draws
 
     scene = Scene(Document.create(width=64, height=32))
-    box = PathObject(id="a", path=VectorPath.rectangle(12, 12), lifetime=Lifetime(0, 2))
+    box = TextObject(id="a", text="A", font_size=12, lifetime=Lifetime(0, 2))
     scene.add(box)
     reference = tmp_path / "reference.hook"
     scene.export(reference, start=0, duration=0.5, fps=30)
-    original = draws._coverage
+    original = draws._glyph_outline
     calls = []
 
-    def record(*args):
+    def record(*args, **kwargs):
         calls.append(1)
-        return original(*args)
+        return original(*args, **kwargs)
 
-    monkeypatch.setattr(draws, "_coverage", record)
+    monkeypatch.setattr(draws, "_glyph_outline", record)
     prepared = scene.prepare_hook()
     scene.add(replace(box, id="b", state=VisualState(position=Vec2(32, 0))))
     prepared.export(tmp_path / "later.hook", start=1, duration=0.5, fps=60)
@@ -809,7 +825,10 @@ def test_shader_motion_can_color_the_fill_and_outline_through_a_fade(tmp_path, v
     assert sample(1, 6) == pytest.approx((0, 64, 0), abs=3)
 
 
-def test_group_rectangles_use_their_own_clock_and_cut_extrusion(tmp_path, vulkan):
+@pytest.mark.parametrize("portable", [False, True])
+def test_group_rectangles_use_their_own_clock_and_cut_extrusion(tmp_path, vulkan, portable):
+    from kara_templater import compile_scene_hook
+
     drawing = PathObject(
         id="face", path=VectorPath.rectangle(28, 34), lifetime=Lifetime(.5, 1.75),
         clock_start=.75,
@@ -832,9 +851,11 @@ def test_group_rectangles_use_their_own_clock_and_cut_extrusion(tmp_path, vulkan
             )),
         ),
     )
-    Scene(Document.create(width=64, height=48)).add(outer).export(
-        tmp_path / "group.hook", fps=4, start=.5, duration=1.25,
-    )
+    scene = Scene(Document.create(width=64, height=48)).add(outer)
+    if portable:
+        (tmp_path / "group.hook").write_bytes(compile_scene_hook(scene.to_portable(fps=4, start=.5, duration=1.25)))
+    else:
+        scene.export(tmp_path / "group.hook", fps=4, start=.5, duration=1.25)
     raw = subprocess.check_output([
         "ffmpeg", "-v", "error", "-init_hw_device", "vulkan=vk", "-f", "lavfi", "-i",
         "color=c=black:s=64x48:r=4", "-vf", "libplacebo=custom_shader_path=group.hook:format=rgb24",
@@ -877,6 +898,7 @@ def test_shader_wipe_matches_split_draws_in_playback(
         Style,
         Track,
         build_lyric_scene,
+        compile_scene_hook,
     )
     from kara_templater.output.hook import export as hook
 
@@ -893,16 +915,19 @@ def test_shader_wipe_matches_split_draws_in_playback(
             lifetime=Lifetime(0, 2), clip=RectangleClip(0, 0, 83, 96),
         ))
     masks = []
-    original = hook._plane_record
+    atlas_add = hook._core.MaskAtlas.add
 
-    def record(table, atlas, draw, image, *args):
-        masks.append(image[4])
-        return original(table, atlas, draw, image, *args)
+    def record(atlas, width, height, pixels):
+        masks.append((width, height))
+        return atlas_add(atlas, width, height, pixels)
 
-    monkeypatch.setattr(hook, "_plane_record", record)
+    monkeypatch.setattr(hook._core.MaskAtlas, "add", record)
 
-    def play(name):
-        scene.export(tmp_path / name, fps=10, start=0.2, duration=1.3)
+    def play(name, *, portable=False):
+        if portable:
+            (tmp_path / name).write_bytes(compile_scene_hook(scene.to_portable(fps=10, start=0.2, duration=1.3)))
+        else:
+            _export_resolved(scene, tmp_path / name, fps=10, start=0.2, duration=1.3)
         return subprocess.check_output([
             "ffmpeg", "-v", "error", "-init_hw_device", "vulkan=vk", "-f", "lavfi", "-i",
             "color=c=black:s=160x96:r=10", "-vf", f"libplacebo=dithering=none:custom_shader_path={name}:format=rgb24",
@@ -925,6 +950,7 @@ def test_shader_wipe_matches_split_draws_in_playback(
                    for row in range(0, len(fused), 3 * 160))
     assert fused[:160 * 96 * 3] != fused[-160 * 96 * 3:]
     assert fused == split
+    assert play("portable.hook", portable=True) == split
 
 
 @pytest.mark.parametrize(("reverse", "wide_glow"), [(False, False), (True, False), (False, True)])
@@ -938,6 +964,7 @@ def test_shader_color_bands_match_gradient_scanline_strips(tmp_path, vulkan, mon
         SecondaryOutline,
         Track,
         build_lyric_scene,
+        compile_scene_hook,
     )
     from kara_templater.output.hook import export as hook
 
@@ -959,25 +986,27 @@ def test_shader_color_bands_match_gradient_scanline_strips(tmp_path, vulkan, mon
         doc.records.append(Line(text=r"{\k90}Bright {\k110}light", start_time=503, end_time=2503))
         effects = KaraokeEffects(
             highlight="utopia_scanline", hook_feather=16, scanline_width=32, scanline_softness=12,
+            scanline_material=LyricGradient((WHITE, BLUE)),
             secondary_outline=SecondaryOutline(RED, 8), after_secondary_outline=SecondaryOutline(BLUE, 8),
             base_glow=Glow(BLUE, blur=16, border=12), glow=Glow(RED, blur=18, border=14),
         )
     scene = build_lyric_scene(doc, tracks=(Track(id="vocal", effects=(effects,)),))
 
-    band_opacity_modes = set()
     partial_bands = set()
-    original_paint = hook._BandedSpan.paint
+    resolve = hook._band_spans
 
-    def record_band(band, table, *args):
-        offset = original_paint(band, table, *args)
-        band_opacity_modes.add(table.values[offset + 2])
-        partial_bands.add(band.layout.orders)
-        return offset
+    def record_bands(band, spans):
+        result = resolve(band, spans)
+        partial_bands.update(group.layout.orders for rows in result.values() for _, group in rows if group)
+        return result
 
-    monkeypatch.setattr(hook._BandedSpan, "paint", record_band)
+    monkeypatch.setattr(hook, "_band_spans", record_bands)
 
-    def play(name):
-        scene.export(tmp_path / name, fps=20, start=0.25, duration=2)
+    def play(name, *, portable=False):
+        if portable:
+            (tmp_path / name).write_bytes(compile_scene_hook(scene.to_portable(fps=20, start=0.25, duration=2)))
+        else:
+            _export_resolved(scene, tmp_path / name, fps=20, start=0.25, duration=2)
         return subprocess.check_output([
             "ffmpeg", "-v", "error", "-init_hw_device", "vulkan=vk", "-f", "lavfi", "-i",
             "color=c=black:s=192x112:r=20", "-vf", f"libplacebo=custom_shader_path={name}:format=rgb24",
@@ -985,11 +1014,29 @@ def test_shader_color_bands_match_gradient_scanline_strips(tmp_path, vulkan, mon
         ], cwd=tmp_path)
 
     packed = play("band.hook")
+    _, records, _ = (tmp_path / "band.hook").read_text().split("\n\n", 2)
+    data = array("f")
+    data.frombytes(bytes.fromhex(records.splitlines()[-1]))
+    # Follow the compiled tile timelines to the band paint used by each draw.
+    directory = int(data[6])
+    tile_count = int(data[5]) * ((int(data[4]) + 63) // 64)
+    lists = {int(data[key]) for track in map(int, data[directory:directory + tile_count]) if track >= 0
+             for key in range(track + 2, track + 2 + 2 * int(data[track]), 2)}
+    commands = {int(cmd) for addr in lists if addr >= 0 for cmd in data[addr + 1:addr + 1 + int(data[addr])]}
+    band_opacity_modes = set()
+    for cmd in commands:
+        tag = int(data[cmd])
+        state = cmd + 3 if tag >= 0 else -4 - tag
+        if data[state + 1] == -6:
+            plane = cmd if tag >= 0 else int(data[cmd + 3])
+            band_opacity_modes.add(data[int(data[plane + 2]) + 2])
     monkeypatch.setattr(hook, "match_band", lambda *_: None)
     monkeypatch.setattr(hook, "visible_windows", lambda _keys, _origin, clock: ((clock.start, clock.end),))
     original = play("strips.hook")
 
     assert packed == original
+    saved = play("portable.hook", portable=True)
+    assert max(abs(a - b) for a, b in zip(saved, original, strict=True)) <= 2
     assert any(packed)
     if wide_glow:
         # A fully opaque centre can use another libass border bitmap. Its
@@ -1383,6 +1430,64 @@ fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {
             assert tuple(pixels[offset:offset + 3]) == pytest.approx(expected, abs=2)
 
 
+@pytest.mark.parametrize(("softness", "strength", "gradient"), [(0, 1, False), (0, .38, False), (5, 1, False), (5, 1, True)])
+def test_portable_note_pulses_and_scanline_follow_the_scene_handoff(tmp_path, vulkan, softness, strength, gradient):
+    from pathlib import Path
+
+    from kara_templater import (
+        Box,
+        KaraokeEffects,
+        LyricGradient,
+        SecondaryOutline,
+        Track,
+        build_lyric_scene,
+        compile_track_hook,
+        load_font,
+    )
+
+    font = Path(__file__).with_name("fonts") / "DejaVuSans.ttf"
+    doc = Document.parse(r"""[Script Info]
+PlayResX: 640
+PlayResY: 360
+[Events]
+Format: Start, End, Text
+Dialogue: 0:00:01.00,0:00:02.00,{\k60}A|rub
+Dialogue: 0:00:02.30,0:00:03.30,{\k20}f fi""")
+    style = Style(fontname=load_font(font).family, fontsize=40, outline=2, shadow=0)
+    ramp = LyricGradient((Color(110, 240, 255), Color(30, 64, 220)), channel="both")
+    effect = KaraokeEffects(
+        base_material=(lambda line, target: ramp(line, target) if line.layout.lyrics.body.text == "A" else None)
+        if gradient else None,
+        entry="tilt_pop", exit="spin_flip", highlight="utopia_scanline",
+        before_fill=WHITE, after_fill=Color(30, 160, 210), before_outline=Color(0, 0, 0), after_outline=Color(0, 0, 0),
+        secondary_outline=SecondaryOutline(Color(170, 150, 100), 1.75),
+        scanline_color=Color(255, 60, 160), scanline_width=10, scanline_softness=softness, scanline_strength=strength,
+    )
+    reference = build_lyric_scene(doc, tracks=(Track(id="x", styles=(style,), effects=(effect,), region=Box(10, 20, 615, 320)),))
+    _export_resolved(reference, tmp_path / "reference.hook", duration=4, fps=12)
+    portable = compile_track_hook(
+        doc, {"size": 40, "border": 2, "track": {"region": [10, 20, 615, 320],
+                                                "transitions": {"entry": "tilt_pop", "exit": "spin_flip"}}},
+        {"end": 4, "sourceFps": 12,
+         "gradient": {"colors": [[110, 240, 255], [30, 64, 220]], "channel": "both",
+                      "units": [{"text": "A", "reading": "rub"}]} if gradient else None,
+         "secondaryOutline": {"color": 0xaa966400, "width": 1.75},
+         "highlight": {"type": "wipe", "color": 0x1ea0d200, "pulse": "utopia",
+                       "scanline": {"color": 0xff3ca000, "width": 10, "softness": softness, "strength": strength}}},
+        fonts=(font.read_bytes(),),
+    )
+    (tmp_path / "portable.hook").write_bytes(portable)
+
+    def frames(name):
+        return subprocess.check_output([
+            "ffmpeg", "-v", "error", "-init_hw_device", "vulkan=vk", "-f", "lavfi", "-i", "color=0x444444:s=640x360:r=12:d=4",
+            "-vf", f"libplacebo=dithering=none:custom_shader_path={name}.hook:format=rgb24",
+            "-threads", "1", "-pix_fmt", "rgb24", "-f", "framemd5", "-",
+        ], cwd=tmp_path)
+
+    assert frames("portable") == frames("reference")
+
+
 def test_continuous_tile_bounds_match_full_screen_during_turn_and_stretch(tmp_path, vulkan, monkeypatch):
     from kara_templater import StatePatch, Tween
     from kara_templater._karaoke_motion import glow_transition
@@ -1407,7 +1512,10 @@ def test_continuous_tile_bounds_match_full_screen_during_turn_and_stretch(tmp_pa
 
     def render(name):
         hook = tmp_path / name
-        scene.export_continuous(hook, start=life.start, duration=1, source_fps=rate)
+        if name == "all-tiles.hook":
+            _export_resolved(scene, hook, start=life.start, duration=1, source_fps=rate, fps=None)
+        else:
+            scene.export_continuous(hook, start=life.start, duration=1, source_fps=rate)
         return subprocess.check_output([
             "ffmpeg", "-v", "error", "-init_hw_device", "vulkan=vk", "-f", "lavfi",
             "-i", f"color=black:s={width}x{height}:r={rate}:d=1", "-vf",
@@ -1415,20 +1523,24 @@ def test_continuous_tile_bounds_match_full_screen_during_turn_and_stretch(tmp_pa
             "-pix_fmt", "rgb24", "-threads", "1", "-f", "rawvideo", "-",
         ])
 
-    covered = []
-    bounded = export._tiles_in_bounds
-
-    def count_tiles(*args):
-        tiles = tuple(bounded(*args))
-        covered.append(len(tiles))
-        return tiles
-
-    monkeypatch.setattr(export, "_tiles_in_bounds", count_tiles)
     indexed = render("indexed.hook")
-    full_count = (width // export._TILE) * (height // export._TILE)
-    assert 0 < sum(covered) < len(covered) * full_count
-    monkeypatch.setattr(export, "_tiles_in_bounds", lambda x0, y0, x1, y1, cols, rows, padding: range(cols * rows))
+    commands = (tmp_path / "indexed.hook").read_text().split("\n\n", 2)[1]
+    data = array("f")
+    data.frombytes(bytes.fromhex(commands.splitlines()[-1]))
+    tracks = int(data[6])
+    tile_count = (width // export._TILE) * (height // export._TILE)
+    assert len(set(data[tracks:tracks + tile_count])) > 1
+
+    # The opaque-motion envelope puts every plane in every tile. Use the same
+    # draw stream and clock to check where the analytic tile bounds discard work.
+    full_screen = []
+    def unbounded(*args, **kwargs):
+        full_screen.append(1)
+        return bytes(4)
+
+    monkeypatch.setattr(export, "_coverage_motion", unbounded)
     assert render("all-tiles.hook") == indexed
+    assert full_screen
     assert max(indexed[1::3]) > 150  # The green outline survives the local clip.
     frame_size = width * height * 3
     for index in (1, 12, 19, 20, 32, 46):
@@ -1497,3 +1609,376 @@ def test_continuous_star_cue_crosses_and_bounces_inside_moving_fading_row(tmp_pa
     sample(.303, 0, False)
     sample(.803, 1, True)
     assert sample(.703, 1, False) == middle_hit
+
+
+def test_portable_group_preserves_child_clock_and_screen_clip(tmp_path, vulkan):
+    from kara_templater import StatePatch, Tween, compile_scene_hook
+
+    block = PathObject(id="block", path=VectorPath.rectangle(16, 12), lifetime=Lifetime(0, 2),
+                       state=VisualState(position=Vec2(0, 4))).animate(
+                           Tween(StatePatch(position=Vec2(16, 4))), duration=2)
+    parent = ObjectGroup(id="parent", children=(block,), lifetime=Lifetime(.25, 1.75),
+                         state=VisualState(position=Vec2(8, 4)),
+                         clip=RectangleClip(4, 0, 60, 32, deform=RectangleKeyframes((
+                             (0., (4., 0., 60., 32.)), (.75, (26., 0., 60., 32.)),
+                         )))).animate(Tween(StatePatch(position=Vec2(20, 4))), duration=1.5)
+    scene = Scene(Document.create(width=64, height=32)).add(parent)
+    _export_resolved(scene, tmp_path / "reference.hook", fps=8, duration=2)
+    portable = compile_scene_hook({
+        "width": 64, "height": 32, "end": 2, "sourceFps": 8,
+        "paths": {"block": [{"start": [0, 0], "segments": [[16, 0], [16, 12], [0, 12]]}]},
+        "draws": [{"group": {
+            "first": .25, "stop": 1.75, "base": {"position": [8, 4]},
+            "calls": [{"effect": "Tween", "channels": ["position"], "parameters": [20, 4],
+                       "start": .25, "duration": 1.5}],
+            "clip": {"bounds": [4, 0, 60, 32], "keys": [[0, [4, 0, 60, 32]], [.75, [26, 0, 60, 32]]]},
+            "draws": [{"first": 0, "stop": 2, "transform": [1, 0, 0, 1, 0, 4],
+                       "path": {"shape": "block"}, "motion": {"type": "tween", "transform": [1, 0, 0, 1, 16, 4]}}],
+        }}],
+    })
+    (tmp_path / "portable.hook").write_bytes(portable)
+
+    def frames(name):
+        return subprocess.check_output([
+            "ffmpeg", "-v", "error", "-init_hw_device", "vulkan=vk", "-f", "lavfi", "-i", "color=black:s=64x32:r=8:d=2",
+            "-vf", f"libplacebo=dithering=none:custom_shader_path={name}.hook:format=rgb24",
+            "-threads", "1", "-pix_fmt", "rgb24", "-f", "framemd5", "-",
+        ], cwd=tmp_path)
+
+    reference = frames("reference")
+    assert frames("portable") == reference
+    recipe = json.dumps(scene.to_portable(fps=8, duration=2)).encode()
+    (tmp_path / "authored.hook").write_bytes(compile_scene_hook(recipe))
+    assert frames("authored") == reference
+
+
+def test_portable_sampled_motion_composes_with_continuous_parent(tmp_path, vulkan):
+    from kara_templater import (
+        RectangleFunction,
+        StateFunction,
+        StatePatch,
+        Tween,
+        compile_scene_hook,
+    )
+
+    node = PathObject(id="dot", lifetime=Lifetime(.15, 1.75), path=VectorPath.rectangle(16, 8),
+                      clip=RectangleClip(0, 0, 16, 8, space="local",
+                                         deform=RectangleFunction(lambda t: (0, 0, 8 + 2*t, 8)))).animate(
+        StateFunction(lambda s, p: replace(s, position=Vec2(8*p*p, 0)), frozenset({"position"})), duration=1)
+    parent = ObjectGroup(id="row", children=(node,), lifetime=Lifetime(0, 2)).animate(
+        Tween(StatePatch(position=Vec2(20, 8))), duration=2)
+    scene = Scene(Document.create(width=64, height=32)).add(parent)
+    portable = compile_scene_hook(scene.to_portable(start=.2, duration=1.5, fps=8))
+    path = tmp_path / "reference.hook"
+    for time, sample in ((.205, .2), (.506, .5), (1.156, 1.15), (1.65, 1.15)):
+        # The callback holds its last sample while the parent's tween advances between ticks.
+        step = replace(node, animations=(), state=node.at(sample))
+        reference = Scene(scene.document).add(replace(parent, children=(step,)))
+        _export_resolved(reference, path, start=.2, duration=1.5, fps=8)
+        assert _hook_at_time(tmp_path, portable, time, 64, 32) == _hook_at_time(tmp_path, path.read_bytes(), time, 64, 32)
+
+def test_hook_write_failure_retains_destination_and_removes_partial_file(tmp_path, monkeypatch):
+    from kara_templater import _core
+
+    scene = Scene(Document.create(width=32, height=32)).add(
+        TextObject(id="word", text="A", font_size=12, lifetime=Lifetime(0, 1)))
+    target = tmp_path / "song.hook"
+    target.write_bytes(b"previous")
+    def fail(_payload, fd):
+        import os
+
+        os.write(fd, b"partial")
+        raise OSError("simulated disk write failure")
+
+    monkeypatch.setattr(_core, "write_scene_hook", fail)
+    with pytest.raises(OSError, match="disk write failure"):
+        scene.export(target)
+    assert target.read_bytes() == b"previous"
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_prepared_portable_windows_retain_masks_and_text_after_input_changes(tmp_path):
+    from pathlib import Path
+
+    from kara_templater import PreparedPortableScene, compile_scene_hook
+
+    font = (Path(__file__).parent / "fonts/DejaVuSans.ttf").read_bytes()
+    text = {"value": "AV", "size": 24, "border": 1.5}
+    mask = {"x": 3, "y": 4, "width": 2, "height": 2, "pixels": bytes((40, 80, 120, 160))}
+    recipe = {"width": 128, "height": 96, "end": 2, "draws": [
+        {"first": .25, "stop": 1.75, "text": text, "transform": [1.25, 0, .1, 1, 24, 30]},
+        {"first": 0, "stop": 1, "planes": [mask]},
+    ]}
+    windows = ((.125, .875), (.875, 1.875))
+    expected = [compile_scene_hook({**recipe, "start": a, "end": b, "sourceFps": 32}, fonts=(font,))
+                for a, b in windows]
+    with PreparedPortableScene(recipe, fonts=(font,)) as snapshot:
+        mask["pixels"] = bytes(4)
+        text["value"] = "Changed"
+        with pytest.raises(ValueError, match="budget"):
+            snapshot.export_hook(max_bytes=32)
+        for i in (1, 0, 1):
+            a, b = windows[i]
+            assert snapshot.export_hook(start=a, end=b, source_fps=32) == expected[i]
+        path = tmp_path / "resources"
+        snapshot.export_resources(path, start=.875, end=1.875, source_fps=32)
+        assert (path / "scene.frag").read_bytes() in expected[1]
+        assert (path / "KARAMASK.bin").stat().st_size > 0
+    snapshot.close()
+    with pytest.raises(ValueError, match="closed"):
+        snapshot.export_hook()
+
+
+def test_binary_named_paths_preserve_cubics_and_mask_offsets():
+    from struct import pack
+
+    from kara_templater import PreparedPortableScene, compile_scene_hook
+
+    curve = [{"start": [2.125, 3], "segments": [[8, 2], [12, 4, 7, 16, 2, 8]]}]
+    binary = pack("<IIddBddB6d", 1, 2, 2.125, 3, 1, 8, 2, 3, 12, 4, 7, 16, 2, 8)
+    mask = {"x": 12, "y": 6, "width": 2, "height": 2, "pixels": bytes((7, 81, 50, 124))}
+    paths: dict[str, object] = {"a": curve, "b": curve}
+    recipe = {"width": 32, "height": 32, "end": 1, "paths": paths, "draws": [
+        {"first": 0, "stop": 1, "path": {"shape": "a"}},
+        {"first": .2, "stop": 1, "path": {"shape": "b"}},
+        {"first": 0, "stop": 1, "planes": [mask]},
+    ]}
+    expected = compile_scene_hook(recipe)
+    paths["a"] = binary
+    assert compile_scene_hook(recipe) == expected
+    with PreparedPortableScene(recipe) as prepared:
+        paths["a"] = binary[:-1]
+        mask["pixels"] = bytes(4)
+        assert prepared.export_hook() == expected
+    with pytest.raises(ValueError):
+        compile_scene_hook(recipe)
+    paths["a"] = binary[:24] + b"\x05" + binary[25:]
+    with pytest.raises(ValueError, match="invalid path segment"):
+        compile_scene_hook(recipe)
+    with pytest.raises(ValueError, match="duplicate named path"):
+        compile_scene_hook({**recipe, "paths": {"a": curve}, "packedPaths": [["a", 0]]})
+
+
+def test_authored_scene_header_preserves_strict_json_numbers():
+    from kara_templater.portable import _scene_payload
+
+    for invalid in (float("nan"), float("inf"), -float("inf")):
+        with pytest.raises(ValueError):
+            _scene_payload({"values": [None, invalid]})
+    values = [None, 2**80, "null", -0.0]
+    assert json.loads(_scene_payload({"values": values})[4:]) == {"values": values}
+
+
+@pytest.mark.parametrize("host", (True, False))
+def test_referenced_group_captures_world_pose_and_preserves_child_tween(tmp_path, vulkan, host):
+    from kara_templater import FollowObject, StatePatch, Tween, compile_scene_hook
+
+    # The empty group is a motion source. Only the follower paints pixels.
+    motion = StateFunction(
+        lambda s, p: replace(s, position=Vec2(12 + p*16, 0), opacity=.5), frozenset({"position", "opacity"}),
+    ) if host else Tween(StatePatch(position=Vec2(28, 0), opacity=.5))
+    source = ObjectGroup(id="source", children=(), lifetime=Lifetime(0, 2)).animate(motion, at=.337, duration=1)
+    child = PathObject(id="dot", lifetime=Lifetime(.15, 1.8), path=VectorPath.rectangle(8, 8)).animate(
+        Tween(StatePatch(position=Vec2(12, 6))), duration=1)
+    follower = ObjectGroup(id="follower", children=(child,), lifetime=Lifetime(0, 2),
+                           reference=FollowObject("source", offset=Vec2(3, 4), delay=.2,
+                                                  channels=frozenset({"position", "opacity"})))
+    scene = Scene(Document.create(width=64, height=32)).add(follower, source)
+    recipe = scene.to_portable(start=.21, duration=1.3, fps=4)
+    layers = recipe["motionLayers"]
+    assert isinstance(layers, list)
+    assert any("world" in layer for layer in layers) is (not host)
+    portable = compile_scene_hook(recipe)
+    path = tmp_path / "song.hook"
+    scene.export(path, start=.21, duration=1.3, fps=4)
+    assert path.read_bytes() == portable
+    evaluator = scene.evaluator()
+    for time, sample in ((1.3, 1.25), (.535, .5), (.54, .537), (.712, .537), (.22, .21)):
+        group = replace(follower, reference=None, state=evaluator.at(follower.id, sample))
+        _export_resolved(Scene(scene.document).add(group), path, start=.21, duration=1.3, fps=4)
+        frame = _hook_at_time(tmp_path, path.read_bytes(), time, 64, 32)
+        assert max(frame) > 40
+        assert _hook_at_time(tmp_path, portable, time, 64, 32) == frame
+
+
+def test_reference_callbacks_export_declared_edges_and_reject_unsupported_channels():
+    from kara_templater import FollowObject, ReferenceFunction
+
+    lead = ObjectGroup(id="source", children=(), lifetime=Lifetime(0, 2))
+    dot = PathObject(id="dot", lifetime=Lifetime(.1, 1.8), path=VectorPath.rectangle(8, 8))
+    reads = []
+    def move(state, time, lookup):
+        reads.append(time)
+        pos = lookup("source", time).position
+        return replace(state, position=pos + Vec2(9 if time >= .337 else 3, 4))
+
+    reference = ReferenceFunction(move, ("source",), frozenset({"position"}), (.337,))
+    Scene(Document.create()).add(lead, replace(dot, reference=reference)).to_portable(start=.25, duration=.5, fps=4)
+    assert reads == [.25, .337, .5]
+    with pytest.raises(SceneCompileError, match="dot.*face_opacity"):
+        Scene(Document.create()).add(lead, replace(dot, reference=FollowObject(
+            "source", channels=frozenset({"face_opacity"})))).to_portable()
+
+
+def test_vector_catalog_preserves_sides_colors_and_reused_path_appearances(tmp_path):
+    from kara_templater import PreparedPortableScene, compile_scene_hook
+    from kara_templater.output.hook.draws import HookDrawResolver
+    from kara_templater.output.hook.portable import describe
+
+    shape = PathObject(id="first", lifetime=Lifetime(0, 2), path=VectorPath.rectangle(10, 14),
+                       state=VisualState(position=Vec2(16, 12), border=1.5, face_opacity=.72,
+                                         shadow=Vec2(1, 2), shadow_opacity=.5),
+                       extrusion=Extrusion(Vec2(-2, 3), Color(11, 22, 33), Color(0, 0, 0)))
+    scene = Scene(Document.create(width=48, height=32)).add(shape, replace(shape, id="second"),
+        ObjectGroup(id="clipped", lifetime=Lifetime(.25, 1.5),
+                    children=(replace(shape, id="third", path=VectorPath.rectangle(9, 11)),)))
+    public = scene.to_portable()
+    definitions = public["definitions"]
+    assert isinstance(definitions, dict)
+    shapes = definitions["shapes"]
+    assert len(shapes) == 4
+    assert shapes[0]["side"] == {"offset": [-2, 3], "color": 0x0b162100, "backColor": 0}
+    assert shapes[0]["faceOpacity"] == .72
+    draws = public["draws"]
+    assert isinstance(draws, list)
+    assert [item["group"]["draws"][0]["shapeRef"] for item in draws if "group" in item] == [1, 3]
+    packed = describe(HookDrawResolver(scene), 60, 0, None, packed=True)
+    assert isinstance(packed["vectorShapeData"], bytes)
+    with PreparedPortableScene(packed) as binary, PreparedPortableScene(public) as named:
+        assert binary.export_hook(start=.5, end=1) == named.export_hook(start=.5, end=1)
+    target = tmp_path / "shapes.hook"
+    scene.export(target)
+    assert target.read_bytes() == compile_scene_hook(public)
+    with pytest.raises(ValueError, match="packed vector shape bytes"):
+        compile_scene_hook({**public, "vectorShapeData": [2]})
+
+
+def test_shape_draw_stream_interleaves_masked_draws_and_preserves_layer_clocks():
+    from struct import pack
+
+    from kara_templater import PreparedPortableScene, compile_scene_hook
+
+    mask = {"first": 0, "stop": 2, "planes": [
+        {"x": 0, "y": 0, "width": 2, "height": 2, "pixels": bytes((20, 111, 43, 252))}
+    ]}
+    scene = {"width": 24, "height": 24, "end": 2, "draws": [mask],
+             "definitions": {"shapes": [{"rectangle": [4, 6], "color": 0x7f154400}], "layerStacks": [[0]]},
+             "motionLayers": [{"base": {"position": [2, 3]}}, {"base": {"opacity": .8}}]}
+    plain = {"first": .25, "stop": 1.75, "clockStart": .125, "shapeRef": 0}
+    expected = {**scene, "draws": [{**plain, "layerRefs": [0]}, mask, {**plain, "layerStack": [0, 1]}]}
+    none = 0xffffffff
+    records = b"".join(pack("<6I3d", i, 0, layer, stack, none, 0, .25, 1.75, .125)
+                       for i, layer, stack in [(0, 0, none), (1, 1, 0)])
+    with PreparedPortableScene({**scene, "shapeDrawData": records}) as a, PreparedPortableScene(expected) as b:
+        assert a.export_hook() == b.export_hook()
+        assert a.export_hook(start=.5, end=.75) == b.export_hook(start=.5, end=.75)
+    with pytest.raises(ValueError, match="packed drawing bytes"):
+        compile_scene_hook({**scene, "shapeDrawData": [1]})
+
+
+def test_packed_motion_layers_share_clocks_and_recapture_each_base():
+    from struct import pack
+
+    from kara_templater import PreparedPortableScene, compile_scene_hook
+
+    def record(before, schedule, x):
+        return pack("<II9dII", before, schedule, x, 3, 1, 1, 0, 0, 0, 1, 0, 0xffffff, 0)
+
+    program = {"type": "tween", "target": {"position": [17, 3]}}
+    scene = {"width": 48, "height": 32, "end": 2, "definitions": {"animations": [program]},
+             "draws": [{"first": 0, "stop": 2, "layerRefs": [i], "planes": [
+                 {"x": 0, "y": 0, "width": 2, "height": 2, "pixels": bytes([100 + i] * 4)}]} for i in range(4)]}
+    curve = [[0, 0], [.375, .125], [1, 1]]
+    clips = [{"at": .25, "duration": .5, "motionRef": 0},
+             {"at": .75, "duration": .75, "motionRef": 0, "curve": curve, "hold": False,
+              "progressOffset": .125, "progressScale": .75}]
+    inline = (record(0, 0xfffffffe, 1) + pack("<dI", .125, 2) + pack("<IIdd", 0, 0, .25, .5)
+              + pack("<IIddddI", 0, 8 << 8 | 14, .75, .75, .125, .75, len(curve))
+              + b"".join(pack("<dd", *k) for k in curve))
+    named = [{"baseFrom": 0, "callsFrom": 0}]
+    data = inline + record(1, 1, 9) + record(1, 0xffffffff, 4)
+    packed = {**scene, "motionLayers": named, "motionLayerData": data}
+    readable = {**scene, "motionLayers": [
+        {"base": {"position": [1, 3]}, "timeline": {"origin": .125, "clips": clips}}, *named,
+        {"base": {"position": [9, 3]}, "callsFrom": 1}, {"base": {"position": [4, 3]}}]}
+    with PreparedPortableScene(packed) as binary, PreparedPortableScene(readable) as expected:
+        assert binary.export_hook() == expected.export_hook()
+        assert binary.export_hook(start=.875, end=1.375) == expected.export_hook(start=.875, end=1.375)
+    for bad, error in [(data[:-1], "truncated"), (record(2, 0xffffffff, 0), "position"),
+                       (record(0, 0, 1), "earlier"), (data[:96] + pack("<I", 0xffffffff), "clip count"),
+                       (inline[:104] + pack("<I", 1 << 24) + inline[108:], "flags")]:
+        with pytest.raises(ValueError, match=error):
+            compile_scene_hook({**packed, "motionLayerData": bad})
+
+
+def test_fragment_order_binds_local_geometry_masks_and_paint_key_tables():
+    from kara_templater import (
+        PreparedPortableScene,
+        compile_scene_hook,
+        compose_scene_fragments,
+    )
+
+    program = {"tint": {"wgsl": "fn shade(ink: vec4<f32>, ctx: KaraPaintContext, v: f32) -> vec4<f32> { return ink*v; }"}}
+    canvas = {"width": 64, "height": 32, "end": 2, "materials": program}
+    common = {"first": 0, "stop": 2}
+    parts = []
+    expanded = []
+    for i in range(2):
+        contour = [{"start": [0, 0], "segments": [[4 + i, 0], [6, 7 + i], [0, 8]], "closed": True}]
+        keys = [[0, i], [1, 1 - i]]
+        mask = {**common, "planes": [{"x": 10, "y": 2, "width": 2, "height": 2,
+                                       "pixels": bytes((32, 127 + i, 63, 251))}]}
+        group = {"first": .25, "stop": 1.5}
+        shape = {"shape": "local", "color": 0xff928800 + i}
+        clip = {"program": "tint", "arguments": [{"trackRange": [0, 2]}]}
+        parts.append({**canvas, "definitions": {"shapes": [shape], "materialClips": [clip]},
+                      "paths": {"local": contour}, "paintKeys": keys,
+                      "draws": [{"group": {**group, "draws": [{**common, "shapeRef": 0, "materialRefs": [0]}]}}, mask]})
+        expanded.append((contour, {"group": {**group, "draws": [
+            {**common, "path": {**shape, "shape": str(i)}, "materials": [{"program": "tint", "arguments": [{"keys": keys}]}]}]}}, mask))
+    flat = {**canvas, "paths": {str(i): r[0] for i, r in enumerate(expanded)},
+            "draws": [expanded[1][1], expanded[0][1], expanded[0][2], expanded[1][2]]}
+    source = compose_scene_fragments([compose_scene_fragments([parts[0]]), parts[1]], order=[1, 0, 0, 1])
+    assert compile_scene_hook(source) == compile_scene_hook(flat)
+    with PreparedPortableScene(source) as a, PreparedPortableScene(flat) as b:
+        assert a.export_hook(start=1, end=1.75) == b.export_hook(start=1, end=1.75)
+    ordered = compose_scene_fragments(parts, positions=[[12, 12], [2, 12]])
+    assert compile_scene_hook(ordered) == compile_scene_hook(source)
+    for positions, error in [
+        ([[12, 11], [2, 12]], "nondecreasing"), ([[12], [2, 12]], "every expanded draw"),
+        ([[1, 2]], "one position table"), ([[0, -1], [0, 0]], "painter position"),
+    ]:
+        with pytest.raises(ValueError, match=error):
+            compile_scene_hook(compose_scene_fragments(parts, positions=positions))
+    with pytest.raises(ValueError, match="either order"):
+        compose_scene_fragments(parts, positions=[[1, 2], [3, 4]], order=[0, 0, 1, 1])
+    with pytest.raises(ValueError, match="truncated"):
+        compile_scene_hook(ordered[:-1])
+    with pytest.raises(ValueError, match="must consume every draw"):
+        compile_scene_hook(compose_scene_fragments(parts, order=[0, 1]))
+    with pytest.raises(ValueError, match="invalid fragment draw order"):
+        compile_scene_hook(compose_scene_fragments(parts, order=[0, 0, 0, 1]))
+    with pytest.raises(ValueError, match="canvas dimensions differ"):
+        compile_scene_hook(compose_scene_fragments([parts[0], {**parts[1], "width": 70}]))
+    with pytest.raises(ValueError, match="conflicting material program"):
+        compile_scene_hook(compose_scene_fragments([parts[0], {**parts[1], "materials": {"tint": {"wgsl": "other"}}}]))
+
+def test_independent_fragment_groups_and_relocation_preserve_painter_neighbors():
+    from kara_templater import SceneFragmentPlan
+
+    passes = [("a", "rim"), ("b", "rim"), ("c", None), ("a", None),
+              (None, "intro"), ("d", "intro"), ("b", None), ("c", None)]
+    plan = SceneFragmentPlan(passes, workers=3)
+    assert plan.groups == ((4, 5), (0, 1, 3, 6), (2, 7))
+    assert plan.band_ends == (2, 2, 3, 4, 6, 6, 7, 8)
+    assert plan.positions(plan.groups[1], [0, 2, 2], joins=[0]) == (0, 3, 3)
+    assert plan.positions(plan.groups[1], [0], joins=[1]) is None
+    assert plan.positions([0, 3, 6], [0]) is None
+    assert plan.positions([1, 3, 6], [0]) is None
+    assert plan.positions([], []) == ()
+    assert SceneFragmentPlan(passes, workers=8, minimum_passes=4).groups == (tuple(range(8)),)
+    for order, emitted, joins in (([2, 1], [], []), ([2], [1], []), ([2], [0], [0]),
+                                  ([2, 7], [1, 0], []), ([8], [0], [])):
+        with pytest.raises(ValueError, match="painter positions"):
+            plan.positions(order, emitted, joins=joins)
+    assert SceneFragmentPlan([], workers=2).groups == ((),)

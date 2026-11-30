@@ -273,3 +273,27 @@ def test_explicit_transparent_cue_and_unthemed_lyric_keep_their_paints():
     )
 
 
+
+
+def test_portable_track_resolves_glyph_and_canvas_lengths_for_body_and_reading():
+    from pathlib import Path
+
+    from kara_templater import Canvas, compile_track_hook
+
+    document = Document.create(width=160, height=96)
+    document.records.append(Line(text=r"{\k50}A|!x", start_time=500, end_time=1000))
+    fonts = ((Path(__file__).parent / "fonts/DejaVuSans.ttf").read_bytes(),)
+    layout = {"size": 30, "rubyStyle": {"size": 15}, "track": {"preview": 0}}
+
+    def render(settings):
+        return compile_track_hook(document, layout, {"end": 2, "highlight": {
+            "type": "wipe", "color": 0xFF220000, **settings,
+        }}, fonts=fonts)
+
+    feather = (Glyph.font_size / 10 + 1).clamp(2, 8)
+    scanline = {"color": 0x3300FF00, "width": Canvas.height / 12, "softness": 3}
+    expected = render({"feather": 4, "rubyFeather": 2.5, "scanline": {**scanline, "width": 8}})
+    assert render({"feather": feather, "scanline": scanline}) == expected
+    assert render({"feather": feather.to_portable(), "scanline": scanline}) == expected
+    with pytest.raises(ValueError, match="requires Note.duration"):
+        render({"feather": Note.duration})

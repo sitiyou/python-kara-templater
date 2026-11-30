@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, replace
 
+from ..._core import wipe_partition
 from ..._karaoke_motion import _LyricShaderMotion
 from ..._scene_tree import SceneLeaf
 from ...lyrics.highlights import _FeatheredWipeClip
@@ -27,12 +28,12 @@ def match_wipe(before: SceneLeaf, after: SceneLeaf) -> Wipe | None:
     if (a.space != "local" or b.space != "local"
             or (a.slope, a.pivot_y) != (b.slope, b.pivot_y)
             or not isinstance(a.deform, RectangleKeyframes) or not isinstance(b.deform, RectangleKeyframes)
-            or len(a.deform.keyframes) != len(b.deform.keyframes)):
+            or len(a.deform._packed_keys) != len(b.deform._packed_keys)):
         return None
     # Keep painter order and every property affecting the mask or its motion.
     # A custom motion can depend on the incoming color even when it only writes geometry.
     if (before.parents != after.parents or first.shader_paint or first.extrusion or second.extrusion
-            or before.evaluator.referenced(first.id) or after.evaluator.referenced(second.id)
+            or before.referenced or after.referenced
             or any(_curve(c) is None and not isinstance(c.animation, _LyricShaderMotion) for c in first.animations)):
         return None
     state = replace(first.state, fill=second.state.fill, outline=second.state.outline)
@@ -46,12 +47,5 @@ def match_wipe(before: SceneLeaf, after: SceneLeaf) -> Wipe | None:
     assert first.material is None or isinstance(first.material, LinearGradient)
     # Only collapse a true partition. Other effects can narrow these clips
     # (e.g. a scanline) or insert additional draws between the two sides.
-    full = (-65536., -65536., 65536., 65536.)
-    for edge in range(4):
-        opposite = (edge + 2) % 4
-        if all(t == u and left[opposite] == right[edge]
-               and all(left[i] == full[i] for i in range(4) if i != opposite)
-               and all(right[i] == full[i] for i in range(4) if i != edge)
-               for (t, left), (u, right) in zip(a.deform.keyframes, b.deform.keyframes, strict=True)):
-            return Wipe(first.state, first.material, edge)
-    return None
+    edge = wipe_partition(a.deform._packed_keys, b.deform._packed_keys)
+    return Wipe(first.state, first.material, edge) if edge >= 0 else None

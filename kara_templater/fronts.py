@@ -1,14 +1,15 @@
 """Seekable motion along one layout axis, shared by paint and event consumers."""
 
-from bisect import bisect_right
+from array import array
 from collections.abc import Callable
 from dataclasses import dataclass
-from itertools import pairwise
+from functools import cached_property
 from typing import Literal, Protocol, runtime_checkable
 
+from . import _core
 from .geometry import Vec2, finite
 from .scene import ObjectGroup
-from .scene_animation import AnimationClip, StateAnimation, TimeSpan, local_seconds
+from .scene_animation import AnimationClip, StateAnimation, TimeSpan
 
 
 class SweepFront(Protocol):
@@ -47,40 +48,23 @@ class KeyframeFront:
 
     keys: tuple[tuple[float, float], ...]
 
+    @cached_property
+    def _values(self) -> array[float]:
+        return _core.prepare_front(self.keys)
+
     def __post_init__(self) -> None:
-        keys = tuple((local_seconds(t, 0), x) for t, x in self.keys)
-        if not keys:
-            raise ValueError("a sweep front needs at least one key")
-        for i, (t, x) in enumerate(keys):
-            finite(t, x)
-            if i and t < keys[i - 1][0]:
-                raise ValueError("front times must be nondecreasing")
-            if i >= 2 and t == keys[i - 2][0]:
-                raise ValueError("a front jump has at most two keys at one time")
-        object.__setattr__(self, "keys", keys)
+        values = self._values
+        object.__setattr__(self, "keys", tuple(zip(values[::2], values[1::2], strict=True)))
 
     def at(self, seconds: float, /) -> float:
         """Sample the position, taking the new value exactly at a jump."""
         finite(seconds)
-        seconds = local_seconds(seconds, 0)
-        i = bisect_right(self.keys, seconds, key=lambda k: k[0])
-        if i == 0:
-            return self.keys[0][1]
-        t, x = self.keys[i - 1]
-        if i == len(self.keys):
-            return x
-        end, y = self.keys[i]
-        return x + (y - x) * ((seconds - t) / (end - t))
+        return _core.front_at(self._values, seconds)
 
     def crossings(self, position: float, /) -> tuple[Crossing, ...]:
         """Find every arrival, including all positions passed by an instantaneous jump."""
         finite(position)
-        hits: list[Crossing] = []
-        for (t, x), (end, y) in pairwise(self.keys):
-            if x < position <= y or y <= position < x:
-                at = end if position == y else t + (end - t) * ((position - x) / (y - x))
-                hits.append(Crossing(at, 1 if x < y else -1))
-        return tuple(hits)
+        return tuple(Crossing(t, d) for t, d in _core.front_crossings(self._values, position))
 
 
 @dataclass(frozen=True)

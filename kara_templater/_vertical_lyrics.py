@@ -1,16 +1,12 @@
 """Studio vertical glyph geometry in script pixels."""
 
 from dataclasses import replace
-from itertools import groupby
 
-from . import _metrics
+from . import _core, _metrics
 from .geometry import Box, Vec2
 from .lyrics.layout import LyricLayout, PositionedRuby
 from .text.layout import PositionedText, _union
 from .text_geometry import _VectorGuideText
-
-_ROTATED = frozenset("ーｰ—―‐‑‒–〜～→←（）()「」『』【】〔〕［］｛｝〈〉《》[]{}<>")
-_SMALL_KANA = frozenset("ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ")
 
 
 def _advance(item: PositionedText, text: str) -> float:
@@ -29,54 +25,23 @@ def _advance(item: PositionedText, text: str) -> float:
     )[0]
 
 
-def _vertical_glyph(item: PositionedText, cell: Box) -> PositionedText:
-    """Center the pen or guide in its cell and carry its ink into column coordinates."""
+def _measure(item: PositionedText) -> dict[str, object]:
     node = item.object
-    state = node.state
-    ink = item.ink_bounds
-    angle = 0
-    if isinstance(node, _VectorGuideText) and ink is not None:
-        origin = state.position + Vec2(
-            cell.center - ink.center, cell.middle - ink.middle
-        )
-    else:
-        advance = _advance(item, node.text)
-        baseline = (item.baseline or 0) * state.scale.y
-        origin = Vec2(
-            cell.center - round(advance) / 2, cell.top + round(baseline) - baseline
-        )
-        if node.text in _ROTATED:
-            angle = 90
-            pivot = Vec2(cell.center, cell.middle)
-            origin = pivot + (origin - pivot).rotated(angle)
-        else:
-            shift = (
-                0.28
-                if node.text in ("、", "。", "，", "．")
-                else 0.10
-                if node.text in _SMALL_KANA
-                else 0
-            )
-            origin += Vec2(cell.width * shift, -cell.height * shift)
+    origin, ink = node.state.position, item.ink_bounds
+    guide = isinstance(node, _VectorGuideText) and ink is not None
+    return {
+        "text": node.text, "start": item.start, "end": item.end, "position": (origin.x, origin.y),
+        "ink": (ink.left, ink.top, ink.width, ink.height) if ink is not None else None,
+        "ascent": (item.baseline or 0.) * node.state.scale.y, "guide": guide,
+        "advance": 0. if guide else _advance(item, node.text),
+    }
 
-    if ink is not None:
-        # A quarter turn preserves axis alignment, so two opposite corners suffice.
-        first = origin + (Vec2(ink.left, ink.top) - state.position).rotated(angle)
-        last = origin + (
-            Vec2(ink.right, ink.top + ink.height) - state.position
-        ).rotated(angle)
-        ink = Box(
-            min(first.x, last.x),
-            min(first.y, last.y),
-            abs(last.x - first.x),
-            abs(last.y - first.y),
-        )
-    return replace(
-        item,
-        bounds=cell,
-        ink_bounds=ink,
-        object=replace(node, state=replace(state, position=origin, rotation=angle)),
-    )
+
+def _place(item: PositionedText, cell: _core.VerticalCell) -> PositionedText:
+    state = replace(item.object.state, position=Vec2(*cell["position"]), rotation=cell["rotation"])
+    ink = cell["ink"]
+    return replace(item, bounds=Box(*cell["bounds"]), ink_bounds=Box(*ink) if ink is not None else None,
+                   object=replace(item.object, state=state))
 
 
 def _vertical_from_font(layout: LyricLayout, ruby_gap: float) -> LyricLayout:
@@ -110,51 +75,21 @@ def _vertical_line(
     ruby_gap: float,
 ) -> LyricLayout:
     """Reflow a measured line around x=0, from y=0 downward, retaining source ranges and clocks."""
-    body = tuple(
-        _vertical_glyph(
-            item, Box(-cell_width / 2, i * cell_height, cell_width, cell_height)
-        )
-        for i, item in enumerate(layout.body.characters)
-    )
-    body_bounds = _union(tuple(item.bounds for item in body))
+    plan = _core.vertical_layout({
+        "body": [_measure(c) for c in layout.body.characters],
+        "readings": [{"start": r.body_start, "end": r.body_end, "cells": [_measure(c) for c in r.layout.characters]}
+                     for r in layout.ruby],
+        "cellWidth": cell_width, "cellHeight": cell_height, "rubyWidth": ruby_width, "rubyGap": ruby_gap,
+    })
+    body = tuple(_place(c, p) for c, p in zip(layout.body.characters, plan["body"], strict=True))
+    body_bounds = _union(tuple(c.bounds for c in body))
     readings: list[PositionedRuby] = []
-    ruby_x = round((cell_width + ruby_width) / 2 + ruby_gap)
-    for (start, end), group in groupby(
-        layout.ruby, key=lambda r: (r.body_start, r.body_end)
-    ):
-        parts = tuple(group)
-        hosts = [item.bounds for item in body if item.start < end and start < item.end]
-        count = sum(len(part.layout.characters) for part in parts)
-        if not hosts or not count:
-            readings.extend(parts)
+    for ruby, row in zip(layout.ruby, plan["readings"], strict=True):
+        if row is None:
+            readings.append(ruby)
             continue
-        top = hosts[0].top
-        step = (hosts[-1].top + cell_height - top) / count
-        index = 0
-        for part in parts:
-            items = tuple(
-                _vertical_glyph(
-                    item,
-                    Box(
-                        ruby_x - ruby_width / 2,
-                        round(top + (index + j) * step),
-                        ruby_width,
-                        max(1, round(step)),
-                    ),
-                )
-                for j, item in enumerate(part.layout.characters)
-            )
-            index += len(items)
-            readings.append(
-                replace(
-                    part,
-                    layout=replace(
-                        part.layout,
-                        characters=items,
-                        bounds=_union(tuple(item.bounds for item in items)),
-                    ),
-                )
-            )
+        items = tuple(_place(c, p) for c, p in zip(ruby.layout.characters, row, strict=True))
+        readings.append(replace(ruby, layout=replace(ruby.layout, characters=items, bounds=_union(tuple(c.bounds for c in items)))))
     return replace(
         layout,
         body=replace(layout.body, characters=body, bounds=body_bounds, _vertical=True),

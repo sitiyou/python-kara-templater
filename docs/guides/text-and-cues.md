@@ -194,6 +194,8 @@ Path coordinates and `advance` are multiples of the authored font size at the ma
 
 To anchor two symbols to the first timed note, give both symbols a `\k0` interval right before it; with the built-in wipe they stay in the waiting color on the onset frame and switch on the next centisecond.
 
+In a browser template, `engine.planCueClock({trigger, bpm, steps})` returns the absolute lifetime and step times in seconds. Pass those steps to `engine.planBarsCue({steps})` for the bars’ local rectangles and end times. `engine.planVolumeCue({lifetime})` returns the flash intervals, column rectangles, and absolute time at which each column fills. Both accept the same optional dimensions as the corresponding Python factory, using camelCase names. `engine.layoutCues` places the cue boxes in the glyph flow and returns the shifts for body and reading glyphs. `engine.placeRowCues` stacks independent cues against occupied row boxes.
+
 ## Build custom cues and low-level text layouts
 
 Any callable matching `(context: CueContext) -> CueContent` works as a `CueFactory`. Return local scene objects along with reserved `width` and `height` (and optional `ink_center_y` for inline vertical alignment; use `CueContent.from_line(line)` to align a measured `LyricLine` automatically). See [scene_cues.py](../../examples/scene_cues.py), [scene_lyric_cues.py](../../examples/scene_lyric_cues.py), and [scene_cue_follow.py](../../examples/scene_cue_follow.py) for complete custom factories and moving anchors.

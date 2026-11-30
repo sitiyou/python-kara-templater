@@ -42,14 +42,14 @@ def test_preset_reads_each_lyric_record_once(monkeypatch):
     )
     document.records.append(Line(text=r"{\k50}春|はる{\k50}office", end_time=1000))
     index = len(document.records) - 1
-    read = tracks._read_document_text
+    read = tracks._core.bind_sources
     calls = []
 
-    def count(source, record_index, styles, soft_break):
-        calls.append(record_index)
-        return read(source, record_index, styles, soft_break)
+    def count(events, *args):
+        calls.extend(event[0] for event in events)
+        return read(events, *args)
 
-    monkeypatch.setattr(tracks, "_read_document_text", count)
+    monkeypatch.setattr(tracks._core, "bind_sources", count)
     (plan,) = preset(document).plans
     assert calls == [index]
     assert plan.source.lyrics == document.lyrics_at(index)

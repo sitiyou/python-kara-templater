@@ -12,7 +12,7 @@ Related guides: [Choose and register fonts](../guides/fonts.md) · [Ruby reading
 
 ## CharacterTarget
 
-*dataclass* · [Source](../../kara_templater/characters.py#L13)
+*dataclass* · [Source](../../kara_templater/characters.py#L12)
 
 An independently drawable cluster supplied by layout, never a codepoint.
 
@@ -43,7 +43,7 @@ CharacterTarget(
 
 ## DrawableCharacter
 
-*dataclass* · [Source](../../kara_templater/characters.py#L76)
+*dataclass* · [Source](../../kara_templater/characters.py#L75)
 
 An independently drawable shaped cluster with unit-local source range, advance/ink bounds, timing region, and actual font faces.
 
@@ -88,7 +88,7 @@ Type: `CharacterTarget`.
 
 ## FontFace
 
-*dataclass* · [Source](../../kara_templater/characters.py#L67)
+*dataclass* · [Source](../../kara_templater/characters.py#L66)
 
 Face names and em-to-ASS-size ratio from FreeType. Names determine equality.
 
@@ -110,7 +110,7 @@ FontFace(
 
 ## LayoutCapabilityError
 
-*exception* · [Source](../../kara_templater/characters.py#L38)
+*exception* · [Source](../../kara_templater/characters.py#L37)
 
 The available metrics cannot establish a safe independent drawing.
 
@@ -141,7 +141,7 @@ LoadedFont(
 
 ## LyricLayout
 
-*dataclass* · [Source](../../kara_templater/lyrics/layout.py#L95)
+*dataclass* · [Source](../../kara_templater/lyrics/layout.py#L93)
 
 Measured body and positioned readings for projected DocumentLyrics.
 
@@ -190,7 +190,7 @@ LyricLayout.unit_group(
 
 ## PositionedRuby
 
-*dataclass* · [Source](../../kara_templater/lyrics/layout.py#L81)
+*dataclass* · [Source](../../kara_templater/lyrics/layout.py#L79)
 
 A reading layout associated with a source unit/segment and decoded body range.
 
@@ -218,7 +218,7 @@ PositionedRuby(
 
 ## PositionedText
 
-*dataclass* · [Source](../../kara_templater/text/layout.py#L33)
+*dataclass* · [Source](../../kara_templater/text/layout.py#L35)
 
 A drawable text cluster, decoded source range, measured advance/ink bounds, and selected font faces.
 
@@ -262,7 +262,7 @@ Type: `float`.
 
 ## StudioSpacing
 
-*dataclass* · [Source](../../kara_templater/lyrics/layout.py#L64)
+*dataclass* · [Source](../../kara_templater/lyrics/layout.py#L62)
 
 Studio lyric cell metrics for the body and its readings.
 
@@ -287,7 +287,7 @@ StudioSpacing(
 
 ## TextLayout
 
-*dataclass* · [Source](../../kara_templater/text/layout.py#L75)
+*dataclass* · [Source](../../kara_templater/text/layout.py#L78)
 
 Measured editable text objects with decoded source ranges, timing spans, bounds, and source-record identity.
 
@@ -360,7 +360,7 @@ TextLayout.range_bounds(
 
 ## TextRange
 
-*dataclass* · [Source](../../kara_templater/characters.py#L42)
+*dataclass* · [Source](../../kara_templater/characters.py#L41)
 
 Half-open Python string offsets in an immutable source unit.
 
@@ -385,7 +385,7 @@ TextRange(
 
 ## VectorGuide
 
-*dataclass* · [Source](../../kara_templater/lyrics/layout.py#L21)
+*dataclass* · [Source](../../kara_templater/lyrics/layout.py#L24)
 
 A timed lyric glyph with a baseline-relative path and horizontal advance in units of size.
 
@@ -410,7 +410,7 @@ VectorGuide(
 
 ## layout_characters
 
-*function* · [Source](../../kara_templater/characters.py#L223)
+*function* · [Source](../../kara_templater/characters.py#L183)
 
 Measure independently drawable clusters and source ranges in a text run.
 
@@ -429,7 +429,7 @@ layout_characters(
 
 ## layout_document_lyrics
 
-*function* · [Source](../../kara_templater/lyrics/layout.py#L460)
+*function* · [Source](../../kara_templater/lyrics/layout.py#L363)
 
 Bind body/ruby without changing original timing or decoded source ranges.
 
@@ -459,7 +459,7 @@ layout_document_lyrics(
 
 ## layout_document_text
 
-*function* · [Source](../../kara_templater/text/layout.py#L465)
+*function* · [Source](../../kara_templater/text/layout.py#L452)
 
 Bind a plain line; use layout_document_lyrics for ruby/continuations.
 
@@ -475,7 +475,7 @@ layout_document_text(
 
 ## layout_lyrics
 
-*function* · [Source](../../kara_templater/lyrics/layout.py#L504)
+*function* · [Source](../../kara_templater/lyrics/layout.py#L415)
 
 Measure structured or parsed lyrics using Document styles and resolution.
 
@@ -531,7 +531,7 @@ load_font(
 
 ## select_characters
 
-*function* · [Source](../../kara_templater/characters.py#L344)
+*function* · [Source](../../kara_templater/characters.py#L335)
 
 Select complete drawable clusters covered by a TextRange.
 

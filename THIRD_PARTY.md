@@ -4,7 +4,9 @@ The Python effects pipeline and C++ binding are independently written. Karaoke t
 
 The C++ text engine uses HarfBuzz for shaping, FreeType for font files and outlines, FriBidi for bidirectional ordering, and Fontconfig for system font matching. Windows wheels bundle native runtime libraries; their notices are in [vendor/runtime-licenses](vendor/runtime-licenses/README.md).
 
-The bundled WGSL translator uses Naga. Notices for its locked Rust dependencies are in [WGSL translator licenses](vendor/runtime-licenses/wgsl/LICENSES.txt).
+The CPython wrapper uses [orjson](https://github.com/ijl/orjson) to encode authored scene descriptions.
+
+The Rust scene core uses SHA-2 for stable lyric record IDs, serde_json for document interchange and rustybuzz for OpenType shaping. Coverage scan conversion follows Anti-Grain Geometry 2.2 and the grayscale filters follow Pillow’s 8-bit arithmetic. Round stroke geometry and wide-outline grayscale coverage follow FreeType’s closed-contour stroker and smooth rasterizer. The core uses fontdone for fixed-point trigonometry and ordinary grayscale stroke masks. The glyph outline reader also uses fontdone for TrueType components and synthetic emboldening. Portions of this software are copyright © 1996–2026 The FreeType Project (https://freetype.org). All rights reserved. Its additional dependency notices are in [scene core licenses](vendor/runtime-licenses/core/LICENSES.txt). The core and the bundled WGSL translator use Naga. Notices for its locked Rust dependencies are in [WGSL translator licenses](vendor/runtime-licenses/wgsl/LICENSES.txt).
 
 Tests and visual-validation tools carry unmodified DejaVu Sans regular and oblique
 fonts in `tests/fonts/DejaVuSans.ttf` and `tests/fonts/DejaVuSans-Oblique.ttf`, with
@@ -37,4 +39,4 @@ font separately.
 
 Linux source builds use pkg-config and a C++17 toolchain. Windows builds use Meson and MSYS2 UCRT64. See [release builds](docs/contributing/releasing.md).
 
-Hook export uses aggdraw and Pillow. Hook playback uses the host libplacebo installation.
+The CPU ASS preview uses aggdraw and Pillow. Hook playback uses the host libplacebo installation.

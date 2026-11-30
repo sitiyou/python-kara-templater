@@ -1140,6 +1140,10 @@ def test_scanline_treatment_is_consistent_on_body_with_and_without_readings(high
                 if ":front:" not in name:
                     continue
                 node = nodes[name]
+                assert isinstance(node, TextObject)
+                if any(isinstance(clip.effect, _ScanlineTint) for clip in node.material_effects):
+                    result.extend(_material_front(node, ms / 1000))
+                    continue
                 assert isinstance(node.clip, RectangleClip) and node.clip.deform
                 box = node.clip.deform.sample(ms / 1000 - node.time_origin)
                 if box:
@@ -1209,7 +1213,12 @@ def test_reading_clock_spends_half_the_note_on_each_host_glyph(reverse):
 
 
 def test_reading_handoff_reaches_each_hosts_own_ink_at_ass_ticks():
-    from kara_templater import layout_document_lyrics
+    from kara_templater import (
+        LyricHighlights,
+        LyricLine,
+        StatePatch,
+        layout_document_lyrics,
+    )
 
     doc = Document.create(styles=(Style(fontname="DejaVu Sans", fontsize=64, outline=1),))
     doc.records.append(Line(start_time=1000, end_time=1500, text=r"{\k10})(|abc{\k40}#|d"))
@@ -1222,11 +1231,14 @@ def test_reading_handoff_reaches_each_hosts_own_ink_at_ass_ticks():
 
     # The 100 ms part covers 3 of 4 reading characters. It crosses the
     # host boundary at 1066.7 ms, between two representable ASS poses.
-    parts = layout._body_wipe(unit, reading_units=True, reverse=False)
+    source = LyricHighlights.from_timing(StatePatch(), ruby_reading_units=True).highlights
+    assert not isinstance(source, tuple)
+    layer, = source(LyricLine.from_layout(layout))
+    body = layout.body.range_bounds(unit.start, unit.end)
 
     def edge(t):
-        span, a, b = next(p for p in parts if p[0].start <= t <= p[0].end)
-        progress = a + (b - a) * (t - span.start) / (span.end - span.start)
+        sweep = next(p for p in layer.passes if p.time.start <= t <= p.time.end)
+        progress = (sweep.front(t) - body.left) / body.width
         return whole.left + whole.width * progress
 
     assert edge(1.06) == pytest.approx(first_ink.left + 0.90 * first_ink.width)

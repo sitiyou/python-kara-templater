@@ -54,7 +54,7 @@ GROUPS: dict[str, tuple[str, tuple[str, ...], str, str]] = {
     ),
     "scenes": (
         "Scenes and compilation",
-        ("scene", "output.ass_export", "scene_evaluation"),
+        ("scene", "output.ass_export", "scene_evaluation", "portable"),
         "Scene objects, world-space evaluation, real-time browser preview, and shader and ASS export. Lifetimes use seconds. Geometry uses script pixels.",
         "[Scene objects and groups](../guides/objects.md) · [Preview and export](../output/README.md)",
     ),

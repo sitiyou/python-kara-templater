@@ -706,19 +706,27 @@ def test_window_paints_only_selected_rows_and_preserves_brush_order(tmp_path, mo
     ),))
     whole = build_lyric_scene(doc, tracks=(track,))
     expected_brushes = brushes.copy()
+    # Eligible built-in rows remain planned until opened; Hook export lowers them directly.
+    assert painted == []
+    whole.export_continuous(tmp_path / "whole", start=30.25, duration=0.75)
+    assert painted == []
+    for plan in whole.plans:
+        _ = plan.line.children
     assert set(painted) == {plan.line.id for plan in whole.plans}
     painted.clear()
     brushes.clear()
     window = (30.25, 31.0)
     preview = build_lyric_scene(doc, tracks=(track,), preview_interval=window)
     (selected,) = preview.plans
-    assert painted == [selected.line.id]
+    assert painted == []
     assert brushes == expected_brushes
     assert selected.layout_request == whole.plans[-1].layout_request
     assert selected.placement == whole.plans[-1].placement
-    for name, scene in (("whole", whole), ("preview", preview)):
-        scene.export_continuous(tmp_path / name, start=window[0], duration=window[1]-window[0])
+    preview.export_continuous(tmp_path / "preview", start=window[0], duration=window[1] - window[0])
+    assert painted == []
     assert (tmp_path / "whole").read_bytes() == (tmp_path / "preview").read_bytes()
+    _ = selected.line.children
+    assert painted == [selected.line.id]
 
 
 def test_cross_track_shared_region_resolves_padding_overlap_without_warning():
@@ -850,3 +858,220 @@ def test_deferred_catalog_rows_preserve_placement_sources_and_authored_brushes(m
     for name, scene in (("serial", serial), ("deferred", deferred)):
         scene.export(tmp_path / f"{name}.hook")
     assert (tmp_path / "serial.hook").read_bytes() == (tmp_path / "deferred.hook").read_bytes()
+
+
+def test_parallel_row_keeps_original_objects_and_new_shared_children():
+    import multiprocessing
+    import os
+
+    from kara_templater import LyricLine, ObjectGroup
+    from kara_templater.lyrics._line_workers import finish_rows, row_references
+
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("row workers use fork")
+    line = build_lyric_scene(document(), tracks=(main(),)).plans[0].line
+    positions = tuple(Vec2(i, -i) for i in range(300))
+    refs = (*row_references(line, ()), *positions)
+
+    def finish(_: int) -> LyricLine:
+        state = replace(line.state, position=positions[-1], rotation=os.getpid())
+        cue = ObjectGroup(id="worker-cue", lifetime=line.lifetime, state=state, children=())
+        return replace(line, state=state, independent=(cue, cue))
+
+    result, = finish_rows(finish, (refs,), (0,), 1)
+    assert result.state.rotation != os.getpid()
+    assert result.layout is line.layout
+    assert result.state.position is positions[-1]
+    assert result.independent[0] is result.independent[1]
+    assert result.independent[0].state is result.state
+
+
+def test_retained_worker_row_resolves_root_and_external_child_references_on_demand():
+    import multiprocessing
+    import pickle
+    import weakref
+    from copy import deepcopy
+
+    from kara_templater import FollowObject, Scene, SceneReferenceError, TextObject
+    from kara_templater.lyrics._line_workers import finish_rows, row_references
+
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("row workers use fork")
+    line = build_lyric_scene(document(), tracks=(main(),)).plans[0].line
+    child = line.children[0]
+    refs = (row_references(line, ()),)
+
+    def retained():
+        row, = finish_rows(lambda _: line, refs, (0,), 1)
+        assert "children" not in vars(row)
+        return row
+
+    unopened = retained()
+    unused = weakref.ref(unopened)
+    del unopened
+    assert unused() is None
+
+    row = retained()
+    follower = TextObject(id="follower", text="f", lifetime=line.lifetime, reference=FollowObject(child.id))
+    scene = Scene(Document.create()).add(row, follower)
+    eager = Scene(Document.create()).add(line, follower).evaluator()
+    evaluator = scene.evaluator()
+    t = row.lifetime.start
+    assert evaluator.at(row.id, t) == eager.at(row.id, t)
+    assert evaluator.referenced(follower.id) and not evaluator.referenced(child.id)
+    assert "children" not in vars(row)
+    assert evaluator.at(follower.id, t) == eager.at(follower.id, t)
+    assert row.children is vars(row)["children"]
+    assert row.layout is line.layout
+
+    for clone in (deepcopy, lambda v: pickle.loads(pickle.dumps(v)), lambda v: replace(v, track_index=1)):
+        original = retained()
+        copy = clone(original)
+        assert isinstance(copy.children, tuple) and copy.children == line.children
+        assert "_pending_children" not in vars(copy)
+    row = retained()
+    duplicate = replace(follower, id=child.id, reference=None)
+    with pytest.raises(SceneReferenceError, match="duplicate object identity") as error:
+        Scene(Document.create()).add(row, duplicate).evaluator()
+    assert error.value.object_id == child.id
+
+
+def test_lyric_selections_use_retained_ancestry_and_follow_edited_aliases():
+    import multiprocessing
+    import pickle
+
+    from kara_templater import LyricTarget, ObjectGroup, TextObject
+    from kara_templater.lyrics._line_workers import finish_rows, row_references
+
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("row workers use fork")
+    base = build_lyric_scene(document(), tracks=(main(),)).plans[0].line
+    glyph = TextObject(id="光", text="光", lifetime=base.lifetime)
+    group = ObjectGroup(id="word", children=(glyph,), lifetime=base.lifetime)
+    cue = replace(group, id="cue", children=(replace(glyph, id="icon"),))
+    targets = (
+        LyricTarget(base.id, base.id, "line"), LyricTarget("w", "word", "syllable", aliases=("cue",)),
+        LyricTarget("a", "word", "segment"), LyricTarget("b", "word", "segment"),
+        LyricTarget("body", "光", "character"), LyricTarget("icon", "icon", "cue_icon", tags=frozenset({"lead"})),
+    )
+    line = replace(base, children=(group,), independent=(cue,), targets=targets)
+    row, = finish_rows(lambda _: line, (row_references(line, ()),), (0,), 1)
+    assert "children" not in vars(row)
+    assert "targets" not in vars(row) and "fronts" not in vars(row)
+    assert row.query("segment") == targets[2:4]
+    assert row.targets[0] is targets[0] and row.fronts == line.fronts
+    assert row.query("syllable", "character", "cue_icon") == targets[1:2]
+    assert row.query(tags=frozenset({"lead"})) == targets[-1:]
+    assert row.query("cue_icon", "cue_icon") == targets[-1:]
+    assert row.query() == targets[:1]
+    assert "children" not in vars(row)
+    assert row._target_catalog.query({"targets": [(t.id, t.node_id, t.role) for t in (targets[3], targets[2], targets[3])]}) == [3, 2]
+
+    restored = pickle.loads(pickle.dumps(row))
+    assert restored.query("syllable", "character", "cue_icon") == targets[1:2]
+    clock = replace(row.lifetime, end=row.lifetime.end + 1)
+    retimed = row.with_display(clock)
+    assert retimed.query("segment") == targets[2:4]
+    assert retimed._target_catalog is row._target_catalog
+    without_alias = replace(retimed, targets=(targets[0], replace(targets[1], aliases=()), *targets[2:]))
+    assert without_alias.query("syllable", "cue_icon") == (without_alias.targets[1], targets[-1])
+    reparented = replace(retimed, children=(replace(group, children=()), glyph))
+    assert reparented.query("syllable", "character", "cue_icon") == (targets[1], targets[4])
+
+
+def test_retimed_shared_glyph_keeps_source_or_trims_its_own_mask():
+    from kara_templater import Lifetime, RectangleClip, RectangleKeyframes, TextObject
+
+    base = build_lyric_scene(document(), tracks=(main(),)).plans[0].line
+    old = Lifetime(2, 5)
+    mask = RectangleKeyframes(((0., (0., 0., 4., 4.)), (1., (0., 0., 3., 4.)),
+                               (1., (1., 0., 3., 4.)), (2., (2., 0., 3., 4.))))
+    face = TextObject(id="retimed", lifetime=old, text="A", clip=RectangleClip(0, 0, 4, 4, deform=mask))
+    fixed = replace(face, id="fixed", lifetime=Lifetime(3, 6))
+    row = replace(base, lifetime=old, animations=(), clock_start=None, children=(face, fixed))
+    out = row.with_display(Lifetime(1, 3))
+    updated, other = out.children
+    assert other is fixed and updated.time_origin == 2 and updated.lifetime == out.lifetime
+    assert isinstance(updated.clip, RectangleClip) and isinstance(updated.clip.deform, RectangleKeyframes)
+    assert updated.clip.deform.keyframes == mask.keyframes[:3]
+    assert isinstance(face.clip, RectangleClip) and face.clip.deform is mask and face.clock_start is None
+    assert row.with_display(old).children[0].clip is face.clip
+    with pytest.raises(ValueError, match="clock origin"):
+        row.with_display(Lifetime(0, 1))
+
+
+def test_retained_hook_snapshot_skips_rows_outside_seek_and_keeps_original_paint(tmp_path):
+    import multiprocessing
+
+    from kara_templater import Lifetime, TextObject, VisualState
+    from kara_templater.lyrics._line_workers import finish_rows, row_references
+
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("row workers use fork")
+    base = build_lyric_scene(document(), tracks=(main(),)).plans[0].line
+    originals = []
+    for i in range(2):
+        clock = Lifetime(3 * i, 3 * i + 1)
+        glyph = TextObject(id=f"face-{i}", lifetime=clock, text="A", state=VisualState(position=Vec2(20, 20)))
+        originals.append(replace(base, id=f"row-{i}", lifetime=clock, clock_start=None, animations=(), children=(glyph,)))
+    rows = list(finish_rows(originals.__getitem__, tuple(row_references(r, ()) for r in originals), (0, 1), 1))
+    scene = Scene(Document.create()).add(*rows)
+    hook = scene.prepare_hook()
+    scene.objects.clear()
+    assert all("children" not in vars(row) for row in rows)
+    serial = Scene(Document.create()).add(*originals).prepare_hook()
+    for duration in (1., None):
+        hook.export(tmp_path / "retained.hook", duration=duration)
+        serial.export(tmp_path / "serial.hook", duration=duration)
+        assert (tmp_path / "retained.hook").read_bytes() == (tmp_path / "serial.hook").read_bytes()
+        if duration is not None:
+            assert "children" in vars(rows[0]) and "children" not in vars(rows[1])
+
+
+class _UnrestorableChildState:
+    def __getstate__(self):
+        return {}
+
+    def __setstate__(self, state):
+        raise TypeError("host state cannot be restored")
+
+
+def test_child_with_unrestorable_host_state_replays_complete_row_in_caller():
+    import multiprocessing
+    import os
+
+    from kara_templater import TextObject
+    from kara_templater.lyrics._line_workers import finish_rows, row_references
+
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("row workers use fork")
+    original = build_lyric_scene(document(), tracks=(main(),)).plans[0].line
+
+    def finish(_):
+        glyph = TextObject(id="child", text="A", lifetime=original.lifetime)
+        vars(glyph)["host_state"] = _UnrestorableChildState()
+        return replace(original, track_index=os.getpid(), children=(glyph,))
+
+    row, = finish_rows(finish, (row_references(original, ()),), (0,), 1)
+    assert row.track_index == os.getpid()
+    assert isinstance(vars(row.children[0])["host_state"], _UnrestorableChildState)
+
+
+def test_worker_row_backreference_points_to_returned_row():
+    import multiprocessing
+
+    from kara_templater import TextObject
+    from kara_templater.lyrics._line_workers import finish_rows, row_references
+
+    if "fork" not in multiprocessing.get_all_start_methods():
+        pytest.skip("row workers use fork")
+    source = build_lyric_scene(document(), tracks=(main(),)).plans[0].line
+
+    def finish(_):
+        child = TextObject(id="child", text="A", lifetime=source.lifetime)
+        result = replace(source, children=(child,))
+        vars(child)["owner"] = result
+        return result
+
+    row, = finish_rows(finish, (row_references(source, ()),), (0,), 1)
+    assert vars(row.children[0])["owner"] is row

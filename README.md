@@ -8,9 +8,9 @@ Build animated karaoke scenes in Python, write custom effects in WGSL, and previ
 
 ## What it does
 
-`kara-templater` reads timed ASS lyrics (`\k` tags, ruby readings, and cues), shapes real font glyphs with FreeType and HarfBuzz, and lets you author reusable karaoke templates in Python.
+`kara-templater` reads timed ASS lyrics (`\k` tags, ruby readings, and cues), shapes font glyphs and lets you author reusable karaoke templates in Python. Its Rust engine also runs in the browser. JavaScript can compile timed lyrics and font bytes directly or load an entire scene saved from Python. [Compile in a browser](docs/output/hook.md#compile-in-a-browser)
 
-Every template follows the same four-step pipeline:
+In Python, a template follows these four stages.
 
 1. **`Document`** holds your script resolution (`PlayRes`), styles, and timed lyric lines.
 2. **`Track`** selects a vocal part (such as lead or harmony), places rows or columns, and applies built-in or custom effects.

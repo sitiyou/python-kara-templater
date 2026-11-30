@@ -17,6 +17,21 @@ Effects that need per-frame sampling, gradients (`LinearGradient`), feathered or
 
 ASS event start and end times round to the nearest centisecond (10 ms), with exact half steps rounding to the even centisecond. `result.max_time_quantization` reports the largest adjustment in seconds. Raw `Document.save()` serialization is unaffected.
 
+In Wasm, `engine.assVisualText` formats a resolved drawing as the Text field of a standard ASS event. Text is literal Unicode. Vector drawings use `drawing: {mode, commands}`. The optional `move` takes a target position and two event-local times in milliseconds. The same formatter handles text escaping, transforms, paint and hard clips for Python scene exports.
+
+The scene exporter and `engine.planAssRectangle(plan)` use the same Rust planner to fit cubic or quintic easing to ASS time resolution. For `kind: "motion"`, pass contiguous `phases` as `[startSeconds, endSeconds, positionDelta, scaleDelta, opacityDelta]`, a boolean `smoother` and an integer section `budget`. Both deltas for position and scale are x/y pairs. Subtract any separately linear travel from the position delta. The result lists sections bounded to 0.1 pixel of position, 0.001 of scale and one opacity level. For `kind: "scale"`, supply `knots` as `[seconds, [scaleX, scaleY]]` and `smoother` to obtain the coefficients for native scale transforms. A `null` result means the budget, clock precision or positive scale controls cannot represent that motion.
+
+`engine.assClipSections(knots, [start, end], boundsAt)` subdivides a piecewise-quadratic screen-space rectangle on the centisecond clock. Supply all times where the edge polynomial changes. The callback receives absolute seconds and a boolean selecting the left limit at a reset, and returns `[left, top, right, bottom]`. The planner checks the maximum interpolation error against the integer edges that ASS will emit, including partial visibility. Its optional fourth argument takes `clipErrorPx` and `maxEvents`, with the same defaults as `AssBudget`.
+
+```js
+const doc = engine.createDocument();
+doc.records.push({
+    kind: "dialogue", start_time: 1000, end_time: 2500,
+    text: engine.assVisualText({text: {value: "First line"}, state: {position: [40, 80]}}),
+});
+const ass = engine.serializeDocument(doc);
+```
+
 ## Budgets and compilation reports
 
 Compilation checks whole-scene resource budgets so a script cannot silently grow too heavy for a subtitle player. A budget failure never silently lowers quality or drops detail.

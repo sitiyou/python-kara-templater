@@ -159,6 +159,7 @@ from .lyrics.tracks import (
     LyricLinePlan,
     LyricScene,
     LyricSource,
+    SourceFilter,
     Track,
     build_lyric_scene,
 )
@@ -216,6 +217,14 @@ from .path_geometry import (
 )
 from .path_layout import PathItem, layout_path
 from .path_motion import MoveAlong
+from .portable import (
+    PreparedPortableScene,
+    SceneFragmentPlan,
+    compile_scene_hook,
+    compile_track_hook,
+    compose_scene_fragments,
+    layout_tracks,
+)
 from .scene import (
     AssDialogue,
     Lifetime,
@@ -297,6 +306,7 @@ __all__ = [
     "LyricScene",
     "LyricEffect",
     "LyricSource",
+    "SourceFilter",
     "LyricGlow",
     "LyricHighlights",
     "LyricSweep",
@@ -493,6 +503,12 @@ __all__ = [
     "path_boolean",
     "path_bounds",
     "build_lyric_scene",
+    "PreparedPortableScene",
+    "SceneFragmentPlan",
+    "compile_scene_hook",
+    "compose_scene_fragments",
+    "compile_track_hook",
+    "layout_tracks",
     "read_document_text",
     "resample_path",
     "select_characters",

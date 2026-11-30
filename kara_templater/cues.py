@@ -6,12 +6,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Literal, Protocol
 
+from . import _core
 from .appearance import _DEFAULT_AFTER_FILL, _DEFAULT_BEFORE_FILL, PaintPair
 from .ass import Style
 from .composition import Color, Paint
 from .document_text import CueMarker
 from .fronts import FrontTarget, _FrontIcon
-from .geometry import Vec2, VectorPath, finite
+from .geometry import Box, Vec2, VectorPath, finite
 from .lyric_line import LyricLine
 from .lyrics.highlights import LyricGradient
 from .lyrics.layout import LyricLayout, PositionedRuby, _move, _shift
@@ -23,7 +24,7 @@ from .scene import (
     TextObject,
     VisualNode,
 )
-from .scene_animation import AnimationClip, StateFunction, VisualState
+from .scene_animation import AnimationClip, Transform, VisualState
 from .sources import EventOrigin, SourceRef
 from .text.layout import PositionedText, TextLayout, _union
 from .text.measurement import text_extents
@@ -165,28 +166,16 @@ class CuePreset:
         per step, halved at 1800 ms or longer, then applies the step fractions
         when binding the cue. Explicit seconds always take precedence.
         """
-        if bpm is None:
-            return (
-                1.0 if self.lead is None else self.lead,
-                1.0 if self.duration is None else self.duration,
-            )
+        clock = self._clock(bpm)
+        return clock["lead"], clock["duration"]
+
+    def _clock(self, bpm: float | None, trigger: float | None = None) -> _core.CueClock:
         from .karaoke_cues import VolumeCue
 
         _validate_bpm(bpm)
-        duration = self.duration
-        if duration is None and isinstance(self.factory, VolumeCue):
-            duration = (1 + self.factory.flashes * self.factory.flash_ratio) * 60 / bpm
-            finite(duration)
-        if duration is None:
-            four_beats = 240_000 / bpm
-            finite(four_beats)
-            step_ms = round(four_beats)
-            if step_ms >= 1800:
-                step_ms //= 2
-            if step_ms == 0:
-                raise ValueError("cue BPM yields a step shorter than one millisecond")
-            duration = step_ms * (len(self.steps) - 1) / 1000
-        return (duration if self.lead is None else self.lead, duration)
+        volume = (self.factory.flashes, self.factory.flash_ratio) if isinstance(self.factory, VolumeCue) else None
+        return _core.cue_clock({"bpm": bpm, "lead": self.lead, "duration": self.duration,
+                                "steps": self.steps, "volume": volume, "trigger": trigger})
 
 
 def _validate_bpm(bpm: float | None) -> None:
@@ -214,35 +203,27 @@ class BarsCue:
 
     def __call__(self, context: CueContext) -> CueContent:
         """Create local bar objects and explicit reserved dimensions for the supplied cue clock."""
-        count = len(context.steps) - 1
-        height = self.height if self.height is not None else (context.host.font_size if context.host else 48)
-        width = height * 1.5 if self.width is None else self.width
-        # Leave a positive interior when a small host scales below the nominal pen width.
-        border = min(self.border, width / 4, height / 4)
-        inner_width = width - 2 * border
-        inner_height = height - 2 * border
-        bar_width = inner_width if count == 1 else inner_width / count * 0.45
-        step = (inner_width - bar_width) / max(1, count - 1)
+        plan = _core.cue_bars({"width": self.width, "height": self.height, "border": self.border,
+                               "hostSize": context.host.font_size if context.host else None,
+                               "steps": context.steps, "rightToLeft": self.direction == "right_to_left"})
         objects: list[SceneObject] = []
-        ends = context.steps[1:] if self.direction == "left_to_right" else tuple(reversed(context.steps[1:]))
-        for index, end in enumerate(ends):
-            bar_height = inner_height * (1 - 0.5 * index / count)
+        for index, (x, y, bar_width, bar_height, end) in enumerate(plan["bars"]):
             objects.append(
                 PathObject(
                     id=f"{context.id}/bar:{index}",
                     lifetime=Lifetime(context.lifetime.start, end),
                     path=VectorPath.rectangle(bar_width, bar_height),
                     state=VisualState(
-                        position=Vec2(border + index * step, (height - bar_height) / 2),
+                        position=Vec2(x, y),
                         fill=self.color or context.colors.after.fill,
                         opacity=context.colors.after.opacity,
                         outline=self.outline or context.colors.after.outline,
-                        border=border,
+                        border=plan["border"],
                     ),
                     origin=context.origin,
                 )
             )
-        return CueContent(tuple(objects), width, height)
+        return CueContent(tuple(objects), *plan["size"])
 
 
 @dataclass(frozen=True)
@@ -267,25 +248,23 @@ class TextCue:
             text_extents(Style(fontname=self.font, fontsize=size, outline=0), label)
             for label in self.labels
         )
-        width, height = (
-            max(value[0] for value in metrics),
-            max(value[1] for value in metrics),
-        )
+        plan = _core.cue_text(tuple((m[0], m[1]) for m in metrics), context.steps)
+        width, height = plan["size"]
         objects = tuple(
             TextObject(
                 id=f"{context.id}/text:{index}",
                 text=label,
                 font=self.font,
                 font_size=size,
-                lifetime=Lifetime(context.steps[index], context.steps[index + 1]),
+                lifetime=Lifetime(start, end),
                 state=VisualState(
-                    position=Vec2((width - metrics[index][0]) / 2, 0),
+                    position=Vec2(x, 0),
                     fill=self.color or context.colors.after.fill, outline=context.colors.after.outline,
                     opacity=context.colors.after.opacity,
                 ),
                 origin=context.origin,
             )
-            for index, label in enumerate(self.labels)
+            for index, (label, (x, start, end)) in enumerate(zip(self.labels, plan["labels"], strict=True))
         )
         return CueContent(objects, width, height)
 
@@ -370,13 +349,24 @@ def bind_cues(
     A preset can supply an absolute trigger. Inline reservations are included in
     range/background measurements and optionally released after the cue ends.
     """
+    return _bind_cues(layout, presets, markers, bpm, ())[0]
+
+
+def _rect(box: Box) -> tuple[float, float, float, float]:
+    return box.left, box.top, box.width, box.height
+
+
+def _bind_cues(
+    layout: TextLayout, presets: Mapping[str, CuePreset], markers: tuple[CueMarker, ...] | None,
+    bpm: float | None, readings: tuple[tuple[int, int], ...],
+) -> tuple[CuedLayout, list[_core.CueAdjustment]]:
     _validate_bpm(bpm)
     markers = layout.source.cues if markers is None else markers
     if not markers:
         bounds = _union(tuple(item.bounds for item in layout.characters))
         if bounds != layout.bounds or layout._cue_gradient_edge is not None:
             layout = replace(layout, bounds=bounds, _cue_gradient_edge=None)
-        return CuedLayout(layout, (), (), ())
+        return CuedLayout(layout, (), (), ()), []
     if len({marker.id for marker in markers}) != len(markers):
         raise ValueError("duplicate cue identity")
     boundaries = {
@@ -387,6 +377,7 @@ def bind_cues(
     }
     axis = Vec2(0, 1) if layout._vertical else Vec2(-1 if layout._right_to_left else 1, 0)
     placements: list[CuePlacement] = []
+    origins: list[EventOrigin] = []
     inline: list[ObjectGroup] = []
     independent: list[ObjectGroup] = []
     first = next((run.appearance for run in layout.source.runs if run.text.strip()), None)
@@ -421,9 +412,16 @@ def bind_cues(
                 )
         else:
             trigger = preset.trigger
-        lead, duration = preset.resolve_timing(bpm=bpm)
-        start = trigger - lead
-        lifetime = Lifetime(start, start + duration)
+        if type(preset).resolve_timing is CuePreset.resolve_timing:
+            clock = preset._clock(bpm, trigger)
+            assert clock["lifetime"] is not None and clock["steps"] is not None
+            lifetime = Lifetime(*clock["lifetime"])
+            steps = tuple(clock["steps"])
+        else:
+            lead, duration = preset.resolve_timing(bpm=bpm)
+            start = trigger - lead
+            lifetime = Lifetime(start, start + duration)
+            steps = tuple(start + step * duration for step in preset.steps)
         identifier = f"{layout.id}/cue:{marker.id}"
         origin = EventOrigin((SourceRef(layout.id),), f"cue {marker.id}")
         host = next(
@@ -433,7 +431,7 @@ def bind_cues(
         context = CueContext(
             identifier,
             lifetime,
-            tuple(start + step * duration for step in preset.steps),
+            steps,
             origin,
             host.object if host is not None else None,
             host.em_size if host is not None else None,
@@ -448,23 +446,25 @@ def bind_cues(
                 raise ValueError(
                     f"cue {marker.id}: factory objects must fit the declared lifetime"
                 )
-        if marker.placement == "inline":
-            body = host.bounds if host is not None else layout.bounds
-            at_end = host is None or marker.offset == host.end
-            if layout._vertical:
-                position = Vec2(body.center - content.width / 2, body.top + (body.height if at_end else 0))
-            else:
-                edge = body.right if layout._right_to_left != at_end else body.left
-                host_axis = (host.ink_bounds or body).middle if host is not None else body.middle
-                cue_axis = content.height / 2 if content.ink_center_y is None else content.ink_center_y
-                position = Vec2(edge - (content.width if layout._right_to_left else 0),
-                                host_axis - cue_axis)
-            position += sum((p._advance(axis) for p in placements if p.marker.placement == "inline"), Vec2())
-        else:
-            position = preset.position
-        placement = CuePlacement(marker, content, preset, lifetime, position, context.host_height,
-                                 context.host.font_size if context.host else None)
-        placements.append(placement)
+        origins.append(origin)
+        placements.append(CuePlacement(marker, content, preset, lifetime, preset.position,
+                                       context.host_height, context.host.font_size if context.host else None))
+    plan = _core.cue_layout({
+        "bounds": _rect(layout.bounds), "length": len(layout.source.text),
+        "rightToLeft": layout._right_to_left, "vertical": layout._vertical, "readings": readings,
+        "glyphs": [{"start": g.start, "end": g.end, "bounds": _rect(g.bounds),
+                    "ink": _rect(g.ink_bounds) if g.ink_bounds else None} for g in layout.characters],
+        "cues": [{"offset": p.marker.offset, "size": [p.content.width, p.content.height], "gap": p.gap,
+                  "inkCenterY": p.content.ink_center_y,
+                  "position": None if p.marker.placement == "inline" else [p.position.x, p.position.y]}
+                 for p in placements],
+    })
+    for i, (placement, xy) in enumerate(zip(placements, plan["positions"], strict=True)):
+        marker, content, lifetime = placement.marker, placement.content, placement.lifetime
+        position = Vec2(*xy)
+        placements[i] = replace(placement, position=position)
+        identifier = f"{layout.id}/cue:{marker.id}"
+        origin = origins[i]
         children = tuple(_stamp(node, origin) for node in content.objects)
         if content.front_target is not None:
             target = content.front_target
@@ -479,15 +479,10 @@ def bind_cues(
         )
         (inline if marker.placement == "inline" else independent).append(group)
     characters: list[PositionedText] = []
-    for item in layout.characters:
-        reservations = [
-            p
-            for p in placements
-            if p.marker.placement == "inline" and p.marker.offset <= item.start
-        ]
-        advance = sum((p._advance(axis) for p in reservations), Vec2())
-        shifted = _shift(item, advance.x, advance.y)
-        characters.append(replace(shifted, object=_released(shifted.object, tuple(reservations), axis=axis)))
+    for item, (shift, refs) in zip(layout.characters, plan["body"], strict=True):
+        shifted = _shift(item, *shift)
+        reservations = tuple(placements[i] for i, _ in refs)
+        characters.append(replace(shifted, object=_released(shifted.object, reservations, axis=axis)))
     body_bounds = _union(tuple(item.bounds for item in characters))
     inline_placements = tuple(p for p in placements if p.marker.placement == "inline")
     shared = {
@@ -521,7 +516,7 @@ def bind_cues(
         bounds=body_bounds,
         _cue_gradient_edge=(gradient_right if layout._right_to_left else gradient_left) if shared else None,
     )
-    return CuedLayout(bound, tuple(placements), tuple(inline), tuple(independent))
+    return CuedLayout(bound, tuple(placements), tuple(inline), tuple(independent)), plan["readings"]
 
 
 def _released[T: VisualNode](
@@ -531,41 +526,18 @@ def _released[T: VisualNode](
     weights: tuple[float, ...] | None = None,
     axis: Vec2,
 ) -> T:
-    releases: dict[float, Vec2] = {}
+    shifts: list[tuple[float, float, float]] = []
     weights = (1.0,) * len(reservations) if weights is None else weights
     for placement, weight in zip(reservations, weights, strict=True):
-        if (
-            not placement.preset.keep_space
-            and placement.lifetime.end < node.lifetime.end
-        ):
-            time = max(0, placement.lifetime.end - node.lifetime.start)
-            releases[time] = (
-                releases.get(time, Vec2()) + placement._advance(axis) * weight
-            )
-    if not releases:
+        if not placement.preset.keep_space and placement.lifetime.end < node.lifetime.end:
+            shift = placement._advance(axis) * weight
+            shifts.append((placement.lifetime.end, shift.x, shift.y))
+    if not shifts:
         return node
-    animations = list(node.animations)
-    times = sorted(releases)
-    for index, time in enumerate(times):
-
-        def release(
-            state: VisualState, progress: float, shift: Vec2 = releases[time]
-        ) -> VisualState:
-            return replace(state, position=state.position - shift)
-
-        next_time = (
-            times[index + 1]
-            if index + 1 < len(times)
-            else node.lifetime.end - node.lifetime.start
-        )
-        animations.append(
-            AnimationClip(
-                time,
-                min(0.01, next_time - time),
-                StateFunction(release, frozenset(("position",))),
-            )
-        )
-    return replace(node, animations=tuple(animations))
+    clips = _core.cue_releases((node.lifetime.start, node.lifetime.end), shifts)
+    return replace(node, animations=(*node.animations, *(
+        AnimationClip(time, duration, Transform(offset=Vec2(x, y))) for time, duration, x, y in clips
+    )))
 
 
 @dataclass(frozen=True)
@@ -607,25 +579,19 @@ def bind_lyric_cues(
     its ruby by half the reserved width, keeping its original center offset from
     the expanded body box; before a unit it moves ruby by the full width.
     """
-    bound = bind_cues(layout.body, presets, markers=markers, bpm=bpm)
+    bound, reading_shifts = _bind_cues(layout.body, presets, markers, bpm,
+                                       tuple((r.body_start, r.body_end) for r in layout.ruby))
     if not bound.inline:
         bounds = _union((bound.text.bounds, *(ruby.layout.bounds for ruby in layout.ruby)))
         if bound.text is not layout.body or layout.bounds != bounds:
             layout = replace(layout, body=bound.text, bounds=bounds)
         return CuedLyrics(layout, bound.cues, bound.inline, bound.independent)
     ruby_items: list[PositionedRuby] = []
-    for ruby in layout.ruby:
-        reservations = tuple(
-            p
-            for p in bound.cues
-            if p.marker.placement == "inline" and p.marker.offset < ruby.body_end
-        )
-        weights = tuple(
-            1.0 if p.marker.offset <= ruby.body_start else 0.5 for p in reservations
-        )
-        axis = Vec2(0, 1) if layout._vertical else Vec2(-1 if layout.body._right_to_left else 1, 0)
-        advance = sum((p._advance(axis) * w for p, w in zip(reservations, weights, strict=True)), Vec2())
-        moved = _move(ruby.layout, advance.x, advance.y)
+    axis = Vec2(0, 1) if layout._vertical else Vec2(-1 if layout.body._right_to_left else 1, 0)
+    for ruby, (shift, refs) in zip(layout.ruby, reading_shifts, strict=True):
+        reservations = tuple(bound.cues[i] for i, _ in refs)
+        weights = tuple(w for _, w in refs)
+        moved = _move(ruby.layout, *shift)
         moved = replace(
             moved,
             characters=tuple(

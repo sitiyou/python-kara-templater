@@ -1,6 +1,6 @@
 Licenses for the bundled kara-wgsl executable
 
-Dependency versions from native/wgsl/Cargo.lock
+Dependency versions from native/Cargo.lock
 
 arrayvec 0.7.8: MIT OR Apache-2.0
 autocfg 1.5.1: Apache-2.0 OR MIT

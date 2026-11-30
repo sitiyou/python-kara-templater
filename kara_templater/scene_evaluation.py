@@ -1,12 +1,16 @@
 """Validated dependency graph and seekable world-state evaluation."""
 
+from array import array
+from bisect import bisect_right
 from dataclasses import replace
 from math import atan2, degrees, hypot
 
+from . import _core
+from ._scene_branches import DuplicateId, Entry, scene_branches
 from .geometry import Vec2, finite
 from .object_references import FollowObject
-from .scene import AssDialogue, ObjectGroup, Scene, SceneObject
-from .scene_animation import CHANNELS, VisualState
+from .scene import AssDialogue, Scene, SceneObject
+from .scene_animation import CHANNELS, VisualState, _pose_channels, _sample_affine
 from .sources import EventOrigin
 
 
@@ -31,6 +35,9 @@ def compose_states(parent: VisualState, child: VisualState) -> VisualState:
             return child
         return replace(child, position=parent.position + child.position,
                        opacity=parent.opacity * child.opacity)
+    if type(parent) is VisualState and type(child) is VisualState:
+        return _sample_affine(parent, 0, _pose_channels(child), child)
+    # Subclasses can supply their own affine basis and singularity rule.
     position = parent.transform.apply(child.position)
     # Preserve the existing decomposed channels when no shear is introduced.
     if (
@@ -77,114 +84,187 @@ class SceneEvaluator:
     """Immutable object snapshot; no previous-frame state or cross-call cache."""
 
     def __init__(self, scene: Scene) -> None:
-        self._nodes: dict[str, SceneObject] = {}
-        self._parents: dict[str, str] = {}
-        seen: set[str] = set()
-
-        def visit(node: SceneObject | AssDialogue, parent: str | None) -> None:
-            if node.id in seen:
-                raise SceneReferenceError(
-                    "duplicate object identity or group cycle", object_id=node.id
-                )
-            seen.add(node.id)
-            if isinstance(node, AssDialogue):
-                return
-            self._nodes[node.id] = node
-            if parent is not None:
-                self._parents[node.id] = parent
-            if isinstance(node, ObjectGroup):
-                for child in node.children:
-                    visit(child, node.id)
-
-        for node in scene.objects:
-            visit(node, None)
-        self._declared = {
-            name: frozenset(node.reference.dependencies)
-            for name, node in self._nodes.items()
-            if node.reference is not None
-        }
-        self._writable = {
-            name: frozenset(node.reference.channels)
-            for name, node in self._nodes.items()
-            if node.reference is not None
-        }
+        try:
+            self._branches = scene_branches(scene)
+        except DuplicateId as error:
+            raise SceneReferenceError("duplicate object identity or group cycle", object_id=error.args[0]) from None
+        self._planned_indices: list[int] = [i for i, b in enumerate(self._branches) if b.planned_row is not None]
+        if self._planned_indices:
+            self._resolve_planned_collisions()
+        self._ends: list[int] = []
+        self._rebuild_index()
+        self._resolved: dict[str, tuple[SceneObject, str | None]] = {}
+        owners = [node for b in self._branches for node in b.references]
+        self._declared = {node.id: frozenset(node.reference.dependencies) for node in owners if node.reference is not None}
+        self._writable = {node.id: frozenset(node.reference.channels) for node in owners if node.reference is not None}
         self._breaks: dict[str, tuple[float, ...]] = {}
-        self._dependent: dict[str, bool] = {}
-        if not self._declared:
-            # The containment walk already validated this tree. Most Hook
-            # draws supply their own motion clocks and never ask for a timeline.
-            return
-        edges: dict[str, set[str]] = {}
-        for name, node in self._nodes.items():
-            dependencies = set(
-                node.reference.dependencies if node.reference is not None else ()
-            )
-            if name in self._parents:
-                dependencies.add(self._parents[name])
-            for dependency in dependencies:
-                if dependency not in self._nodes:
-                    raise SceneReferenceError(
-                        f"missing visual dependency {dependency!r}",
-                        object_id=name,
-                        origin=node.origin,
-                    )
-            edges[name] = dependencies
-        remaining = {name: set(deps) for name, deps in edges.items()}
-        order: list[str] = []
-        while remaining:
-            ready = [name for name, deps in remaining.items() if not deps]
-            if not ready:
-                name = next(iter(remaining))
-                raise SceneReferenceError(
-                    "dependency cycle: " + ", ".join(remaining),
-                    object_id=name,
-                    origin=self._nodes[name].origin,
-                )
-            order.extend(ready)
-            for name in ready:
-                del remaining[name]
-            completed = set(ready)
-            for dependencies in remaining.values():
-                dependencies.difference_update(completed)
-        for name in order:
-            node = self._nodes[name]
-            self._breaks[name] = self._node_breakpoints(name, node)
-            reference = node.reference
-            self._dependent[name] = reference is not None or (
-                name in self._parents and self._dependent[self._parents[name]]
-            )
+        self._dependent: set[str] = set()
+        self._reference_breaks: dict[str, tuple[float, ...]] = {}
+        if owners:
+            if self._planned_indices:
+                needed: set[int] = set()
+                for owner in owners:
+                    for name in self._declared[owner.id]:
+                        if self._directory.find(name) < 0:
+                            for idx in self._planned_indices:
+                                planned = self._branches[idx].planned_row
+                                if planned is not None and planned.might_contain(name):
+                                    needed.add(idx)
+                if needed:
+                    self._materialize_planned(needed)
+            handles = tuple(b.native for b in self._branches)
+            count = self._ends[-1] if self._ends else 0
+            edges = array("I")
+            for owner in owners:
+                refs = self._declared[owner.id]
+                edges.extend((self._directory.find(owner.id), len(refs)))
+                for name in refs:
+                    index = self._directory.find(name)
+                    if index < 0:
+                        raise SceneReferenceError(f"missing visual dependency {name!r}", object_id=owner.id, origin=owner.origin)
+                    edges.append(index)
+            order, dependent, cycles = _core.scene_dependencies(handles, edges, count)
+            if cycles:
+                affected = [self._entry(i)[0] for i in order[:cycles]]
+                raise SceneReferenceError("dependency cycle: " + ", ".join(node.id for node in affected),
+                                          object_id=affected[0].id, origin=affected[0].origin)
+            self._dependent = {self._entry(i)[0].id for i, active in enumerate(dependent) if active}
+            self._reference_breaks = {node.id: node.reference.breakpoints for node in owners if node.reference is not None}
 
-    def _node_breakpoints(self, name: str, node: SceneObject) -> tuple[float, ...]:
-        points = {node.lifetime.start, node.lifetime.end}
-        for clip in node.animations:
-            points.update((node.time_origin + clip.start, node.time_origin + clip.end))
-            points.update(node.time_origin + (clip.start + t) for t in clip.breakpoints)
-        if name in self._parents:
-            points.update(self._breaks[self._parents[name]])
-        reference = node.reference
-        if reference is not None:
-            points.update(reference.breakpoints)
-            if isinstance(reference, FollowObject):
-                points.update(t + reference.delay for t in self._breaks[reference.target])
-        return tuple(sorted(points))
+    def _resolve_planned_collisions(self) -> None:
+        if any(b.paint is not None for b in self._branches):
+            self._materialize_planned(self._planned_indices, rebuild=False)
+            return
+        planned_by_id = {
+            b.planned_row.root_id: i
+            for i in self._planned_indices
+            if (b := self._branches[i]).planned_row is not None
+        }
+        colliding: set[int] = set()
+        for branch in self._branches:
+            if branch.planned_row is not None:
+                continue
+            for node, _ in branch.entries:
+                nid = node.id
+                for marker in ("/unit:", "/text:", "/ruby:"):
+                    pos = nid.find(marker)
+                    if pos > 0 and (idx := planned_by_id.get(nid[:pos])) is not None:
+                        colliding.add(idx)
+        if colliding:
+            self._materialize_planned(colliding, rebuild=False)
+
+    def _rebuild_index(self) -> None:
+        ends: list[int] = []
+        count = 0
+        for branch in self._branches:
+            count += len(branch.native.windows) // 2
+            ends.append(count)
+        self._ends = ends
+        handles = tuple(b.native for b in self._branches)
+        try:
+            self._directory = _core.SceneDirectory(handles)
+        except _core.DuplicateSceneSlot as error:
+            node, _ = self._entry(error.args[0])
+            raise SceneReferenceError("duplicate object identity or group cycle", object_id=node.id) from None
+
+    def _materialize_planned(self, indices: set[int] | list[int], *, rebuild: bool = True) -> None:
+        changed = False
+        for idx in indices:
+            branch = self._branches[idx]
+            if branch.planned_row is not None:
+                self._branches[idx] = branch.materialized()
+                changed = True
+        if changed:
+            self._planned_indices = [i for i, b in enumerate(self._branches) if b.planned_row is not None]
+            if rebuild:
+                self._rebuild_index()
+
+    def _materialize_all_planned(self) -> None:
+        if self._planned_indices:
+            self._materialize_planned(list(self._planned_indices))
+
+    def _materialize_for_name(self, name: str) -> bool:
+        if not self._planned_indices:
+            return False
+        needed = [
+            idx for idx in self._planned_indices
+            if (planned := self._branches[idx].planned_row) is not None and planned.might_contain(name)
+        ]
+        if not needed:
+            return False
+        self._materialize_planned(needed)
+        return True
+
+    def _entry(self, index: int) -> Entry:
+        branch = bisect_right(self._ends, index)
+        start = self._ends[branch - 1] if branch else 0
+        return self._branches[branch].entry(index - start)
+
+    def _visual(self, name: str) -> tuple[SceneObject, str | None]:
+        resolved = self._resolved.get(name)
+        if resolved is None:
+            index = self._directory.find(name)
+            if index < 0 and self._materialize_for_name(name):
+                index = self._directory.find(name)
+            if index < 0:
+                raise KeyError(name)
+            node, parents = self._entry(index)
+            assert not isinstance(node, AssDialogue)
+            self._resolved[name] = resolved = (node, parents[-1].id if parents else None)
+        return resolved
+
+    def _world_order(self, name: str) -> dict[str, int]:
+        order: dict[str, int] = {}
+        pending = [(name, False)]
+        while pending:
+            owner, visited = pending.pop()
+            if owner in order:
+                continue
+            if visited:
+                order[owner] = len(order)
+                continue
+            pending.append((owner, True))
+            node, parent = self._visual(owner)
+            if isinstance(ref := node.reference, FollowObject):
+                pending.append((ref.target, False))
+            if parent is not None:
+                pending.append((parent, False))
+        return order
 
     def referenced(self, name: str) -> bool:
         """Whether a node has effective animation dependencies requiring world-state evaluation."""
-        if not self._declared:
-            if name not in self._nodes:
-                raise KeyError(name)
-            return False
-        return self._dependent[name]
+        if self._directory.find(name) < 0 and (
+            not self._materialize_for_name(name) or self._directory.find(name) < 0
+        ):
+            raise KeyError(name)
+        return name in self._dependent
 
-    def breakpoints(self, name: str) -> tuple[float, ...]:
-        """Return declared absolute-seconds boundaries relevant to a node and its dependencies."""
-        if name not in self._breaks:
-            chain = [name]
-            while (parent := self._parents.get(chain[-1])) is not None and parent not in self._breaks:
-                chain.append(parent)
-            for identity in reversed(chain):
-                self._breaks[identity] = self._node_breakpoints(identity, self._nodes[identity])
-        return self._breaks[name]
+    def breakpoints(self, name: str, *, window: tuple[float, float] | None = None) -> tuple[float, ...]:
+        """Return sorted, unique declared world-clock boundaries in absolute seconds.
+
+        An optional inclusive window limits the result after applying parent and
+        follow dependencies, including signed delays. Custom references supply
+        their own declared boundaries.
+        """
+        if window is None and name in self._breaks:
+            return self._breaks[name]
+        if window is not None:
+            finite(*window)
+        graph: list[dict[str, object]] = []
+        order = self._world_order(name)
+        for owner in order:
+            node, parent = self._visual(owner)
+            points = [node.lifetime.start, node.lifetime.end, *self._reference_breaks.get(owner, ())]
+            for clip in node.animations:
+                points.extend((node.time_origin + clip.start, node.time_origin + clip.end))
+                points.extend(node.time_origin + (clip.start + t) for t in clip.breakpoints)
+            ref = node.reference
+            graph.append({"breakpoints": points, "parent": order[parent] if parent is not None else None,
+                          "follow": {"target": order[ref.target], "delay": ref.delay} if isinstance(ref, FollowObject) else None})
+        result = _core.world_breakpoints(graph, window)
+        if window is None:
+            self._breaks[name] = result
+        return result
 
     def at(self, name: str, time: float) -> VisualState:
         """Evaluate a node world state at absolute seconds independently of previous queries."""
@@ -194,46 +274,42 @@ class SceneEvaluator:
         self, name: str, time: float, cache: dict[tuple[str, float], VisualState]
     ) -> VisualState:
         finite(time)
+        try:
+            node, parent = self._visual(name)
+        except KeyError:
+            raise SceneReferenceError("unknown visual object", object_id=name) from None
+        t = max(node.lifetime.start, min(node.lifetime.end, time))
+        key = (name, t)
+        if key in cache:
+            return cache[key]
+        try:
+            state = node.at(t)
+            if parent is not None:
+                state = compose_states(self._at(parent, t, cache), state)
+            reference = node.reference
+            if reference is not None:
 
-        def evaluate(identity: str, requested: float) -> VisualState:
-            finite(requested)
-            if identity not in self._nodes:
-                raise SceneReferenceError("unknown visual object", object_id=identity)
-            node = self._nodes[identity]
-            t = max(node.lifetime.start, min(node.lifetime.end, requested))
-            key = (identity, t)
-            if key in cache:
-                return cache[key]
-            try:
-                state = node.at(t)
-                if identity in self._parents:
-                    state = compose_states(evaluate(self._parents[identity], t), state)
-                reference = node.reference
-                if reference is not None:
+                def lookup(target: str, at: float) -> VisualState:
+                    if target not in self._declared[name]:
+                        raise ValueError(f"undeclared dependency {target!r}")
+                    return self._at(target, at, cache)
 
-                    def lookup(target: str, at: float) -> VisualState:
-                        if target not in self._declared[identity]:
-                            raise ValueError(f"undeclared dependency {target!r}")
-                        return evaluate(target, at)
-
-                    value = reference.sample(state, t, lookup)
-                    if not isinstance(value, VisualState):
-                        raise TypeError("reference must return VisualState")
-                    if any(
-                        getattr(value, c) != getattr(state, c)
-                        for c in CHANNELS - self._writable[identity]
-                    ):
-                        raise ValueError("reference wrote an undeclared channel")
-                    state = value
-            except SceneReferenceError:
-                raise
-            except Exception as error:
-                raise SceneReferenceError(
-                    f"sample at {t:.6f}s: {error}",
-                    object_id=identity,
-                    origin=node.origin,
-                ) from error
-            cache[key] = state
-            return state
-
-        return evaluate(name, time)
+                value = reference.sample(state, t, lookup)
+                if not isinstance(value, VisualState):
+                    raise TypeError("reference must return VisualState")
+                if any(
+                    getattr(value, c) != getattr(state, c)
+                    for c in CHANNELS - self._writable[name]
+                ):
+                    raise ValueError("reference wrote an undeclared channel")
+                state = value
+        except SceneReferenceError:
+            raise
+        except Exception as error:
+            raise SceneReferenceError(
+                f"sample at {t:.6f}s: {error}",
+                object_id=name,
+                origin=node.origin,
+            ) from error
+        cache[key] = state
+        return state

@@ -4,7 +4,7 @@
 
 ## kara-templater 能做什么
 
-`kara-templater` 读取带时间轴的歌词——通常是包含 `\k` 音节时长、可选注音（振假名）和倒数提示标记的 ASS 文件——让你用 Python 编写可复用的卡拉 OK 模板。库内部通过 FreeType 和 HarfBuzz 测量真实字形轮廓，使走字（扫色）、注音对齐、描边和装饰图形都能紧贴实际文字。
+`kara-templater` 读取带时间轴的歌词——通常是包含 `\k` 音节时长、可选注音（振假名）和倒数提示标记的 ASS 文件——让你用 Python 编写可复用的卡拉 OK 模板。原生渲染器和 WebAssembly 共用 OpenType 字形塑形、字形轮廓、歌词排版与 Hook 编译。JavaScript 包装器可接收带时间轴的歌词与字体字节，也可读取 Python 保存的可移植场景。[在浏览器中编译](output/hook.md#在浏览器中编译)
 
 Naga 校验 WGSL 材质函数并将其转译为 GLSL。着色器可在 WebGL 2 中实时预览，也可随纹理打包成供 mpv 和 FFmpeg 使用的 libplacebo `.hook`。需要普通字幕时，可另行导出标准 ASS。
 

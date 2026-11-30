@@ -285,13 +285,11 @@ def test_lyric_extrusion_follows_body_and_ruby_without_timing_clip():
 
 
 def test_extruded_antialiased_edge_composites_to_the_swept_silhouette():
-    from PIL import Image
+    from kara_templater._core import mask_planes
 
-    from kara_templater._path_raster import _sweep_mask
-
-    face = Image.frombytes("L", (6, 1), bytes([0, 128, 255, 128, 0, 0]))
-    side = _sweep_mask(face, Vec2(1, 0))
-    assert list(side.tobytes()) == [0, 0, 0, 255, 128, 0]
+    fill = bytes([0, 128, 255, 128, 0, 0])
+    side, = mask_planes(fill, None, 6, 1, 0, 1 | 32, dx=1)
+    assert side == (3, 0, 2, 1, 3, bytes([255, 128]))
 
 
 def test_extrusion_of_an_outline_keeps_the_unswept_part_of_the_counter_open():

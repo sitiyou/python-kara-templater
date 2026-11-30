@@ -2,17 +2,9 @@
 
 from dataclasses import dataclass
 
-from . import _metrics
+from . import _core, _metrics
 from .characters import FontFace
-from .geometry import (
-    Box,
-    Contour,
-    CubicSegment,
-    LineSegment,
-    Segment2D,
-    Vec2,
-    VectorPath,
-)
+from .geometry import Box, VectorPath
 from .path_geometry import GeometryError
 from .scene import PathObject, TextObject
 
@@ -36,6 +28,14 @@ class _VectorGuideText(TextObject):
     outline: TextOutline
 
 
+def _glyph_outline(node: TextObject, limit: int) -> tuple[Box, list[tuple[str, str, float]], bytes]:
+    # Protect literal backslashes at the ASS metrics boundary.
+    return _metrics.scene_outline(
+        node.font, node.font_size, node.bold, node.italic, node.spacing, node.encoding,
+        node.text.replace("\\", "\\\u2060"), node.alignment, limit,
+    )
+
+
 def outline_text(node: TextObject, *, max_points: int = 4096) -> TextOutline:
     """Shape at the source font's nominal scale; object transforms stay independent."""
     if type(max_points) is not int or max_points < 1:
@@ -44,72 +44,8 @@ def outline_text(node: TextObject, *, max_points: int = 4096) -> TextOutline:
         if node.outline.path is not None and node.outline.path.point_count > max_points:
             raise GeometryError("guide outline point budget exceeded")
         return node.outline
-    width, height, _, baseline, outlines = _metrics.text_shape(
-        node.font,
-        node.font_size,
-        int(node.bold),
-        int(node.italic),
-        100,
-        100,
-        node.spacing,
-        node.encoding,
-        # The native metrics API retains legacy ASS escape semantics. Scene
-        # text is literal, so protect backslashes at this frontend boundary;
-        # the native measurer already escapes braces itself.
-        node.text.replace("\\", "\\\u2060"),
-        0,
-    )
-    contours: list[Contour] = []
-    faces: list[FontFace] = []
-    count = 0
-    # Text alignment applies to the advance box, not the ink bounding box.
-    horizontal = (node.alignment - 1) % 3
-    vertical = (node.alignment - 1) // 3
-    offset = Vec2(-width * horizontal / 2, -height * (2 - vertical) / 2)
-    for points, orders, _, face in outlines:
-        faces.append(FontFace(face[0], face[1], face[3]))
-        if not points:
-            continue
-        values = tuple(Vec2(x, y + baseline) + offset for x, y in points)
-        cursor = first = 0
-        segments: list[Segment2D] = []
-        for code in orders:
-            order, closed = code & 3, bool(code & 4)
-            if order not in (1, 2, 3) or cursor + order > len(values):
-                raise GeometryError("invalid native glyph outline segment")
-            end_index = first if closed else cursor + order
-            if end_index >= len(values):
-                raise GeometryError("native contour is not closed")
-            start, end = values[cursor], values[end_index]
-            if order == 1:
-                segments.append(LineSegment(end))
-                count += 1
-            elif order == 2:
-                control = values[cursor + 1]
-                segments.append(
-                    CubicSegment(
-                        start.lerp(control, 2 / 3), end.lerp(control, 2 / 3), end
-                    )
-                )
-                count += 3
-            else:
-                segments.append(
-                    CubicSegment(values[cursor + 1], values[cursor + 2], end)
-                )
-                count += 3
-            if count + len(contours) + 1 > max_points:
-                raise GeometryError("text outline point budget exceeded")
-            cursor += order
-            if closed:
-                contours.append(Contour(values[first], tuple(segments)))
-                segments = []
-                first = cursor
-        if cursor != len(values) or segments:
-            raise GeometryError("native outline contains unconsumed points")
-    path = VectorPath(tuple(contours)) if contours else None
-    return TextOutline(
-        path, Box(offset.x, offset.y, width, height), tuple(dict.fromkeys(faces))
-    )
+    bounds, faces, path = _glyph_outline(node, max_points)
+    return TextOutline(_core.decoded_path(path), bounds, tuple(dict.fromkeys(FontFace(*f) for f in faces)))
 
 
 def text_to_path(

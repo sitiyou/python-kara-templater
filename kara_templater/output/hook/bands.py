@@ -2,13 +2,14 @@
 
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
-from itertools import pairwise
 
+from ..._core import clip_windows, merge_color_strips
 from ..._karaoke_motion import _LyricShaderMotion
 from ..._native_types import RasterImage
 from ..._scene_tree import SceneLeaf
 from ...scene import RectangleKeyframes, _ColorStripClip
 from .clock import HookClock
+from .leaf_table import band_key as band_key
 from .motion import DrawSpan
 
 
@@ -19,11 +20,6 @@ class ColorBand:
     orders: tuple[int, ...]
 
 
-def band_key(leaf: SceneLeaf) -> str:
-    clip = leaf.node.clip
-    return clip.band if isinstance(clip, _ColorStripClip) else ""
-
-
 def match_band(leaves: Sequence[SceneLeaf], orders: tuple[int, ...]) -> ColorBand | None:
     """Check that all animated clips partition the same band in local space."""
     if len(orders) < 2:
@@ -31,7 +27,7 @@ def match_band(leaves: Sequence[SceneLeaf], orders: tuple[int, ...]) -> ColorBan
     first = leaves[orders[0]]
     clip = first.node.clip
     assert isinstance(clip, _ColorStripClip)
-    details = {}
+    tracks = []
     for order in orders:
         leaf = leaves[order]
         other = leaf.node.clip
@@ -41,45 +37,19 @@ def match_band(leaves: Sequence[SceneLeaf], orders: tuple[int, ...]) -> ColorBan
                 or leaf.node.time_origin != first.node.time_origin
                 or (other.slope, other.pivot_y) != (clip.slope, clip.pivot_y)):
             return None
-        details[order] = other.deform.keyframes
-    reference = details[orders[0]]
-    sample = next((i for i, (_, bounds) in enumerate(reference) if bounds[0] < bounds[2]), None)
-    if sample is None or any(len(keys) != len(reference) for keys in details.values()):
+        tracks.append(other.deform._packed_keys)
+    result = merge_color_strips(tracks)
+    if result is None:
         return None
-    ordered = tuple(sorted(orders, key=lambda order: details[order][sample][1][0]))
-    rows = []
-    for row in zip(*(details[order] for order in ordered), strict=True):
-        time, (left, top, _, bottom) = row[0]
-        edges = [left]
-        for t, (lo, y0, hi, y1) in row:
-            if t != time or y0 != top or y1 != bottom or lo != edges[-1]:
-                return None
-            edges.append(hi)
-        rows.append((time, (top, bottom, *edges)))
-    return ColorBand(tuple(rows), ordered)
+    order_indices, rows = result
+    return ColorBand(rows, tuple(orders[i] for i in order_indices))
 
 
 def visible_windows(
     keys: RectangleKeyframes, origin: float, clock: HookClock,
 ) -> Iterator[tuple[float, float]]:
     """Conservatively retain time ranges where a shader rectangle can have area."""
-    first, last = clock.start, clock.end
-    times = tuple(clock.boundary(origin + time) for time, _ in keys.keyframes)
-    bounds = [rect for _, rect in keys.keyframes]
-    entries = [(first, bounds[0]), *zip(times, bounds, strict=True), (last, bounds[-1])]
-    pending_start = pending_stop = first
-    for (t, a), (u, b) in pairwise(entries):
-        start, stop = max(first, min(last, t)), max(first, min(last, u))
-        if start >= stop or (a[0] == a[2] and b[0] == b[2]) or (a[1] == a[3] and b[1] == b[3]):
-            continue
-        if pending_start == pending_stop:
-            pending_start = start
-        elif start > pending_stop:
-            yield pending_start, pending_stop
-            pending_start = start
-        pending_stop = stop
-    if pending_start < pending_stop:
-        yield pending_start, pending_stop
+    return clip_windows(keys._packed_keys, origin, clock.start, clock.end)
 
 
 def _same_masks(a: tuple[RasterImage, ...] | None, b: tuple[RasterImage, ...] | None) -> bool:

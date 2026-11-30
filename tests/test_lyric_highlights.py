@@ -9,6 +9,7 @@ from kara_templater import (
     RED,
     AssBudget,
     Document,
+    Glow,
     Highlight,
     HighlightPass,
     Jump,
@@ -18,6 +19,7 @@ from kara_templater import (
     LyricLine,
     LyricRule,
     Scene,
+    SecondaryOutline,
     StatePatch,
     Style,
     Vec2,
@@ -98,6 +100,37 @@ def test_highlighted_line_uses_common_scene_and_target_aliases_follow_animation(
     copied_target = copied.query("character")[0]
     assert all(identity.startswith("copy/") for identity in copied_target.aliases)
     assert copied.query("line", "character") == copied.query("line")
+
+
+def test_editable_paint_slots_preserve_disjoint_regions_priority_and_primary_aliases():
+    _, line = source()
+    red, blue = highlights(line)
+    rim = SecondaryOutline(BLUE, 2)
+    blue = replace(blue, priority=-(1 << 90), secondary_outline=rim)
+    red = replace(red, priority=1 << 90, glow=Glow(color=RED, blur=2))
+    tied = replace(blue, id="tied", secondary_outline=None)
+    painter = LyricHighlights(highlights=(red, blue, tied), mode="priority")
+    result, inks = painter._prepare_paint(line, painter._widths(line)).render()
+    for target in result.query("character"):
+        base = target.node_id
+        def regions(prefix, count, backing=None):
+            for index in range(count):
+                face = prefix if index == 0 else f"{prefix}/region:{index}"
+                yield face
+                if backing:
+                    yield f"{face}/{backing}"
+
+        expected = (
+            *regions(base, 7), *regions(f"{base}/highlight:blue", 6, "secondary-outline"),
+            *regions(f"{base}/highlight:tied", 6), *regions(f"{base}/highlight:red", 6, "glow"),
+        )
+        assert target.aliases == expected[1:]
+        draws = {n.id: n for n in result._nodes()}
+        blue_layers, tied_layers, red_layers = inks[base].highlights
+        assert inks[base].base.face is draws[base]
+        assert blue_layers.secondary is draws[f"{base}/highlight:blue/secondary-outline"]
+        assert tied_layers.face is draws[f"{base}/highlight:tied"]
+        assert red_layers.glow is draws[f"{base}/highlight:red/glow"]
 
 
 def test_disjoint_regions_and_repeat_reset_keep_explicit_round_clocks():
@@ -272,3 +305,48 @@ def test_union_merges_overlap_without_filling_unpainted_gaps():
         regions = _resolve_region_owners((first, second), time, "union")
         assert union_regions(tuple(region for region, _ in regions)) == expected
         assert all(len(owners) == 1 for _, owners in regions)
+
+
+def test_portable_repeat_masks_match_callback_sampling_after_copy_and_retiming():
+    from kara_templater import compile_scene_hook, smooth_rate, smoother_rate
+
+    doc, line = source()
+    left, right = line.layout.body.bounds.left, line.layout.body.bounds.right
+    mid = (left + right) / 2
+
+    def recipe(sample):
+        first = Highlight("red", 0, (
+            HighlightPass(TimeSpan(.3, 1.2), Region(left, right), rate=sample(smooth_rate)),
+            HighlightPass(TimeSpan(1.5, 1.5), Region(mid, right), round=1, reverse=True),
+        ), StatePatch(fill=RED), repeat="reset")
+        second = Highlight("blue", 0, (
+            HighlightPass(TimeSpan(.5, 1.6), Region(left, mid), rate=sample(smoother_rate), reverse=True),
+        ), StatePatch(fill=BLUE), priority=2, end="hide")
+        painted = LyricHighlights(highlights=(first, second), mode="priority")(line.copy(id="echo", delay=.2))
+        return Scene(doc).add(painted).to_portable(start=.43, duration=1.7, fps=24)
+
+    native = recipe(lambda fn: fn)
+    sampled = recipe(lambda fn: lambda t: fn(t))
+    assert compile_scene_hook(native) == compile_scene_hook(sampled)
+    definitions = native["definitions"]
+    assert isinstance(definitions, dict)
+    clips = [clip["highlight"] for clip in definitions["clips"] if "highlight" in clip]
+    assert clips
+    for clip in clips:
+        clip["layers"][1]["passes"][0]["region"] = [mid, right]
+    assert compile_scene_hook(native) != compile_scene_hook(sampled)
+
+
+def test_projected_front_samples_original_rate_and_older_saved_cells():
+    import pickle
+
+    from kara_templater import Box, Region, TimeSpan, Vec2, smooth_rate
+    from kara_templater.lyrics.highlights import HighlightPass, _ProjectedFront
+
+    span = HighlightPass(TimeSpan(1, 3), Region(0, 20), rate=smooth_rate, reverse=True)
+    cells = ((Box(0, 3, 10, 6), Region(0, 20), Region(0, 20)),
+             (Box(20, 10, 10, 8), Region(0, 20), Region(4, 24)))
+    old = object.__new__(_ProjectedFront)
+    vars(old).update(span=span, cells=cells, vertical=False)
+    front = pickle.loads(pickle.dumps(old))
+    assert [front(t) for t in (3, 1, 2, 1.5)] == [Vec2(0, 6), Vec2(24, 14), Vec2(10, 6), Vec2(20.875, 14)]

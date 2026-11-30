@@ -1,10 +1,13 @@
 """Compile ordered Scene channel writes into seekable shader invocations."""
 
 from dataclasses import dataclass
-from math import pi
+from functools import partial
 
-from ..._karaoke_motion import RowSlide, ZoomScale
+from ..._core import authored_motion, motion_shader
+from ..._karaoke_motion import RowSlide, ZoomScale, _LyricShaderMotion, _sample
+from ..._karaoke_sprites import _ParticleMotion
 from ..._scene_tree import SceneLeaf
+from ...composition import Color
 from ...easing import ProgressCurve, ease_in, ease_in_out, ease_out
 from ...geometry import Vec2
 from ...scene_animation import (
@@ -61,133 +64,107 @@ def _rate(rate: object) -> int | ProgressCurve | None:
     return None
 
 
-def _program(animation: StateAnimation) -> tuple[ShaderMotion, int | ProgressCurve] | None:
+type MotionProgram = tuple[ShaderMotion, int | ProgressCurve, str | None, int]
+
+
+type AuthoredMotion = tuple[dict[str, object], int | ProgressCurve]
+
+
+def _xy(point: Vec2) -> tuple[float, float]:
+    return point.x, point.y
+
+
+def _catalog(animation: ShaderMotion) -> str | None:
+    if (isinstance(animation, (_LyricShaderMotion, _ParticleMotion)) and animation.catalog and not animation.functions
+            and animation.source == motion_shader(animation.catalog)):
+        return animation.catalog
+    return None
+
+
+def native_capture(animation: ShaderMotion, catalog: str | None) -> bool:
+    return (catalog is not None and isinstance(animation.function, partial) and animation.function.func is _sample
+            and animation.function.args == (catalog.encode(), animation.parameters))
+
+
+def motion_declaration(animation: StateAnimation) -> AuthoredMotion | None:
     if isinstance(animation, ShaderMotion):
-        return animation, 0
+        name = _catalog(animation)
+        if not native_capture(animation, name):
+            return None
+        return {"type": "glyph", "effect": name, "parameters": animation.parameters,
+                "channels": [ch for ch in CHANNELS if ch in animation.channels]}, 0
     if type(animation) not in (Tween, Transform, Slide, RowSlide, FadeIn, FadeOut, Jump, ScalePulse, DriftOut, CurveIn):
         return None
     rate = _rate(getattr(animation, "rate", linear_rate))
     if rate is None:
         return None
-    body: str
-    parameters: tuple[float, ...]
+    motion: dict[str, object]
     match animation:
         case Jump(height=height):
-            body, parameters = "pos.y -= item(data)*sin(item(data+1)*p)*float(p>0. && p<1.);", (height, pi)
-        case FadeIn():
-            body, parameters = "alpha *= q;", ()
-        case FadeOut():
-            body, parameters = "alpha *= 1.-q;", ()
-        case Slide(offset=offset, entering=entering, fast_reveal=fast):
-            body = """
-                bool entering=item(data+2)>0.;
-                pos += pairAt(data)*(entering ? 1.-q : q);
-                alpha *= !entering ? 1.-q : item(data+3)>0. ? min(1.,4.*p) : q;
-            """
-            parameters = offset.x, offset.y, int(entering), int(fast)
-        case ScalePulse(pivot=pivot, peak=peak, peak_at=attack):
-            pivot = pivot or Vec2()
-            body = """
-                float peak=item(data+3);
-                float phase=min(p/peak,(1.-p)/(1.-peak));
-                mat2 before=basisOf(scale,skew,angle);
-                scale *= 1.+(item(data+2)-1.)*curveWeight(rate,phase);
-                pos+=(before-basisOf(scale,skew,angle))*pairAt(data);
-            """
-            parameters = pivot.x, pivot.y, peak, attack
-        case DriftOut(offset=offset, scale=scale, pivot=pivot, travel_rate=travel):
+            motion = {"type": "jump", "height": height}
+        case FadeIn() | FadeOut():
+            motion = {"type": "fadeIn" if isinstance(animation, FadeIn) else "fadeOut"}
+        case Slide():
+            motion = {"type": "slide", "offset": _xy(animation.offset), "entering": animation.entering,
+                      "fastReveal": animation.fast_reveal}
+        case ScalePulse():
+            motion = {"type": "scalePulse", "peak": animation.peak, "peakAt": animation.peak_at}
+        case DriftOut():
+            travel = animation.travel_rate
             if travel is not None and travel not in (animation.rate, linear_rate):
                 return None
-            pivot = pivot or Vec2()
-            body = """
-                mat2 before=basisOf(scale,skew,angle);
-                scale *= mix(1.,item(data+4),q);
-                pos += (before-basisOf(scale,skew,angle))*pairAt(data);
-                pos += pairAt(data+2)*(item(data+5)>0. ? p : q);
-                alpha *= 1.-q;
-            """
-            parameters = pivot.x, pivot.y, offset.x, offset.y, scale, int(travel is linear_rate)
-        case CurveIn(offset=offset, bend=bend, scale=scale, rotation=rotation, pivot=pivot):
-            pivot = pivot or Vec2()
-            body = """
-                mat2 before=basisOf(scale,skew,angle);
-                float k=1.-q;
-                scale*=mix(item(data+6),1.,q);
-                angle+=item(data+7)*k;
-                pos+=(before-basisOf(scale,skew,angle))*pairAt(data);
-                pos+=pairAt(data+2)*k*k+pairAt(data+4)*2.*q*k;
-                alpha*=q;
-            """
-            parameters = pivot.x, pivot.y, offset.x, offset.y, bend.x, bend.y, scale, rotation
-        case Transform(offset=offset, scale=scale, rotation=rotation, opacity=opacity, pivot=pivot, pivot_space=space):
+            motion = {"type": "driftOut", "offset": _xy(animation.offset), "scale": animation.scale,
+                      "linearTravel": travel is linear_rate}
+        case CurveIn():
+            motion = {"type": "curveIn", "offset": _xy(animation.offset), "bend": _xy(animation.bend),
+                      "scale": animation.scale, "rotation": animation.rotation}
+        case Transform(offset=offset, scale=scale, rotation=rotation, opacity=opacity):
             if callable(offset) or callable(rotation) or callable(opacity) or (callable(scale) and not isinstance(scale, ZoomScale)):
                 return None
-            pivot, offset = pivot or Vec2(), offset or Vec2()
-            factor = scale if isinstance(scale, Vec2) else Vec2(1, 1) * (
-                1 if scale is None or isinstance(scale, ZoomScale) else scale
-            )
-            zoom = ""
-            parameters = (
-                pivot.x, pivot.y, offset.x, offset.y, factor.x, factor.y,
-                rotation or 0, opacity if opacity is not None else 1,
-            )
-            if isinstance(scale, ZoomScale):
-                zoom = """
-                    float t=p*item(data+9), note=item(data+8);
-                    float d=t<=note ? 1.-t/note : min(1.,(t-note)/0.30);
-                    factor *= 1.+0.10*(1.-pow(clamp(d,0.,1.),item(data+10)));
-                """
-                parameters += scale.note, scale.duration, scale.exponent
-            if scale is None and rotation is None:
-                body = "pos+=pairAt(data+2); alpha*=item(data+7);"
-            elif space == "local":
-                body = "vec2 pivot=pairAt(data), factor=pairAt(data+4);" + zoom
-                body += """
-                    mat2 before=basisOf(scale,skew,angle);
-                    scale*=factor;
-                    angle+=item(data+6);
-                    pos+=(before-basisOf(scale,skew,angle))*pivot+pairAt(data+2);
-                    alpha*=item(data+7);
-                """
-            else:
-                body = "vec2 pivot=pairAt(data), factor=pairAt(data+4);" + zoom
-                body += """
-                    float rotation=item(data+6);
-                    mat2 parent=basisOf(factor,vec2(0.),rotation);
-                    pos=pivot+parent*(pos-pivot)+pairAt(data+2);
-                    if(all(equal(skew,vec2(0.))) && (factor.x==factor.y || angle==0.)) {
-                        scale*=factor;
-                        angle+=rotation;
-                    } else {
-                        decomposeBasis(parent*basisOf(scale,skew,angle),scale,skew,angle);
-                    }
-                    alpha*=item(data+7);
-                """
+            motion = {"type": "transform"}
+            if offset is not None:
+                motion["offset"] = _xy(offset)
+            if rotation is not None:
+                motion["rotation"] = rotation or 0.
+            if opacity is not None:
+                motion["opacity"] = opacity
+            if scale is not None:
+                motion["scale"] = ({"note": scale.note, "duration": scale.duration, "exponent": scale.exponent}
+                                   if isinstance(scale, ZoomScale) else _xy(scale) if isinstance(scale, Vec2) else scale)
+            if animation.pivot_space == "parent":
+                motion["parentPivot"] = True
         case Tween(target=target):
-            if not animation.channels <= set(CHANNELS):
+            if not animation.channels.issubset(CHANNELS):
                 return None
-            parameters_list: list[float] = []
-            statements = []
-            fields = ("pos", "scale", "skew", "angle", "alpha", "pen", "fill", "outline")
-            for name, variable in zip(CHANNELS, fields, strict=True):
+            patch: dict[str, object] = {}
+            for name in CHANNELS:
                 if name not in animation.channels:
                     continue
                 value = getattr(target, name)
-                index = len(parameters_list)
-                if name in ("fill", "outline"):
-                    parameters_list.extend((value.red, value.green, value.blue))
-                    expr = f"roundEven(mix({variable}*255.,rgbAt(data+{index}),q))/255."
-                elif isinstance(value, Vec2):
-                    parameters_list.extend((value.x, value.y))
-                    expr = f"mix({variable},pairAt(data+{index}),q)"
+                if isinstance(value, Vec2):
+                    patch[name] = _xy(value)
+                elif isinstance(value, Color):
+                    patch[name] = value.red << 16 | value.green << 8 | value.blue
                 else:
-                    parameters_list.append(value)
-                    expr = f"mix({variable},item(data+{index}),q)"
-                statements.append(f"{variable}={expr};")
-            body, parameters = "\n".join(statements), tuple(parameters_list)
+                    patch[name] = value
+            motion = {"type": "tween", "target": patch}
         case _:
             return None
-    return ShaderMotion(animation.sample, animation.channels, body, parameters), rate
+    if isinstance(animation, (ScalePulse, DriftOut, CurveIn, Transform)) and animation.pivot is not None:
+        motion["pivot"] = _xy(animation.pivot)
+    return motion, rate
+
+
+def _program(animation: StateAnimation) -> MotionProgram | None:
+    if isinstance(animation, ShaderMotion):
+        return animation, 0, _catalog(animation), 0
+    description = motion_declaration(animation)
+    if description is None:
+        return None
+    motion, rate = description
+    p = authored_motion(motion)
+    shader = ShaderMotion(animation.sample, animation.channels, motion_shader(p["effect"], p["options"]), tuple(p["parameters"]))
+    return shader, rate, p["effect"], p["options"]
 
 
 def _eligible(clip: AnimationClip, time: float) -> bool:
@@ -211,7 +188,7 @@ def lower_composed_motion(leaf: SceneLeaf, time: float) -> ComposedMotion | None
             lowered = _program(clip.animation)
             if lowered is None or (node is not leaf.node and "border" in clip.animation.channels):
                 return None
-            program, rate = lowered
+            program, rate, _, _ = lowered
             captured = None if clip.compose else evaluate_clips(base, captured_clips[:index], clip.start)
             applies.append(Invocation(program, node.time_origin + clip.start, clip.duration, captured, rate))
         layers.append(MotionLayer(base, tuple(applies)))

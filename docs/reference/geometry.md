@@ -14,7 +14,7 @@ Related guides: [Shapes, clips and masks](../guides/geometry.md) · [All public 
 
 ## Affine2D
 
-*dataclass* · [Source](../../kara_templater/geometry.py#L56)
+*dataclass* · [Source](../../kara_templater/geometry.py#L58)
 
 Screen-coordinate affine map; ``outer @ inner`` applies inner first.
 
@@ -52,7 +52,7 @@ Affine2D.apply(
 
 ## Box
 
-*dataclass* · [Source](../../kara_templater/geometry.py#L260)
+*dataclass* · [Source](../../kara_templater/geometry.py#L246)
 
 An axis-aligned layout rectangle in script pixels.
 
@@ -96,7 +96,7 @@ Type: `float`.
 
 ## Contour
 
-*dataclass* · [Source](../../kara_templater/geometry.py#L127)
+*dataclass* · [Source](../../kara_templater/geometry.py#L129)
 
 An ordered contour of line/cubic segments with explicit closure.
 
@@ -131,7 +131,7 @@ Contour.point(
 
 ## CubicSegment
 
-*dataclass* · [Source](../../kara_templater/geometry.py#L102)
+*dataclass* · [Source](../../kara_templater/geometry.py#L104)
 
 A cubic Bezier segment defined by start, two control points, and end.
 
@@ -198,7 +198,7 @@ GeometryAnimation.sample(
 
 ## GeometryError
 
-*exception* · [Source](../../kara_templater/path_geometry.py#L22)
+*exception* · [Source](../../kara_templater/path_geometry.py#L19)
 
 A geometric operation cannot satisfy its declared topology or budget.
 
@@ -206,7 +206,7 @@ Construction: `GeometryError(*args)` using the inherited exception constructor.
 
 ## LineSegment
 
-*dataclass* · [Source](../../kara_templater/geometry.py#L88)
+*dataclass* · [Source](../../kara_templater/geometry.py#L90)
 
 A straight path segment from start to end.
 
@@ -402,7 +402,7 @@ PathItem(
 
 ## Polyline
 
-*dataclass* · [Source](../../kara_templater/path_geometry.py#L31)
+*dataclass* · [Source](../../kara_templater/path_geometry.py#L39)
 
 A finite sequence of points supporting cumulative distance, interpolation, prefixes, and resampling.
 
@@ -484,7 +484,7 @@ Polyline.slice(
 
 ## Region
 
-*dataclass* · [Source](../../kara_templater/geometry.py#L299)
+*dataclass* · [Source](../../kara_templater/geometry.py#L286)
 
 A horizontal interval in script pixels; an empty interval is valid.
 
@@ -526,7 +526,7 @@ Type: `float`.
 
 ## TextOutline
 
-*dataclass* · [Source](../../kara_templater/text_geometry.py#L20)
+*dataclass* · [Source](../../kara_templater/text_geometry.py#L12)
 
 Measured text geometry with layout bounds and actual font faces.
 
@@ -629,7 +629,7 @@ TrailPath.tip(
 
 ## Vec2
 
-*dataclass* · [Source](../../kara_templater/geometry.py#L15)
+*dataclass* · [Source](../../kara_templater/geometry.py#L17)
 
 A finite two-dimensional vector used for script-space positions, offsets, and scales.
 
@@ -678,7 +678,7 @@ Vec2.rotated(
 
 ## VectorPath
 
-*dataclass* · [Source](../../kara_templater/geometry.py#L155)
+*dataclass* · [Source](../../kara_templater/geometry.py#L157)
 
 An immutable collection of contours for drawings, masks, glyph outlines, and motion paths.
 
@@ -851,7 +851,7 @@ WritingStroke(
 
 ## flatten
 
-*function* · [Source](../../kara_templater/path_geometry.py#L116)
+*function* · [Source](../../kara_templater/path_geometry.py#L103)
 
 Adaptive de Casteljau subdivision; tolerance is in local path units.
 
@@ -869,7 +869,7 @@ flatten(
 
 ## intersect_convex
 
-*function* · [Source](../../kara_templater/path_geometry.py#L285)
+*function* · [Source](../../kara_templater/path_geometry.py#L177)
 
 Intersect filled contours with a convex polygon, retaining hole winding.
 
@@ -934,7 +934,7 @@ merge_geometry(
 
 ## morph
 
-*function* · [Source](../../kara_templater/path_geometry.py#L252)
+*function* · [Source](../../kara_templater/path_geometry.py#L162)
 
 Interpolate explicitly paired contours and vertices, including hole winding.
 
@@ -965,7 +965,7 @@ outline_text(
 
 ## path_boolean
 
-*function* · [Source](../../kara_templater/path_boolean.py#L143)
+*function* · [Source](../../kara_templater/path_boolean.py#L12)
 
 Boolean closed filled paths under nonzero winding, including holes.
 
@@ -991,7 +991,7 @@ path_boolean(
 
 ## path_bounds
 
-*function* · [Source](../../kara_templater/path_geometry.py#L354)
+*function* · [Source](../../kara_templater/path_geometry.py#L202)
 
 Conservative control-point bounds, before appearance and transforms.
 
@@ -1003,7 +1003,7 @@ path_bounds(
 
 ## resample_path
 
-*function* · [Source](../../kara_templater/path_geometry.py#L197)
+*function* · [Source](../../kara_templater/path_geometry.py#L137)
 
 Explicit correspondence preparation; contour order and winding are retained.
 
@@ -1019,7 +1019,7 @@ resample_path(
 
 ## stroke
 
-*function* · [Source](../../kara_templater/path_geometry.py#L169)
+*function* · [Source](../../kara_templater/path_geometry.py#L122)
 
 Fill an open polyline with bevel joins and butt caps; empty length is invisible.
 
@@ -1034,7 +1034,7 @@ stroke(
 
 ## text_to_path
 
-*function* · [Source](../../kara_templater/text_geometry.py#L115)
+*function* · [Source](../../kara_templater/text_geometry.py#L51)
 
 Use the shaped outline or a supplied path in the text object's local coordinates.
 
@@ -1053,7 +1053,7 @@ text_to_path(
 
 ## union_regions
 
-*function* · [Source](../../kara_templater/geometry.py#L328)
+*function* · [Source](../../kara_templater/geometry.py#L315)
 
 Merge coverage without filling gaps or painting overlaps twice.
 

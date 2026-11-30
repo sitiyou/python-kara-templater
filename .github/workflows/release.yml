@@ -21,11 +21,21 @@ jobs:
       - name: Install pinned checkers and typing dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --group checks aggdraw
+          python -m pip install --group checks aggdraw orjson
       - name: Lint and type-check library, examples, tests, and tools
         run: |
           ruff check .
           ty check
+      - name: Test WebAssembly compiler bindings
+        run: |
+          rustup toolchain install 1.87.0 --profile minimal --target wasm32-unknown-unknown
+          RUSTUP_TOOLCHAIN=1.87.0 python -m tools.build_wasm
+          node native/core/test.mjs build/wasm/kara_core.wasm
+      - uses: actions/upload-artifact@v6
+        with:
+          name: wasm-compiler
+          path: build/wasm/
+          if-no-files-found: error
 
   sdist:
     needs: quality
@@ -206,6 +216,7 @@ jobs:
                   files = archive.namelist()
                   assert f'kara_templater/_text_native.{abi}-win_amd64.pyd' in files, wheel
                   assert 'kara_templater/_kara_wgsl.exe' in files, wheel
+                  assert 'kara_templater/kara_core.dll' in files, wheel
                   assert 'kara_templater/_component_previews/components.json' in files, wheel
                   assert any(f.lower().endswith('/libharfbuzz-0.dll') for f in files), wheel
           PY

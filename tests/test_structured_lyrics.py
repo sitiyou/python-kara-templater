@@ -1,6 +1,7 @@
 """Typed lyric projections enter the same pipeline without an ASS round trip."""
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -25,6 +26,9 @@ from kara_templater import (
     TextRun,
     Track,
     build_lyric_scene,
+    compile_scene_hook,
+    compile_track_hook,
+    layout_tracks,
 )
 from kara_templater.document_lyrics import (
     DocumentLyrics,
@@ -263,3 +267,133 @@ def test_strict_preview_keeps_absolute_indices_and_neighbor_placement(
                     and p.placement.display.end > start]
         assert [(p.line.track_index, p.placement) for p in subset.plans] == [
             (p.line.track_index, p.placement) for p in expected]
+
+
+def test_portable_track_preserves_structured_notes_alongside_timed_ass():
+    src = structured()
+    doc = Document.create(width=640, height=360, lyric_sources=(src,))
+    doc.records.append(Line(start_time=5000, end_time=6000, text=r"{\k30}B"))
+    font = Path(__file__).with_name("fonts").joinpath("DejaVuSans.ttf").read_bytes()
+    options = {"size": 40, "bold": True, "track": {"transitions": {"entry": "tilt_pop", "exit": "fade"}}}
+    output = {"end": 7, "sourceFps": 24, "highlight": {"type": "wipe", "color": 0xa8fe0000}}
+    lines = [
+        {"id": "structured:verse", "display": [0.5, 2.5], "text": "A|#", "units": [
+            {"range": [0, 3], "segments": [
+                {"time": [1.0003, 1.4456], "reading": "ei"}, {"time": [2.0007, 2.2234], "reading": "ei"},
+            ]},
+        ]},
+        {"id": "ass-line", "display": [5, 6], "text": "B",
+         "units": [{"range": [0, 1], "segments": [{"time": [5, 5.3]}]}]},
+    ]
+    from_doc = compile_track_hook(doc, options, output, fonts=(font,))
+    assert from_doc == compile_track_hook({"width": 640, "height": 360, "lines": lines},
+                                          options, output, fonts=((font, 0),), ruby_fonts=(font,))
+    track = {"track": {"source": doc, "layout": options, "output": {"highlight": output["highlight"]}}}
+    scene = {"width": 640, "height": 360, "end": 7, "sourceFps": 24}
+    assert compile_scene_hook({**scene, "draws": [track]}, fonts=(font,)) == from_doc
+    stamp = {"first": 1, "stop": 2, "text": {"size": 40, "value": "A"}, "transform": [1, 0, 0, 1, 300, 200]}
+    assert compile_scene_hook({**scene, "draws": [track, stamp]}, fonts=(font,)) != compile_scene_hook(
+        {**scene, "draws": [stamp, track]}, fonts=(font,))
+    assert from_doc != compile_track_hook(doc.dumps(), options, output, fonts=(font,))
+    with pytest.raises(ValueError, match="budget"):
+        compile_track_hook(doc, options, {"maxBytes": 1}, fonts=(font,))
+    with pytest.raises(ValueError, match="font stack"):
+        compile_track_hook(doc, options, fonts=())
+
+
+def test_document_tempo_drives_portable_count_in_and_allows_track_override():
+    doc = Document.create(width=320, height=180, bpm=120)
+    marker = CueMarker("count", "intro").markup()
+    doc.records.append(Line(start_time=5500, end_time=6500, text=marker + r"{\k50}A"))
+    cue_track = {"cues": {"intro": {"type": "bars"}}}
+    options = {"size": 40, "track": cue_track}
+    font = Path(__file__).with_name("fonts").joinpath("DejaVuSans.ttf").read_bytes()
+    output = {"end": 7}
+    def render(source, bpm=None):
+        track = cue_track if bpm is None else {**cue_track, "bpm": bpm}
+        return compile_track_hook(source, {**options, "track": track}, output, fonts=(font,))
+
+    result = render(doc)
+    assert result == render(doc.dumps(), 120)
+    assert result != render(doc.dumps())
+    assert render(doc, 100) == render(doc.dumps(), 100) != result
+    assert compile_scene_hook({"width": 320, "height": 180, **output, "draws": [
+        {"track": {"source": doc, "layout": options}}
+    ]}, fonts=(font,)) == result
+
+
+def test_portable_handoffs_keep_shared_sources_and_report_required_overlap():
+    doc = document()
+    doc.records.extend([
+        Line(start_time=1500, end_time=2000, text=r"{\k50}A"),
+        Line(start_time=2600, end_time=3200, text=r"{\k60}B"),
+    ])
+    first, second = len(doc.records) - 2, len(doc.records) - 1
+    fonts = (Path(__file__).with_name("fonts").joinpath("DejaVuSans.ttf").read_bytes(),)
+    def layer(record):
+        return {"source": doc, "layout": {"size": 40, "track": {"policy": "strict", "records": [record]}}}
+    tracks = [layer(first), layer(second)]
+    scene = {"width": 320, "height": 180, "end": 5, "draws": [{"track": t} for t in tracks]}
+    assert compile_scene_hook({**scene, "reconcileTracks": True}, fonts=fonts) != compile_scene_hook(scene, fonts=fonts)
+    batch = layout_tracks(tracks, fonts=fonts)
+    assert batch["conflicts"] == []
+    assert layout_tracks([tracks[0], tracks[0]], fonts=fonts)["conflicts"] == []
+    assert isinstance(doc.records[second], Line)
+    doc.records[second].start_time = 1600
+    assert layout_tracks(tracks, fonts=fonts)["conflicts"]
+
+
+def test_source_filter_selects_same_authored_metadata_before_layout():
+    from kara_templater import SourceFilter
+    from kara_templater._source_records import write_source_marker
+
+    src = replace(structured(), chapter="verse", actor="Lead", effect="A:B")
+    doc = Document.create(width=320, height=180, styles=(Style(shadow=0),), lyric_sources=(src,))
+    doc.records.extend((
+        Line(text=r"{\k20}V", start_time=4000, end_time=4600, actor="Lead", comment=True,
+             effect=write_source_marker("karaoke", "saved:id", "A:B")),
+        Line(text=r"{\k20}🛸", start_time=6000, end_time=6600, actor="Back", effect="A:B"),
+    ))
+    fonts = [Path(__file__).with_name("fonts").joinpath("DejaVuSans.ttf").read_bytes()]
+    for query, expected in [
+        (SourceFilter(actor=("Lead", "Other"), effect="A:B"), [src.id, "saved:id"]),
+        (SourceFilter(chapter="verse", style="Default"), [src.id]),
+        (SourceFilter(id="saved:id"), ["saved:id"]),
+        (SourceFilter(actor=()), []),
+        (SourceFilter(actor="lead"), []),
+    ]:
+        assert query(src) == (src.id in expected)
+        scene = build_lyric_scene(doc, tracks=(Track(id="selected", source=query),))
+        assert [plan.source.id for plan in scene.plans] == expected
+        layers = [{"source": doc, "layout": {"size": 24, "track": {"select": query.to_portable()}}}]
+        plans = layout_tracks(layers, fonts=fonts)["tracks"]
+        assert isinstance(plans, list) and len(plans) == 1
+        assert [line["id"] for line in plans[0]["lines"]] == expected
+
+
+def test_source_track_target_catalog_matches_editable_scaled_glyphs_and_repeated_segments():
+    from kara_templater import load_font
+
+    font = Path(__file__).with_name("fonts") / "DejaVuSans.ttf"
+    style = Style(fontname=load_font(font).family, fontsize=38, outline=1, shadow=0, scale_x=80, scale_y=130)
+    doc = Document.create(width=320, height=180, styles=(style,))
+    doc.records.append(Line(start_time=2000, end_time=3000, text=r"{\k30}AV|!xy{\k25}#|hi{\k45}T"))
+    line = build_lyric_scene(doc, tracks=(Track(id="s", styles=(style,)),)).plans[0].line
+    layout = {"size": 38, "scaleX": 80, "scaleY": 130, "border": 1, "track": {"includeTargets": True}}
+    plans = layout_tracks([{"source": doc, "layout": layout}], fonts=(font.read_bytes(),))["tracks"]
+    assert isinstance(plans, list)
+    catalog = plans[0]["lines"][0]["targets"]
+    for target, raw in zip(line.targets, catalog["targets"], strict=True):
+        assert target.id.removeprefix(line.id) == raw["id"].removeprefix(catalog["id"])
+        assert target.role == raw["role"]
+        assert raw["timing"] == [[span.start, span.end] for span in target.timing]
+        assert raw["center"] == pytest.approx([target.center.x, target.center.y])
+        if target.role == "segment":
+            assert raw["nodeId"].removeprefix(catalog["id"]) == target.node_id.removeprefix(line.id)
+        if target.role in ("character", "ruby"):
+            assert raw["fontSize"] == target.font_size
+            assert raw["baseline"] == pytest.approx(target.baseline)
+            assert raw["lineX"] == pytest.approx(target._line_x)
+            assert raw["cellLeft"] == pytest.approx(target._cell_left)
+        if target._reading_span is not None:
+            assert raw["visualTiming"] == [[target._reading_span.start, target._reading_span.end]]

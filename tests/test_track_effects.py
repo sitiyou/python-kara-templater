@@ -180,3 +180,27 @@ def test_custom_schedule_keeps_repeated_timing_and_zero_notes():
     assert evaluator.at(target.node_id, 1.5).opacity == 1
     assert evaluator.at(target.node_id, 2).opacity == pytest.approx(0.5)
     assert scene.plans[0].layout_request.required_display.end == pytest.approx(2.25)
+
+
+def test_fixed_child_occupancy_intersects_parents_and_keeps_local_clip_clocks():
+    from dataclasses import replace
+
+    from kara_templater import FadeIn, Lifetime, ObjectGroup, PathObject, VectorPath
+
+    doc = Document.create()
+    doc.records.append(Line(text=r"{\k100}A", start_time=5000, end_time=6000))
+
+    def decorate(line):
+        def leaf(name, lifetime):
+            return PathObject(id=name, lifetime=lifetime, path=VectorPath.rectangle(2, 2))
+        group = ObjectGroup(id="fixed", lifetime=Lifetime(2, 7), children=(
+            ObjectGroup(id="inner", lifetime=Lifetime(3, 9), children=(
+                leaf("inherited", line.lifetime), leaf("hidden", Lifetime(9, 10)),
+            )),
+            leaf("animated", Lifetime(2, 4)).animate(FadeIn(), at=-1, duration=.25),
+        ))
+        return replace(line, children=(*line.children, group))
+
+    scene = build_lyric_scene(doc, tracks=(Track(id="lead", effects=(decorate,), preview=0, tail=0),))
+    required = scene.plans[0].layout_request.required_display
+    assert (required.start, required.end) == (1, 7)

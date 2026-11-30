@@ -1,0 +1,1287 @@
+//! Compile declarative local coverage planes and continuous motions to a standalone Hook.
+mod band;
+mod composition;
+mod fragments;
+mod groups;
+mod layers;
+mod particle;
+mod planned_row;
+mod prepared;
+mod raster_cache;
+mod shape_draws;
+mod shapes;
+mod vector_shapes;
+use shapes::{Coverage, Shape};
+mod track;
+use super::{atlas::Atlas, draws, hook_index, motion_shader, records::Table, shader};
+use super::{font::Font, material};
+use serde::Deserialize;
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
+    slice,
+};
+
+type Result<T> = std::result::Result<T, &'static str>;
+
+fn one() -> f64 {
+    1.
+}
+fn white() -> u32 {
+    0xffffff00
+}
+fn identity() -> [f64; 6] {
+    [1., 0., 0., 1., 0., 0.]
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Scene<T = Draw> {
+    width: u32,
+    height: u32,
+    #[serde(default)]
+    start: f64,
+    end: f64,
+    #[serde(default)]
+    source_fps: f64,
+    max_bytes: Option<usize>,
+    #[serde(default)]
+    overlay: bool,
+    #[serde(default)]
+    reconcile_tracks: bool,
+    #[serde(default)]
+    definitions: Definitions,
+    #[serde(default)]
+    materials: BTreeMap<String, material::Definition>,
+    #[serde(default)]
+    paths: BTreeMap<String, Vec<crate::path::Contour>>,
+    #[serde(default)]
+    packed_paths: Vec<(String, usize)>,
+    #[serde(default)]
+    packed_clip_keys: Vec<(usize, usize)>,
+    #[serde(default)]
+    packed_shape_draw_bytes: usize,
+    #[serde(default)]
+    paint_keys: Vec<[f64; 2]>,
+    #[serde(default)]
+    packed_paint_key_bytes: usize,
+    #[serde(default)]
+    packed_motion_layer_bytes: usize,
+    #[serde(default)]
+    packed_vector_shape_bytes: usize,
+    #[serde(default)]
+    motion_layers: Vec<layers::Definition>,
+    #[serde(default)]
+    motions: BTreeMap<String, MotionProgram>,
+    draws: Vec<T>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Definitions {
+    #[serde(default)]
+    animations: Vec<layers::Animation>,
+    #[serde(default)]
+    layer_stacks: Vec<Vec<usize>>,
+    #[serde(default)]
+    band_palettes: Vec<Rc<[band::Strip]>>,
+    #[serde(default)]
+    shapes: Vec<Rc<Shape>>,
+    #[serde(default)]
+    clips: Vec<Rc<crate::clips::Clip>>,
+    #[serde(default)]
+    material_clips: Vec<Rc<material::Clip>>,
+}
+
+#[derive(Deserialize)]
+struct Draw {
+    // Group and track entries have a single key, regardless of JSON field order.
+    #[serde(
+        default,
+        rename = "group",
+        alias = "track",
+        alias = "particle",
+        alias = "starBurst",
+        deserialize_with = "composition::reject_mixed"
+    )]
+    _nested: (),
+    #[serde(skip)]
+    local_paint_keys: Option<Rc<[[f64; 2]]>>,
+    #[serde(skip)]
+    ancestry: groups::Ancestry,
+    #[serde(rename = "layerRefs")]
+    layer_refs: Option<Vec<usize>>,
+    #[serde(rename = "layerStack")]
+    layer_stack: Option<Vec<usize>>,
+    #[serde(rename = "clipRef")]
+    clip_ref: Option<usize>,
+    #[serde(rename = "shapeRef")]
+    shape_ref: Option<usize>,
+    #[serde(rename = "materialRefs")]
+    material_refs: Option<Vec<usize>>,
+    #[serde(rename = "clockStart")]
+    clock_start: Option<f64>,
+    band: Option<band::Band>,
+    sweep: Option<Sweep>,
+    paint: Option<ShaderPaint>,
+    first: f64,
+    stop: f64,
+    #[serde(default = "identity")]
+    transform: [f64; 6],
+    #[serde(default = "one")]
+    opacity: f64,
+    motion: Option<Motion>,
+    clip: Option<Rc<super::clips::Clip>>,
+    gradient: Option<super::gradient::Gradient>,
+    #[serde(default)]
+    materials: Vec<Rc<material::Clip>>,
+    #[serde(rename = "text", alias = "path")]
+    shape: Option<Rc<Shape>>,
+    #[serde(default)]
+    planes: Vec<Plane>,
+}
+
+#[derive(Deserialize)]
+struct ShaderPaint {
+    #[serde(flatten)]
+    program: MotionProgram,
+    #[serde(default)]
+    parameters: std::rc::Rc<[f32]>,
+    #[serde(default)]
+    border: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Sweep {
+    edge: Option<u32>,
+    width: f64,
+    before_color: u32,
+    before_outline_color: u32,
+    before_gradient: Option<super::gradient::Gradient>,
+    front_color: Option<u32>,
+}
+impl Sweep {
+    fn write(&self, kind: u32, out: &mut Vec<u8>) -> bool {
+        out.extend(1u32.to_le_bytes());
+        out.extend(
+            (if kind == 0 {
+                self.before_color
+            } else {
+                self.before_outline_color
+            })
+            .to_le_bytes(),
+        );
+        out.extend(self.width.to_le_bytes());
+        out.extend(u32::from(self.front_color.is_some()).to_le_bytes());
+        if let Some(color) = self.front_color {
+            out.extend(color.to_le_bytes());
+        }
+        if let Some(g) = &self.before_gradient {
+            g.write(kind, out)
+        } else {
+            out.extend([0; 8]);
+            false
+        }
+    }
+}
+fn yes() -> bool {
+    true
+}
+fn percent() -> f64 {
+    100.
+}
+fn bottom_center() -> u32 {
+    2
+}
+
+#[derive(Deserialize, Clone, Copy)]
+struct Plane {
+    x: f64,
+    y: f64,
+    width: u32,
+    height: u32,
+    #[serde(default)]
+    offset: usize,
+    #[serde(default)]
+    length: usize,
+    #[serde(default)]
+    solid: bool,
+    #[serde(default = "white")]
+    color: u32,
+    #[serde(default)]
+    kind: u32,
+}
+
+use crate::timeline::Rate;
+
+#[derive(Clone, Deserialize, serde::Serialize)]
+#[serde(untagged)]
+enum Curve {
+    Named(Rate),
+    Knots(Vec<[f64; 2]>),
+}
+impl Default for Curve {
+    fn default() -> Self {
+        Self::Named(Rate::Linear)
+    }
+}
+
+impl Curve {
+    fn write(&self, out: &mut Vec<u8>) -> Result<()> {
+        match self {
+            Curve::Named(rate) => {
+                let code: u32 = match rate {
+                    Rate::Linear => 0,
+                    Rate::Smooth => 1,
+                    Rate::Smoother => 2,
+                    Rate::EaseIn => 3,
+                    Rate::EaseOut => 4,
+                    Rate::EaseInOut => 5,
+                    Rate::Jump => 6,
+                };
+                out.extend(code.to_le_bytes());
+            }
+            Curve::Knots(knots) => {
+                if knots.first() != Some(&[0., 0.])
+                    || knots.last() != Some(&[1., 1.])
+                    || knots
+                        .windows(2)
+                        .any(|k| k[0][0] >= k[1][0] || k[0][1] > k[1][1])
+                {
+                    return Err("invalid piecewise motion curve");
+                }
+                out.extend(7u32.to_le_bytes());
+                out.extend((knots.len() as u32).to_le_bytes());
+                for &v in knots.iter().flatten() {
+                    out.extend((v as f32).to_le_bytes());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+enum Motion {
+    #[serde(rename = "layers")]
+    DeclaredLayers { layers: Vec<layers::Definition> },
+    #[serde(skip)]
+    Layers { layers: Vec<Rc<layers::Layer>> },
+    Tween {
+        start: Option<f64>,
+        duration: Option<f64>,
+        transform: Option<[f64; 6]>,
+        opacity: Option<f64>,
+        #[serde(default)]
+        curve: Curve,
+        #[serde(default)]
+        peak: f64,
+        #[serde(default)]
+        fast_reveal: bool,
+    },
+    Glyph {
+        start: Option<f64>,
+        duration: Option<f64>,
+        effect: String,
+        #[serde(default)]
+        parameters: Vec<f64>,
+    },
+}
+
+fn clock(
+    out: &mut Vec<u8>,
+    kind: u32,
+    start: Option<f64>,
+    duration: Option<f64>,
+    draw: &Draw,
+) -> Result<()> {
+    let duration = duration.unwrap_or(draw.stop - draw.first);
+    if duration <= 0. {
+        return Err("motion duration must be positive");
+    }
+    out.extend(kind.to_le_bytes());
+    out.extend(start.unwrap_or(draw.first).to_le_bytes());
+    out.extend(duration.to_le_bytes());
+    Ok(())
+}
+
+#[derive(PartialEq, Deserialize)]
+struct MotionProgram {
+    source: String,
+    #[serde(default)]
+    functions: String,
+}
+struct Programs<'a> {
+    modules: &'a BTreeMap<String, MotionProgram>,
+    functions: Vec<String>,
+    cases: Vec<String>,
+    ids: HashMap<(String, u32), u32>,
+}
+
+fn glyph_args(effect: &str) -> Result<usize> {
+    crate::affine::glyph::arity(effect).ok_or("unknown glyph motion")
+}
+
+impl Programs<'_> {
+    fn id(&mut self, name: &str, options: u32) -> Result<u32> {
+        let key = (name.to_owned(), options);
+        if let Some(&id) = self.ids.get(&key) {
+            return Ok(id);
+        }
+        let id = self.cases.len() as u32;
+        let body = if let Some(module) = self.modules.get(name) {
+            if options != 0
+                || module.source.trim().is_empty()
+                || module.source.contains("//!")
+                || module.functions.contains("//!")
+            {
+                return Err("invalid custom motion program");
+            }
+            if !module.functions.is_empty() && !self.functions.contains(&module.functions) {
+                self.functions.push(module.functions.clone());
+            }
+            module.source.clone()
+        } else {
+            motion_shader::program(name, options).ok_or("unknown motion or program options")?
+        };
+        self.cases.push(format!("case {id}: {{ {body} }} break;"));
+        self.ids.insert(key, id);
+        Ok(id)
+    }
+}
+
+fn glyph_envelope(
+    effect: &str,
+    parameters: &[f64],
+    base: [f64; 8],
+    outer: [f64; 6],
+    inner: [f64; 6],
+) -> Result<Vec<u8>> {
+    if parameters.len() != glyph_args(effect)? {
+        return Err("invalid glyph motion parameters");
+    }
+    if let Some((bounds, peak)) = crate::particles::bounds(effect, parameters) {
+        return Ok(crate::coverage::particle(
+            outer,
+            crate::affine::State::from(base).matrix().values(),
+            inner,
+            bounds,
+            peak,
+        ));
+    }
+    let p = parameters;
+    let (op, args) = match effect {
+        "ScalePulse" if p[2] > 0. && (0. ..1.).contains(&p[3]) && p[3] != 0. => {
+            (3, vec![p[0], p[1], p[2]])
+        }
+        "utopia_in" => (4, vec![p[0], p[1], 1.3]),
+        "stretch" | "stretch_halo" => (0, vec![p[0], p[1], 3.2, 0.]),
+        "glow" => (0, vec![p[0], p[1], 1.6, 0.]),
+        "glow_echo" => (
+            0,
+            vec![
+                p[0],
+                p[1],
+                1.6,
+                0.,
+                p[3] * if p[2] != 0. { 1.6 } else { 1.9 * 1.6 },
+            ],
+        ),
+        "spin_flip" => (1, p.to_vec()),
+        "char_drip" => (5, p.to_vec()),
+        "tilt_pop" => (2, vec![p[2], p[3], p[0], p[1]]),
+        _ => return Ok(Vec::new()),
+    };
+    let mut state = base.to_vec();
+    state.extend(identity());
+    state.extend(outer);
+    state.extend(inner);
+    state.extend(args);
+    super::affine::envelope_bytes(op | 256, &state).ok_or("invalid glyph motion envelope")
+}
+impl Motion {
+    fn envelope(&self, draw: &Draw, time: f64) -> Result<Vec<u8>> {
+        match self {
+            Self::Glyph {
+                effect, parameters, ..
+            } => glyph_envelope(
+                effect,
+                parameters,
+                [0., 0., 1., 1., 0., 0., 0., draw.opacity],
+                draw.transform,
+                identity(),
+            ),
+            Self::Layers { layers } => layers::envelope(layers, draw, time),
+            _ => Ok(Vec::new()),
+        }
+    }
+    fn encode(&self, draw: &Draw, time: f64, programs: &mut Programs) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        match self {
+            Self::DeclaredLayers { .. } => return Err("unresolved motion layer definitions"),
+            Self::Layers { layers } => return layers::encode(layers, draw, time, programs),
+            Self::Tween {
+                start,
+                duration,
+                transform,
+                opacity,
+                curve,
+                peak,
+                fast_reveal,
+            } => {
+                clock(&mut out, 1, *start, *duration, draw)?;
+                let opacity = opacity.unwrap_or(draw.opacity);
+                if !(0. ..1.).contains(peak) || !(0. ..=1.).contains(&opacity) {
+                    return Err("invalid tween peak or opacity");
+                }
+                out.extend(peak.to_le_bytes());
+                out.extend(u32::from(*fast_reveal).to_le_bytes());
+                for v in transform.unwrap_or(draw.transform) {
+                    out.extend(v.to_le_bytes());
+                }
+                out.extend(opacity.to_le_bytes());
+                curve.write(&mut out)?;
+            }
+            Self::Glyph {
+                start,
+                duration,
+                effect,
+                parameters,
+            } => {
+                clock(&mut out, 2, *start, *duration, draw)?;
+                let expected = glyph_args(effect)?;
+                if parameters.len() != expected || !parameters.iter().all(|v| v.is_finite()) {
+                    return Err("invalid glyph motion parameters");
+                }
+                let kind = programs.id(effect, 0)?;
+                out.extend(kind.to_le_bytes());
+                out.extend(0u32.to_le_bytes());
+                out.extend((expected as u32).to_le_bytes());
+                for &v in parameters {
+                    out.extend((v as f32).to_le_bytes());
+                }
+                let base = [0., 0., 1., 1., 0., 0., 0., draw.opacity, 1.];
+                for v in base
+                    .into_iter()
+                    .chain(draw.transform)
+                    .chain(identity())
+                    .chain([1., 0., 0.])
+                {
+                    out.extend((v as f32).to_le_bytes());
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+enum Error {
+    ByteLimit,
+    Message(String),
+    Budget(Vec<u8>),
+    Io(std::io::Error),
+}
+impl From<shader::PackageError> for Error {
+    fn from(error: shader::PackageError) -> Self {
+        match error {
+            shader::PackageError::ByteLimit => Self::ByteLimit,
+            shader::PackageError::Texture(message) => Self::from(message),
+            shader::PackageError::Io(error) => Self::Io(error),
+            shader::PackageError::Write => Self::from("failed to encode Hook"),
+        }
+    }
+}
+
+impl From<&str> for Error {
+    fn from(message: &str) -> Self {
+        Self::Message(message.into())
+    }
+}
+
+/// Within one compilation all mask offsets refer to the same append-only pixel buffer.
+#[derive(Default)]
+struct SceneAtlas {
+    texture: Atlas,
+    locations: HashMap<(usize, usize, u32, u32), [u32; 2]>,
+}
+
+impl Plane {
+    fn uv(&self, pixels: &[u8], atlas: &mut SceneAtlas) -> Result<[u32; 2]> {
+        if self.solid {
+            if self.width == 0 || self.height == 0 || self.length != 0 {
+                return Err("invalid solid coverage dimensions");
+            }
+            return Ok([u32::MAX; 2]);
+        }
+        let location = atlas
+            .locations
+            .entry((self.offset, self.length, self.width, self.height));
+        let slot = match location {
+            std::collections::hash_map::Entry::Occupied(e) => return Ok(*e.get()),
+            std::collections::hash_map::Entry::Vacant(e) => e,
+        };
+        let bytes = pixels
+            .get(
+                self.offset
+                    ..self
+                        .offset
+                        .checked_add(self.length)
+                        .ok_or("invalid mask length")?,
+            )
+            .ok_or("invalid mask offset")?;
+        let address = u32::try_from(atlas.texture.add(
+            self.width as usize,
+            self.height as usize,
+            bytes,
+        ))
+        .map_err(|_| "invalid coverage mask or atlas capacity")?;
+        Ok(*slot.insert([address % 2048, address / 2048]))
+    }
+}
+enum Output {
+    Hook(Option<std::fs::File>),
+    Resources,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ExportOptions {
+    start: Option<f64>,
+    end: Option<f64>,
+    source_fps: Option<f64>,
+    max_bytes: Option<usize>,
+    overlay: Option<bool>,
+}
+
+#[derive(Clone, Copy)]
+struct DrawFeatures {
+    sweeps: bool,
+    inherited: bool,
+    bands: bool,
+    clipped: bool,
+    fixed_strokes: bool,
+    variants: bool,
+    gradients: bool,
+    painted: bool,
+    extra_paint: bool,
+}
+impl DrawFeatures {
+    fn detect(input: &[Draw]) -> Self {
+        let sweeps = input.iter().any(|d| d.sweep.is_some());
+        let inherited = input.iter().any(|d| !d.ancestry.clips.is_empty());
+        let bands = input.iter().any(|d| d.band.is_some());
+        let clipped = bands || input.iter().any(|draw| draw.clip.is_some());
+        let fixed_strokes = input.iter().any(Draw::fixed_stroke);
+        let variants = input.iter().any(Draw::alternate_masks);
+        let gradients = input.iter().any(|draw| draw.gradient.is_some());
+        let painted = input.iter().any(|draw| !draw.materials.is_empty());
+        let extra_paint = input
+            .iter()
+            .any(|d| d.paint.is_some() || d.shape.as_ref().is_some_and(|s| s.side.is_some()));
+        Self {
+            sweeps,
+            inherited,
+            bands,
+            clipped,
+            fixed_strokes,
+            variants,
+            gradients,
+            painted,
+            extra_paint,
+        }
+    }
+}
+
+struct DrawIndex {
+    lifetimes: crate::scene::intervals::Index,
+    features: DrawFeatures,
+}
+
+fn compile(
+    scene: &Scene,
+    pixels: &[u8],
+    fonts: &[&Font],
+    output: Output,
+    options: &ExportOptions,
+    index: Option<&DrawIndex>,
+) -> std::result::Result<Vec<u8>, Error> {
+    let (width, height) = (scene.width, scene.height);
+    let start = options.start.unwrap_or(scene.start);
+    let end = options.end.unwrap_or(scene.end);
+    let source_fps = options.source_fps.unwrap_or(scene.source_fps);
+    let max_bytes = options.max_bytes.or(scene.max_bytes);
+    let overlay = options.overlay.unwrap_or(scene.overlay);
+    let input = &scene.draws;
+    if width == 0
+        || height == 0
+        || start < 0.
+        || (start as f32) >= end as f32
+        || end > 1e7
+        || source_fps < 0.
+    {
+        return Err("invalid canvas or clock".into());
+    }
+    let cols = width.div_ceil(64);
+    let mut materials = material::Library::new(&scene.materials);
+    let DrawFeatures {
+        sweeps,
+        inherited,
+        bands,
+        clipped,
+        fixed_strokes,
+        variants,
+        gradients,
+        painted,
+        extra_paint,
+    } = index.map_or_else(|| DrawFeatures::detect(input), |p| p.features);
+    let mut strokes = Vec::new();
+    if scene
+        .motions
+        .keys()
+        .any(|name| motion_shader::program(name, 0).is_some())
+    {
+        return Err("custom motion name is reserved".into());
+    }
+    let mut programs = Programs {
+        modules: &scene.motions,
+        functions: Vec::new(),
+        cases: Vec::new(),
+        ids: HashMap::new(),
+    };
+    let mut table = Table::new(7);
+    let flags = (if painted { 12 } else { 0 })
+        | (if clipped { 16 } else { 0 })
+        | (if gradients { 32 } else { 0 })
+        | (u32::from(fixed_strokes) << 6)
+        | (u32::from(variants) << 7)
+        | (u32::from(inherited) << 9)
+        | (u32::from(sweeps) << 8)
+        | (u32::from(extra_paint) << 10);
+    let mut grid = [0; 12];
+    for (chunk, n) in grid
+        .chunks_exact_mut(4)
+        .zip([cols, height.div_ceil(64), 64])
+    {
+        chunk.copy_from_slice(&n.to_le_bytes());
+    }
+    let mut builder = draws::SpanBuilder::new(flags, grid);
+    let mut paint_cases = BTreeMap::<&str, usize>::new();
+    let mut features = (u32::from(inherited) << 3) | (u32::from(bands) << 6);
+    let mut atlas = SceneAtlas::default();
+    let mut pixels = Cow::Borrowed(pixels);
+    let mut masks = HashMap::new();
+    let orders = index.and_then(|p| p.lifetimes.window(start, end));
+    let all = if orders.is_none() { input.len() } else { 0 };
+    let selected = (0..all).chain(orders.iter().flatten().copied());
+    #[cfg(not(target_arch = "wasm32"))]
+    if orders.as_ref().map_or(all, Vec::len) >= 128 {
+        shapes::prefetch(scene, selected.clone().map(|i| &input[i]), start, end);
+    }
+    let mut prefix = Vec::new();
+    let mut descriptor = Vec::new();
+    for order in selected {
+        let draw = &input[order];
+        if draw.first >= draw.stop {
+            return Err("invalid draw interval".into());
+        }
+        if draw.first >= end || draw.stop <= start {
+            continue;
+        }
+        if let Some(g) = &draw.gradient {
+            g.validate()?;
+        }
+        let [ancestor_start, ancestor_stop] = draw.ancestry.visible.unwrap_or([start, end]);
+        let origin = draw.clock_start.unwrap_or(draw.first);
+        if origin < 0. || origin > draw.stop {
+            return Err("invalid draw clock origin".into());
+        }
+        if let Some(sweep) = &draw.sweep {
+            if sweep.width < 0. || draw.clip.is_none() {
+                return Err("sweep requires a clip and nonnegative width".into());
+            }
+            if let Some(g) = &sweep.before_gradient {
+                g.validate()?;
+            }
+        }
+        let first = draw.first.max(start).max(ancestor_start);
+        let stop = draw.stop.min(end).min(ancestor_stop);
+        if first >= stop {
+            continue;
+        }
+        let envelope = draw.band.as_ref().map(|b| b.clip()).transpose()?;
+        if envelope.is_some()
+            && (draw.clip.is_some()
+                || draw.sweep.is_some()
+                || !draw.materials.is_empty()
+                || draw.paint.is_some()
+                || draw.gradient.is_some()
+                || draw.shape.as_ref().is_some_and(|s| s.side.is_some()))
+        {
+            return Err("color bands require independent strip paint and clip".into());
+        }
+        let rect = draw.clip.as_deref().or(envelope.as_ref());
+        let wipe_edge = draw.sweep.as_ref().and_then(|s| s.edge);
+        let windows = if let Some(clip) = rect {
+            clip.validate()?;
+            if wipe_edge.is_some() {
+                vec![[first, stop]]
+            } else {
+                clip.windows(origin, first, stop)
+            }
+        } else {
+            vec![[first, stop]]
+        };
+        if windows.is_empty() {
+            continue;
+        }
+        prefix.clear();
+        prefix.extend((order as u32).to_le_bytes());
+        if clipped {
+            if let Some(band) = &draw.band {
+                band.encode(origin, &mut prefix);
+            } else if let Some(clip) = &draw.clip {
+                if let Some(edge) = wipe_edge {
+                    clip.encode_wipe(&mut prefix, origin, edge)?;
+                } else {
+                    clip.encode(&mut prefix, origin);
+                }
+            } else {
+                prefix.extend(0u32.to_le_bytes());
+            }
+        }
+        if inherited {
+            prefix.extend((draw.ancestry.clips.len() as u32).to_le_bytes());
+            for clip in &draw.ancestry.clips {
+                prefix.extend_from_slice(clip);
+            }
+        }
+        descriptor.clear();
+        let face_opacity = draw
+            .shape
+            .as_ref()
+            .and_then(|s| s.face_opacity)
+            .unwrap_or(1.);
+        if !(0. ..=1.).contains(&face_opacity) {
+            return Err("invalid face opacity".into());
+        }
+        let mode = if draw.alternate_masks() {
+            if ((1. - draw.opacity * face_opacity) * 255.).round_ties_even() == 0. {
+                1i32
+            } else {
+                -1
+            }
+        } else {
+            0
+        };
+        if variants {
+            descriptor.extend(mode.to_le_bytes());
+        }
+        let count_offset = descriptor.len();
+        descriptor.extend(0u32.to_le_bytes());
+        let mut count = 0u32;
+        let rows = rect
+            .filter(|_| wipe_edge.is_none())
+            .and_then(|clip| clip.rows());
+        if draw.shape.is_some() && !draw.planes.is_empty() {
+            return Err("a draw accepts one shape or coverage planes".into());
+        }
+        let coverage = draw
+            .shape
+            .as_ref()
+            .map(|shape| {
+                shape.planes(
+                    fonts,
+                    &scene.paths,
+                    &mut pixels,
+                    &mut masks,
+                    draw.fixed_stroke(),
+                    draw.opacity,
+                )
+            })
+            .transpose()
+            .map_err(Error::Message)?
+            .unwrap_or_default();
+        let alternate = if mode != 0 {
+            draw.shape
+                .as_ref()
+                .unwrap()
+                .planes(
+                    fonts,
+                    &scene.paths,
+                    &mut pixels,
+                    &mut masks,
+                    draw.fixed_stroke(),
+                    if mode > 0 { 0.5 } else { 1. },
+                )
+                .map_err(Error::Message)?
+        } else {
+            Coverage::default()
+        };
+        let face = coverage.planes.iter().find(|p| p.kind == 5);
+        let mut stroke_id = None;
+        let paint_id = if let Some(p) = &draw.paint {
+            if p.program.source.trim().is_empty()
+                || p.program.source.contains("//!")
+                || p.program.functions.contains("//!")
+                || p.border < 0.
+                || !p.parameters.iter().all(|v| v.is_finite())
+            {
+                return Err("invalid shader paint".into());
+            }
+            if !p.program.functions.is_empty() && !programs.functions.contains(&p.program.functions)
+            {
+                programs.functions.push(p.program.functions.clone());
+            }
+            let next = paint_cases.len();
+            Some(*paint_cases.entry(&p.program.source).or_insert(next))
+        } else {
+            None
+        };
+        let primary = draw
+            .planes
+            .iter()
+            .chain(&coverage.planes)
+            .map(|p| (0u32, p));
+        for (variant, p) in primary
+            .chain(alternate.planes.iter().map(|p| (1, p)))
+            .filter(|(_, p)| !matches!(p.kind, 4 | 5))
+        {
+            let fixed = coverage.grid.is_some() && matches!(p.kind, 1 | 2);
+            let (mut y, mut bottom) = (p.y, p.y + f64::from(p.height));
+            if let Some([top, stop]) = rows.filter(|_| !fixed) {
+                y = y.max(top);
+                bottom = bottom.min(stop);
+                if y >= bottom {
+                    continue;
+                }
+            }
+            count += 1;
+            if variants {
+                descriptor.extend(variant.to_le_bytes());
+            }
+            let uv = p.uv(&pixels, &mut atlas)?;
+            for v in [p.x, p.y, f64::from(p.width), f64::from(p.height)] {
+                descriptor.extend(v.to_le_bytes());
+            }
+            if clipped {
+                for v in [y, bottom - y] {
+                    descriptor.extend(v.to_le_bytes());
+                }
+            }
+            for v in [uv[0], uv[1], p.color, p.kind] {
+                descriptor.extend(v.to_le_bytes());
+            }
+            if fixed_strokes {
+                let index = if fixed {
+                    if let Some(id) = stroke_id {
+                        id
+                    } else {
+                        let f = face.ok_or("missing fixed stroke face")?;
+                        let uv = f.uv(&pixels, &mut atlas)?;
+                        let t = draw.shape.as_ref().unwrap();
+                        let id = strokes.len() as u32;
+                        strokes.push(draws::FixedStroke {
+                            mode: if t.solid_backing {
+                                2
+                            } else {
+                                u32::from(t.filled)
+                            },
+                            grid: coverage.grid.clone().unwrap(),
+                            face: [
+                                f.x,
+                                f.y,
+                                f64::from(f.width),
+                                f64::from(f.height),
+                                f64::from(uv[0]),
+                                f64::from(uv[1]),
+                            ],
+                            shadow: t.shadow.map(f64::round_ties_even),
+                            radius: t.border,
+                            sigma: t.blur * 2. / 256f64.ln().sqrt(),
+                        });
+                        stroke_id = Some(id);
+                        features |= 4;
+                        id
+                    }
+                } else {
+                    u32::MAX
+                };
+                descriptor.extend(index.to_le_bytes());
+            }
+            if let Some(band) = &draw.band {
+                if band.paint(p.kind, face_opacity, &mut descriptor) {
+                    features |= 2;
+                }
+            }
+            if gradients {
+                if let Some(g) = &draw.gradient {
+                    if g.write(p.kind, &mut descriptor) {
+                        features |= 2;
+                    }
+                } else {
+                    descriptor.extend([0; 8]);
+                }
+            }
+            if extra_paint {
+                let back = draw
+                    .shape
+                    .as_ref()
+                    .and_then(|s| s.side.as_ref()?.back_color)
+                    .filter(|_| p.kind == 3);
+                descriptor.extend(
+                    (u32::from(back.is_some()) | (u32::from(paint_id.is_some()) << 1))
+                        .to_le_bytes(),
+                );
+                if let Some(ink) = back {
+                    let variant = if variant == 0 { &coverage } else { &alternate };
+                    let depth = variant
+                        .planes
+                        .iter()
+                        .find(|p| p.kind == 4)
+                        .ok_or("missing extrusion depth")?;
+                    let uv = depth.uv(&pixels, &mut atlas)?;
+                    for n in [uv[0], uv[1], ink] {
+                        descriptor.extend(n.to_le_bytes());
+                    }
+                }
+            }
+            if sweeps {
+                if let Some(s) = draw.sweep.as_ref().filter(|_| p.kind <= 1) {
+                    if s.write(p.kind, &mut descriptor) {
+                        features |= 2;
+                    }
+                } else {
+                    descriptor.extend(0u32.to_le_bytes());
+                }
+            }
+            if let (Some(id), Some(paint)) = (paint_id, &draw.paint) {
+                descriptor.extend((id as u32).to_le_bytes());
+                descriptor.extend((paint.parameters.len() as u32).to_le_bytes());
+                for &v in paint.parameters.iter() {
+                    descriptor.extend(v.to_le_bytes());
+                }
+                descriptor.extend((origin as f32).to_le_bytes());
+                descriptor.extend(paint.border.to_le_bytes());
+            }
+            if painted {
+                descriptor.extend(
+                    materials
+                        .calls(
+                            &draw.materials,
+                            p.kind,
+                            [origin, draw.stop],
+                            [start, end],
+                            draw.local_paint_keys
+                                .as_deref()
+                                .unwrap_or(&scene.paint_keys),
+                        )
+                        .map_err(Error::Message)?,
+                );
+            }
+        }
+        descriptor[count_offset..count_offset + 4].copy_from_slice(&count.to_le_bytes());
+        let windows = if let Some(Motion::Layers { layers }) = &draw.motion {
+            features |= 32;
+            features |= u32::from(layers.last().is_some_and(|l| l.writes_colors()));
+            layers::windows(layers, &windows)?
+        } else {
+            windows
+        };
+        let note_layers = match &draw.motion {
+            Some(Motion::Layers { layers }) if layers::contains_note(layers) => Some(layers),
+            _ => None,
+        };
+        let fold_layers = match &draw.motion {
+            Some(Motion::Layers { layers })
+                if draw.paint.is_none() && layers::fold::eligible(layers) =>
+            {
+                Some(layers)
+            }
+            _ => None,
+        };
+        let mut header = None;
+        let mut planes: Option<draws::PlaneSet> = None;
+        for [lo, hi] in windows {
+            let folded = fold_layers
+                .map(|l| layers::fold::span(l, draw, lo))
+                .transpose()?
+                .flatten();
+            if folded
+                .as_ref()
+                .is_some_and(|s| s.alpha == 0. && s.motion.is_none())
+            {
+                continue;
+            }
+            let tween = note_layers.and_then(|layers| layers::note_tween(layers, draw, lo));
+            let span_motion = match &folded {
+                Some(span) => span.motion.as_ref(),
+                None => tween.as_ref().map(|(_, m)| m).or(draw.motion.as_ref()),
+            };
+            let motion = if let Some(m) = span_motion {
+                features |= 16;
+                m.encode(draw, lo, &mut programs)?
+            } else {
+                Vec::new()
+            };
+            let envelope = span_motion
+                .map(|m| m.envelope(draw, lo))
+                .transpose()?
+                .unwrap_or_default();
+            let header = match &header {
+                Some(value) => value,
+                None => {
+                    header.insert(builder.header(&mut table, &mut hook_index::Reader(&prefix))?)
+                }
+            };
+            let (matrix, opacity) = if let Some(span) = folded {
+                (span.matrix, span.alpha)
+            } else {
+                (
+                    tween.map_or(draw.transform, |(basis, _)| basis),
+                    draw.opacity,
+                )
+            };
+            let span = draws::Span {
+                window: [lo, hi],
+                matrix,
+                opacity,
+                face: face_opacity,
+                motion: &motion,
+                envelope: &envelope,
+            };
+            builder.push(
+                &mut table,
+                header,
+                span,
+                &mut hook_index::Reader(&descriptor),
+                &mut planes,
+                &strokes,
+            )?;
+        }
+    }
+    let spans = builder.spans;
+    features |= u32::from(spans[0]) << 7;
+    let mut group = 0u32.to_le_bytes().to_vec();
+    group.extend(((spans.len() - 1) as u32).to_le_bytes());
+    group.extend(&spans[1..]);
+    let index = hook_index::scene_index(
+        &group,
+        width,
+        height,
+        7 + table.values.len() as u32,
+        start,
+        end,
+    )?;
+    let root = i32::from_le_bytes(index[..4].try_into().unwrap());
+    if root < 0 {
+        return Err(Error::Budget(index));
+    }
+    let paint_shader = materials.link(&mut table);
+    let mut data = Vec::new();
+    for v in [
+        1.,
+        start,
+        end,
+        width as f64,
+        height as f64,
+        cols as f64,
+        root as f64,
+    ] {
+        data.extend((v as f32).to_le_bytes());
+    }
+    for bits in table.values {
+        data.extend(bits.to_le_bytes());
+    }
+    data.extend(&index[4..]);
+    let cases = programs.cases.join("\n");
+    let functions = programs.functions.join("\n");
+    let paints = paint_cases
+        .iter()
+        .map(|(body, id)| format!("case {id}: {{ {body} }} break;"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let sweep_shader = if sweeps {
+        material::sweep_shader().map_err(Error::Message)?
+    } else {
+        String::new()
+    };
+    let source = shader::assemble(
+        features,
+        [&functions, &paint_shader, &sweep_shader, &cases, &paints],
+        source_fps,
+    );
+    let Output::Hook(file) = output else {
+        return Ok(shader::resources::encode_reply(
+            &atlas.texture.pixels,
+            &data,
+            &source,
+            [start, end],
+            materials.input_metadata(),
+        )?);
+    };
+    let mut shader = materials.parameters();
+    shader.push_str(&source);
+    if overlay {
+        let first = root as usize * 4;
+        let n = cols as usize * height.div_ceil(64) as usize * 4;
+        shader = crate::shader_overlay::assemble(&shader, &data[first..first + n], width, height)
+            .map_err(Error::Message)?;
+    }
+    Ok(shader::package_reply(
+        &atlas.texture.pixels,
+        &data,
+        shader.as_bytes(),
+        max_bytes.unwrap_or(usize::MAX),
+        file,
+    )?)
+}
+
+/// # Safety
+/// input is a JSON byte count, UTF-8 scene description and concatenated mask bytes.
+/// faces spans count live handles for the duration of this call.
+/// Release the status-prefixed result with kara_free_bytes.
+#[no_mangle]
+pub unsafe extern "C" fn kara_export_draws(
+    ptr: *const u8,
+    len: usize,
+    size: *mut usize,
+    faces: *const &Font,
+    count: usize,
+) -> *mut u8 {
+    export(ptr, len, size, faces, count, Output::Hook(None))
+}
+
+/// # Safety
+/// Uses the same buffers, font handles and release contract as kara_export_draws.
+#[no_mangle]
+pub unsafe extern "C" fn kara_scene_resources(
+    ptr: *const u8,
+    len: usize,
+    size: *mut usize,
+    faces: *const &Font,
+    count: usize,
+) -> *mut u8 {
+    export(ptr, len, size, faces, count, Output::Resources)
+}
+
+/// # Safety
+/// Uses kara_export_draws input buffers and an open, writable host file handle.
+/// The caller owns the file and publishes it only after the success response.
+#[cfg(not(target_arch = "wasm32"))]
+#[no_mangle]
+pub unsafe extern "C" fn kara_export_draws_file(
+    ptr: *const u8,
+    len: usize,
+    size: *mut usize,
+    faces: *const &Font,
+    count: usize,
+    handle: usize,
+) -> *mut u8 {
+    match shader::duplicate_file(handle) {
+        Ok(file) => export(ptr, len, size, faces, count, Output::Hook(Some(file))),
+        Err(error) => response(Err(Error::Io(error)), &mut *size),
+    }
+}
+
+unsafe fn export(
+    ptr: *const u8,
+    len: usize,
+    size: *mut usize,
+    faces: *const &Font,
+    count: usize,
+    output: Output,
+) -> *mut u8 {
+    let fonts = if count == 0 {
+        &[][..]
+    } else {
+        slice::from_raw_parts(faces, count)
+    };
+    let result =
+        fragments::read(slice::from_raw_parts(ptr, len), fonts).and_then(|(scene, pixels)| {
+            compile(
+                &scene,
+                &pixels,
+                fonts,
+                output,
+                &ExportOptions::default(),
+                None,
+            )
+        });
+    response(result, &mut *size)
+}
+
+fn read_scene<'a>(
+    bytes: &'a [u8],
+    fonts: &[&Font],
+) -> std::result::Result<(Scene, &'a [u8]), Error> {
+    let mut input = hook_index::Reader(bytes);
+    let length = input.u32()? as usize;
+    let mut source: Scene<composition::Input> =
+        serde_json::from_slice(input.take(length)?).map_err(|e| Error::Message(e.to_string()))?;
+    for (name, size) in std::mem::take(&mut source.packed_paths) {
+        let path = if size == 0 {
+            Vec::new()
+        } else {
+            crate::path::read_path(input.take(size)?)?
+        };
+        if source.paths.insert(name, path).is_some() {
+            return Err("duplicate named path".into());
+        }
+    }
+    for (index, size) in std::mem::take(&mut source.packed_clip_keys) {
+        let clip = source
+            .definitions
+            .clips
+            .get_mut(index)
+            .and_then(Rc::get_mut)
+            .ok_or("invalid packed clip index")?;
+        clip.load_keys(input.take(size)?)?;
+    }
+    let shape_draws = input.take(source.packed_shape_draw_bytes)?;
+    if source.packed_paint_key_bytes != 0 {
+        if !source.paint_keys.is_empty() || !source.packed_paint_key_bytes.is_multiple_of(16) {
+            return Err("expected one table of float64 paint key pairs".into());
+        }
+        let mut data = hook_index::Reader(input.take(source.packed_paint_key_bytes)?);
+        source.paint_keys.reserve(data.0.len() / 16);
+        while !data.0.is_empty() {
+            source.paint_keys.push([data.time()?, data.time()?]);
+        }
+    }
+    if source.packed_motion_layer_bytes != 0 {
+        source.motion_layers = layers::unpack(
+            source.motion_layers,
+            input.take(source.packed_motion_layer_bytes)?,
+        )?;
+    }
+    if source.packed_vector_shape_bytes != 0 {
+        vector_shapes::append(
+            input.take(source.packed_vector_shape_bytes)?,
+            &mut source.definitions.shapes,
+        )?;
+    }
+    Ok((composition::expand(source, fonts, shape_draws)?, input.0))
+}
+
+fn response(result: std::result::Result<Vec<u8>, Error>, size: &mut usize) -> *mut u8 {
+    let data = match result {
+        Ok(reply) => reply,
+        Err(Error::Message(s)) => [b"\x01".as_slice(), s.as_bytes()].concat(),
+        Err(Error::ByteLimit) => b"\x03Hook byte budget exceeded".to_vec(),
+        Err(Error::Budget(v)) => [b"\x02".as_slice(), v.as_slice()].concat(),
+        Err(Error::Io(error)) => [
+            b"\x04".as_slice(),
+            &error.raw_os_error().unwrap_or(-1).to_le_bytes(),
+        ]
+        .concat(),
+    };
+    *size = data.len();
+    Box::into_raw(data.into_boxed_slice()) as *mut u8
+}

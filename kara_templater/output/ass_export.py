@@ -11,6 +11,7 @@ from math import hypot
 from typing import Literal
 from urllib.parse import quote
 
+from .. import _core
 from .._scene_clipping import (
     ClipResolver,
     ResolvedMasks,
@@ -19,7 +20,6 @@ from .._scene_clipping import (
 from .._scene_tree import SceneLeaf, scene_leaves
 from .._source_records import generated_prefix, strip_generated_records
 from ..ass import EVENT_FORMAT, STYLE_FORMAT, Document, Line, Style
-from ..composition import Color
 from ..easing import ease_out
 from ..geometry import LineSegment, Vec2, VectorPath, finite
 from ..path_geometry import intersect_convex, path_bounds
@@ -326,39 +326,32 @@ def _number(value: float) -> str:
     return "0" if result == "-0" else result
 
 
-def _opacity_tags(state: VisualState, filled: bool) -> str:
-    alpha = f"&H{round((1 - state.opacity * state.face_opacity) * 255):02X}&"
-    shadow = f"&H{round((1 - state.opacity * state.shadow_opacity) * 255):02X}&"
-    if filled and alpha == shadow:
-        return rf"\alpha{alpha}"
-    face = rf"\1a{alpha}\2a{alpha}" if filled else r"\1a&HFF&"
-    return face + rf"\3a{alpha}\4a{shadow}"
+def _ass_state(state: VisualState) -> dict[str, object]:
+    return {
+        "position": (state.position.x, state.position.y),
+        "scale": (state.scale.x, state.scale.y),
+        "skew": (state.skew.x, state.skew.y),
+        "rotation": state.rotation,
+        "opacity": state.opacity,
+        "faceOpacity": state.face_opacity,
+        "shadowOpacity": state.shadow_opacity,
+        "fill": (state.fill.red, state.fill.green, state.fill.blue),
+        "outline": (state.outline.red, state.outline.green, state.outline.blue),
+        "border": state.border, "blur": state.blur,
+        "shadow": (state.shadow.x, state.shadow.y),
+    }
 
 
 def _tween_tag(
     clip: AnimationClip, target: VisualState, *, start_offset: float = 0,
     omit_scale: bool = False, filled: bool = True,
 ) -> str:
-    tags = {
-        "scale": rf"\fscx{_number(target.scale.x * 100)}\fscy{_number(target.scale.y * 100)}",
-        "rotation": rf"\frz{_number(-target.rotation)}",
-        "opacity": _opacity_tags(target, filled),
-        "fill": rf"\1c{_color(target.fill)}\2c{_color(target.fill)}",
-        "outline": rf"\3c{_color(target.outline)}",
-        "border": rf"\bord{_number(target.border)}",
-        "blur": rf"\blur{_number(target.blur)}",
-        "shadow": rf"\xshad{_number(target.shadow.x)}\yshad{_number(target.shadow.y)}",
-    }
-    target_tags = "".join(
-        tag for channel, tag in tags.items()
-        if channel in clip.animation.channels and not (omit_scale and channel == "scale")
-    )
-    if not target_tags:
-        return ""
-    tag = rf"\t({round((clip.start + start_offset) * 1000)},{round((clip.end + start_offset) * 1000)},{target_tags})"
-    # libass applies transforms in order. Interpolating twice toward the
-    # same alpha leaves (1-p)^2 of the initial difference.
-    return tag * 2 if _native_fade_curve(clip.animation) else tag
+    channels = clip.animation.channels
+    return _core.ass_tween_tag({
+        "times": ((clip.start + start_offset) * 1000, (clip.end + start_offset) * 1000),
+        "channels": sorted(channels - {"scale"} if omit_scale else channels),
+        "filled": filled, "target": _ass_state(target), "easeOut": _native_fade_curve(clip.animation),
+    })
 
 
 def _tween_tags(leaf: _Leaf) -> str:
@@ -435,22 +428,10 @@ def _scale_polynomials(node: TextObject | PathObject) -> tuple[_ScalePolynomial,
             if isinstance(motion, ScalePulse) else (first, last)
         )
         knots = tuple((time, node.at(time).scale) for time in times)
-        controls = (-2, 1, 1) if motion.rate is smooth_rate else (6, -9, 1, 1, 1)
-        for (a, initial), (b, final) in zip(knots, knots[1:], strict=False):
-            start, end = round(a * 1000) / 1000, round(b * 1000) / 1000
-            delta = final - initial
-            if end <= start:
-                return ()
-            # Both rates have speed <= 2. Bound phase-time rounding independently
-            # of the existing geometry approximation, plus scale serialization.
-            error = 2 * max(abs(delta.x), abs(delta.y)) * max(abs(start - a), abs(end - b)) / min(b - a, end - start)
-            if error + 1e-8 > 0.001 or any(
-                min(value.x, value.y) <= 1e-8
-                for coefficient in controls
-                for value in (initial + delta * coefficient,)
-            ):
-                return ()
-        result.append(_ScalePolynomial(knots, controls))
+        controls = _core.ass_scale_controls(tuple((t, (v.x, v.y)) for t, v in knots), motion.rate is smoother_rate)
+        if controls is None:
+            return ()
+        result.append(_ScalePolynomial(knots, tuple(controls)))
     return tuple(result)
 
 
@@ -507,7 +488,7 @@ def _eased_rectangle_leaf(leaf: _Leaf, *, max_sections: int = 25_000) -> _Leaf:
         # Each phase interpolates between two channel endpoints.
         # Even across the pulse peak the first derivative is continuous, so the
         # maximum of the two phase bounds remains valid for a crossing section.
-        phases: list[tuple[float, float, float]] = []
+        phases: list[_core.AssMotionPhase] = []
         for a, b in zip(knots, knots[1:], strict=False):
             first, last = node.at(a), node.at(b)
             # A separately linear travel contributes no curvature. Remove it
@@ -516,40 +497,11 @@ def _eased_rectangle_leaf(leaf: _Leaf, *, max_sections: int = 25_000) -> _Leaf:
             displacement = last.position - first.position
             if isinstance(motion, DriftOut) and motion.travel_rate is linear_rate:
                 displacement -= motion.offset
-            delta = (
-                abs(displacement.x) / 0.1,
-                abs(displacement.y) / 0.1,
-                abs(last.scale.x - first.scale.x) / 0.001,
-                abs(last.scale.y - first.scale.y) / 0.001,
-                abs(last.opacity - first.opacity) * 255,
-            )
-            phases.append((a, b, max(delta) / (b - a) ** 2))
-        pending = [(begin, finish)]
-        sections: list[tuple[float, float]] = []
-        while pending:
-            if len(result) + len(sections) + len(pending) > max_sections:
-                return leaf
-            a, b = pending.pop()
-            # Quintic smootherstep: f'' = 60*p*(2*p*p - 3*p + 1).
-            # Its global absolute maximum is 10/sqrt(3) < 6; cubic
-            # smoothstep admits the tighter endpoint bound on each subinterval.
-            curvature = max(
-                (
-                    factor * (6 if motion.rate is smoother_rate else max(
-                        abs(6 - 12 * (max(a, left) - left) / (right - left)),
-                        abs(6 - 12 * (min(b, right) - left) / (right - left)),
-                    ))
-                    for left, right, factor in phases
-                    if max(a, left) < min(b, right)
-                ), default=0,
-            )
-            if curvature * (b - a) ** 2 / 8 > 1:
-                middle = _centiseconds((a + b) / 2) / 100
-                if not a < middle < b:
-                    return leaf
-                pending.extend(((middle, b), (a, middle)))
-                continue
-            sections.append((a, b))
+            delta = last.scale - first.scale
+            phases.append((a, b, (displacement.x, displacement.y), (delta.x, delta.y), last.opacity - first.opacity))
+        sections = _core.ass_motion_sections(phases, motion.rate is smoother_rate, max_sections - len(result))
+        if sections is None:
+            return leaf
         for a, b in sections:
             target = node.at(b)
             result.append(AnimationClip(
@@ -719,58 +671,13 @@ def _rectangle_bounds(
 def _rectangle_sections(
     leaf: _Leaf, budget: AssBudget
 ) -> tuple[tuple[float, float], ...]:
-    knots = _rectangle_knots(leaf)
-    pending = list(
-        reversed(
-            tuple(
-                (first, last)
-                for first, last in zip(knots, knots[1:], strict=False)
-                if _centiseconds(max(first, leaf.start))
-                < _centiseconds(min(last, leaf.end))
-            )
+    try:
+        return _core.ass_clip_sections(
+            _rectangle_knots(leaf), (leaf.start, leaf.end), budget.clip_error_px, budget.max_events,
+            lambda time, before: _rectangle_bounds(leaf, time, before=before),
         )
-    )
-    sections: list[tuple[float, float]] = []
-    while pending:
-        first, last = pending.pop()
-        if _centiseconds(max(first, leaf.start)) >= _centiseconds(min(last, leaf.end)):
-            continue
-        a = _rectangle_bounds(leaf, first)
-        b = _rectangle_bounds(leaf, last, before=True)
-        middle = _rectangle_bounds(leaf, (first + last) / 2)
-        error = 0.0
-        for start, mid, end in zip(a, middle, b, strict=True):
-            # Each world-space edge is quadratic: linear bounds times linear
-            # scale plus linear translation. Include endpoint integer rounding
-            # in the polynomial error, and check its interior extremum too.
-            quadratic = 2 * (start + end - 2 * mid)
-            linear = end - start - quadratic - (round(end) - round(start))
-            constant = start - round(start)
-            error = max(error, abs(constant), abs(end - round(end)))
-            if abs(quadratic) > 1e-12:
-                vertex = -linear / (2 * quadratic)
-                if 0 < vertex < 1:
-                    error = max(
-                        error, abs((quadratic * vertex + linear) * vertex + constant)
-                    )
-        if error > budget.clip_error_px + 1e-9:
-            split = _centiseconds((first + last) / 2) / 100
-            if not first < split < last:
-                raise SceneCompileError(
-                    f"transformed clip exceeds {budget.clip_error_px:g}px at ASS time resolution",
-                    object_id=leaf.node.id,
-                    origin=leaf.node.origin,
-                )
-            pending.extend(((split, last), (first, split)))
-        else:
-            sections.append((first, last))
-        if len(sections) + len(pending) > budget.max_events:
-            raise SceneCompileError(
-                "native clip event budget exceeded",
-                object_id=leaf.node.id,
-                origin=leaf.node.origin,
-            )
-    return tuple(sections)
+    except ValueError as error:
+        raise SceneCompileError(str(error), object_id=leaf.node.id, origin=leaf.node.origin) from error
 
 
 def _rectangle_linear_anchor(leaf: _Leaf, first: float, last: float) -> bool:
@@ -979,28 +886,6 @@ def _rectangle_events(
     return tuple(events)
 
 
-def _color(value: Color) -> str:
-    return f"&H{value.blue:02X}{value.green:02X}{value.red:02X}&"
-
-
-def _tags(state: VisualState, pen_scale: Vec2 | None = None, *, filled: bool = True) -> str:
-    if pen_scale is None or not state.border:
-        border = rf"\bord{_number(state.border)}"
-    else:
-        border = (
-            rf"\xbord{_number(state.border * abs(pen_scale.x))}"
-            rf"\ybord{_number(state.border * abs(pen_scale.y))}"
-        )
-    # Rotation is clockwise in the scene; ASS frz is counterclockwise.
-    return (
-        rf"\fscx{_number(state.scale.x * 100)}\fscy{_number(state.scale.y * 100)}"
-        rf"\frz{_number(-state.rotation)}\frx0\fry0\fax{_number(state.skew.x)}\fay{_number(state.skew.y)}"
-        rf"\1c{_color(state.fill)}\2c{_color(state.fill)}\3c{_color(state.outline)}\4c&H000000&"
-        rf"{_opacity_tags(state, filled)}{border}\blur{_number(state.blur)}\be0"
-        rf"\xshad{_number(state.shadow.x)}\yshad{_number(state.shadow.y)}"
-    )
-
-
 @lru_cache(maxsize=64)
 def _object_drawing(path: VectorPath) -> tuple[int, str]:
     # libass rounds input coordinates to 1/64 before applying the object
@@ -1023,44 +908,20 @@ def _event(
     paint_clip: RectangleClip | VectorClip | None = None,
 ) -> Line:
     node = leaf.node
-    position = rf"\pos({_number(state.position.x)},{_number(state.position.y)})"
+    event: dict[str, object] = {"style": style, "state": _ass_state(state), "filled": node.filled}
     if move:
         clip = node.animations[0]
         target = node.at(node.time_origin + clip.end).position
-        position = (
-            rf"\move({_number(state.position.x)},{_number(state.position.y)},{_number(target.x)},{_number(target.y)},"
-            f"{round(clip.start * 1000)},{round(clip.end * 1000)})"
-        )
-    clipping = ""
-    clipping_shape = paint_clip
-    if clipping_shape is not None:
-        kind = "iclip" if clipping_shape.inverse else "clip"
-        if isinstance(clipping_shape, RectangleClip):
-            coordinates = ",".join(
-                str(round(v))
-                for v in (
-                    clipping_shape.left,
-                    clipping_shape.top,
-                    clipping_shape.right,
-                    clipping_shape.bottom,
-                )
-            )
-            clipping = f"\\{kind}({coordinates})"
-        else:
-            clipping = f"\\{kind}(1,{clipping_shape.path.drawing()})"
+        event["move"] = {"to": (target.x, target.y), "times": (clip.start * 1000, clip.end * 1000)}
+    if isinstance(paint_clip, RectangleClip):
+        event["clip"] = {"inverse": paint_clip.inverse,
+                         "bounds": (paint_clip.left, paint_clip.top, paint_clip.right, paint_clip.bottom)}
+    elif isinstance(paint_clip, VectorClip):
+        event["clip"] = {"inverse": paint_clip.inverse, "drawing": paint_clip.path.drawing()}
     if isinstance(node, TextObject) and path is None:
-        # Protect literal backslashes before adding ASS escapes. The invisible
-        # word joiner prevents a following N/n/h from becoming an ASS command.
-        content = (
-            node.text.replace("\\", "\\\u2060")
-            .replace("{", r"\{")
-            .replace("}", r"\}")
-            .replace("\n", r"\N")
-        )
-        geometry = (
-            rf"\an{node.alignment}\fn{node.font}\fe{node.encoding}\fs{_number(node.font_size)}"
-            rf"\b{int(node.bold)}\i{int(node.italic)}\u0\s0\fsp{_number(node.spacing)}\p0"
-        )
+        event["text"] = {"value": node.text, "font": node.font, "size": node.font_size,
+                         "alignment": node.alignment, "encoding": str(node.encoding), "bold": node.bold,
+                         "italic": node.italic, "spacing": node.spacing}
     else:
         assert path is not None or isinstance(node, PathObject)
         drawing = node.path if isinstance(node, PathObject) and path is None else path
@@ -1069,19 +930,12 @@ def _event(
             mode, content = _object_drawing(drawing)
         else:
             mode, content = 1, drawing.drawing()
-        geometry = rf"\an7\p{mode}\pbo0"
-    pen_scale = None
+        event["drawing"] = {"mode": mode, "commands": content}
     if node.scale_border:
-        pen_scale = leaf.affine_pen_scale or state.scale
+        pen = leaf.affine_pen_scale or state.scale
+        event["penScale"] = (pen.x, pen.y)
     return Line(
-        text="{"
-        + rf"\r{style}\q2"
-        + geometry
-        + position
-        + _tags(state, pen_scale, filled=leaf.node.filled)
-        + clipping
-        + "}"
-        + content,
+        text=_core.ass_visual_text(event),
         start_time=start * 10,
         end_time=end * 10,
         style=style,
@@ -1194,49 +1048,23 @@ def _insert_events(
     document: Document, generated: list[Line], style: Style | None
 ) -> None:
     records = document.records
-    events_index = next(
-        (
-            i
-            for i, record in enumerate(records)
-            if isinstance(record, str) and record.strip().lower() == "[events]"
-        ),
-        None,
-    )
-    if events_index is None:
-        records.extend(("[Events]", "Format: " + EVENT_FORMAT))
-        events_index = len(records) - 2
+    try:
+        plan = _core.ass_event_insertion([r if isinstance(r, str) else None for r in records])
+    except ValueError as exc:
+        raise SceneCompileError(str(exc)) from exc
+    section = plan["section"]
+    end = plan["end"]
+    columns = plan["columns"]
+    if plan["format"] is not None:
+        records.insert(plan["format"], "Format: " + EVENT_FORMAT)
+        end += 1
+    if section is None:
+        section = plan["end"]
+        records.insert(section, "[Events]")
+        end += 1
     if style is not None and style.name not in document.styles:
-        # A dedicated style section is safe even when a source uses reordered columns.
-        records[events_index:events_index] = [
-            "[V4+ Styles]",
-            "Format: " + STYLE_FORMAT,
-            style,
-        ]
-        events_index += 3
-    end = events_index + 1
-    columns: list[str] = []
-    while end < len(records):
-        record = records[end]
-        if isinstance(record, str):
-            text = record.strip()
-            if text.startswith("[") and text.endswith("]"):
-                break
-            if text.lower().startswith("format:"):
-                columns = [
-                    column.strip() for column in text.partition(":")[2].split(",")
-                ]
-        end += 1
-    if not columns:
-        records.insert(events_index + 1, "Format: " + EVENT_FORMAT)
-        columns = list(EVENT_FORMAT.split(", "))
-        end += 1
-    if "effect" not in {column.lower() for column in columns}:
-        # Preserve the source's earlier Format and introduce canonical output columns.
-        records.insert(end, "Format: " + EVENT_FORMAT)
-        end += 1
-        columns = list(EVENT_FORMAT.split(", "))
-    if columns[-1].lower() != "text":
-        raise SceneCompileError("event Text must be the final field")
+        records[section:section] = ["[V4+ Styles]", "Format: " + STYLE_FORMAT, style]
+        end += 3
     for event in generated:
         # Native nodes retain custom metadata when columns are available.
         event.fields = {column: event.fields.get(column, "") for column in columns}
@@ -1583,15 +1411,8 @@ def compile_ass(
     byte_count = len(output.dumps().encode("utf-8")) + 3
     if byte_count > budget.max_bytes:
         raise SceneCompileError("serialized document byte budget exceeded")
-    edges: list[tuple[float, int]] = []
-    for event in output.lines:
-        if not event.comment and event.end_time > event.start_time:
-            finite(event.start_time, event.end_time)
-            edges.extend(((event.start_time, 1), (event.end_time, -1)))
-    active = peak = 0
-    for _, delta in sorted(edges):
-        active += delta
-        peak = max(peak, active)
+    peak = _core.peak_events((event.start_time, event.end_time) for event in output.lines
+                             if not event.comment and event.end_time > event.start_time)
     if peak > budget.max_active:
         raise SceneCompileError(
             f"peak active event budget exceeded ({peak} > {budget.max_active})"

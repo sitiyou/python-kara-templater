@@ -1,1 +1,3 @@
 option('python', type: 'string', description: 'Python interpreter for the extension ABI')
+option('text_archive', type: 'string', description: 'Compiled Rust desktop layout archive')
+option('text_libraries', type: 'array', description: 'Platform libraries required by the Rust archive')

@@ -1,9 +1,11 @@
 """Non-executable lyric projections retaining colors, source ranges and timing."""
 
 from dataclasses import dataclass, replace
+from functools import cached_property
 from typing import Literal
 
-from .document_text import DocumentText, TextRun, TimedTextSpan, resolve_timing
+from . import _core
+from .document_text import DocumentText, TextRun, TimedTextSpan
 
 
 @dataclass(frozen=True)
@@ -55,42 +57,27 @@ class LyricUnit:
     segments: tuple[LyricSegment, ...] = ()
     repeat: bool = False
 
+    @cached_property
+    def _checkpoints(self) -> _core._UnitPlan:
+        return _core.unit_timing(tuple((s.timing.start, s.timing.end, s.ruby.source.text if s.ruby else None)
+                                       for s in self.segments), self.repeat)
+
+    def _span(self, index: int, end: float) -> TimedTextSpan:
+        source = self.segments[index].timing
+        return source if source.end == end else replace(source, end=end)
+
     def _body_timing(self) -> tuple[TimedTextSpan, ...]:
         """Successive timed ruby shares one body sweep, including intervening rests."""
-        spans = tuple(segment.timing for segment in self.segments)
-        if (
-            len(spans) > 1
-            and not self.repeat
-            and all(segment.ruby is not None for segment in self.segments)
-            and all(a.end <= b.start + 1e-8 for a, b in zip(spans, spans[1:], strict=False))
-        ):
-            return (replace(spans[0], end=spans[-1].end),)
-        return spans
+        if len(self.segments) < 2:
+            return tuple(s.timing for s in self.segments)
+        return tuple(self._span(i, end) for i, end in self._checkpoints["spans"])
 
     def _body_parts(self, *, reading_units: bool = False) -> tuple[tuple[TimedTextSpan, float, float], ...]:
         """Split a merged body sweep by checkpoints or by visible reading characters."""
-        spans = self._body_timing()
-        if len(spans) == 1 and len(self.segments) > 1:
-            weights = [1] * len(self.segments)
-            if reading_units:
-                # Studio attaches combining dakuten and handakuten to their kana.
-                counts = [
-                    sum(i == 0 or ch not in "\u3099\u309a" for i, ch in enumerate(seg.ruby.source.text))
-                    if seg.ruby else 0
-                    for seg in self.segments
-                ]
-                if any(counts):
-                    weights = counts
-            total = sum(weights)
-            distance = 0
-            parts = []
-            for seg, weight in zip(self.segments, weights, strict=True):
-                parts.append((seg.timing, distance / total, (distance + weight) / total))
-                distance += weight
-            duration = spans[0].end - spans[0].start
-            if any(abs(s.end - s.start - duration * (b - a)) > 1e-9 for s, a, b in parts):
-                return tuple(parts)
-        return tuple((span, 0.0, 1.0) for span in spans)
+        if len(self.segments) < 2:
+            return tuple((s.timing, 0., 1.) for s in self.segments)
+        parts = self._checkpoints["readings" if reading_units else "checkpoints"]
+        return tuple((self._span(i, end), a, b) for i, end, a, b in parts)
 
 
 @dataclass(frozen=True)
@@ -107,23 +94,19 @@ class DocumentLyrics:
 
     def _reverse_timing(self) -> "DocumentLyrics":
         """Assign authored time windows to body units in reverse spatial order."""
-        # Studio's whole-line reverse uses main-text intervals and hides readings.
-        # Collapse contiguous ruby checkpoints to their host note before reversing.
-        clocks = tuple((unit, unit._body_timing()) for unit in self.units)
-        windows = iter(span for unit, spans in clocks
-                       if unit.end > unit.start for span in spans)
-        timed_units = []
-        for unit, spans in reversed(clocks):
+        clocks = _core.reverse_units(tuple((unit.end > unit.start, unit.repeat, tuple(
+            (s.timing.start, s.timing.end, s.ruby.source.text if s.ruby else None) for s in unit.segments
+        )) for unit in self.units))
+        units = []
+        for unit, windows in zip(self.units, clocks, strict=True):
             segments = unit.segments
-            if len(spans) == 1 and len(segments) > 1:
+            if len(windows) != len(segments):
                 segments = (replace(segments[0], source_end=segments[-1].source_end),)
-            timed = []
-            for segment in segments:
-                window = next(windows) if unit.end > unit.start else segment.timing
-                timing = replace(segment.timing, start=window.start, end=window.end)
-                timed.append(replace(segment, timing=timing, ruby=None))
-            timed_units.append(replace(unit, segments=tuple(timed)))
-        return replace(self, units=tuple(reversed(timed_units)))
+            units.append(replace(unit, segments=tuple(
+                replace(s, timing=replace(s.timing, start=start, end=end), ruby=None)
+                for s, (start, end) in zip(segments, windows, strict=True)
+            )))
+        return replace(self, units=tuple(units))
 
 
 def _slice(
@@ -149,114 +132,23 @@ def parse_document_lyrics(source: DocumentText, *, start: float, ruby_layout: bo
     and ruby views retain the original tokens for provenance, not serialization.
     """
     source.require_supported()
-    text = source.text
-    if "\n" in text or "\r" in text:
-        raise ValueError(
-            f"record {source.record_index}: multiline lyric layout is not yet supported"
-        )
-    spans = resolve_timing(source, start)
-    units: list[LyricUnit] = []
-    body: list[TextRun] = []
-    mapping: list[LyricMapping] = []
-    size = 0
-
-    def append_body(a: int, b: int) -> tuple[int, int]:
-        nonlocal size
-        first = size
-        body.extend(_slice(source, a, b, size))
-        size += b - a
-        if b > a:
-            mapping.append(LyricMapping(a, b, first, size))
-        return first, size
-
-    first_timed = spans[0].start_offset if spans else len(text)
-    prefix = text[:first_timed]
-    if any(c in prefix for c in "|｜#＃"):
-        raise ValueError(
-            f"record {source.record_index}: ruby or continuation requires a timing tag"
-        )
-    if prefix:
-        units.append(LyricUnit(*append_body(0, first_timed)))
-    previous = first_timed
-    for span in spans:
-        if span.start_offset > previous:
-            gap = text[previous : span.start_offset]
-            if any(c in gap for c in "|｜#＃"):
-                raise ValueError("ruby or continuation requires a timing tag")
-            units.append(LyricUnit(*append_body(previous, span.start_offset)))
-        a, b = span.start_offset, span.end_offset
-        previous = b
-        value = text[a:b]
-        separators = [i for i, c in enumerate(value) if c in "|｜"]
-        if len(separators) > 1:
-            raise ValueError(
-                f"record {source.record_index}, text offset {a}: multiple ruby separators"
-            )
-        split = a + separators[0] if separators else b
-        base = text[a:split]
-        continuation = base.strip(" \t") in ("#", "＃")
-        if any(c in base for c in "#＃") and not continuation:
-            raise ValueError(
-                f"record {source.record_index}, text offset {a}: continuation must be a standalone #"
-            )
-        ruby_end = a + len(value.rstrip(" \t")) if separators else b
-        if continuation:
-            if not units or not units[-1].segments or units[-1].start == units[-1].end:
-                raise ValueError(
-                    f"record {source.record_index}, text offset {a}: continuation needs a preceding timed text unit"
+    plan = _core.lyric_projection(source, start, ruby_layout)
+    mapping = tuple(LyricMapping(*piece) for piece in plan["slices"] if piece[0] < piece[1])
+    runs = tuple(run for a, b, offset, _ in plan["slices"] for run in _slice(source, a, b, offset))
+    cues = tuple(replace(cue, offset=offset) for cue, offset in zip(source.cues, plan["cues"], strict=True))
+    body = replace(source, runs=runs, timing=(), cues=cues)
+    units = []
+    for first, last, parts in plan["units"]:
+        segments = []
+        for (index, a, b, begin, end), reading in parts:
+            ruby = None
+            if reading is not None:
+                lo, hi, mode = reading
+                ruby = RubyText(
+                    replace(source, runs=_slice(source, lo, hi), timing=(), cues=()),
+                    (LyricMapping(lo, hi, 0, hi - lo),), mode,
                 )
-            unit = units[-1]
-            first, last = unit.start, unit.end
-        else:
-            first, last = append_body(a, split)
-            if ruby_end < b:
-                _, last = append_body(ruby_end, b)
-        ruby = None
-        if separators:
-            ruby_start = split + 1
-            mode: Literal["join", "break", "spill"] = "join"
-            if ruby_start < ruby_end and text[ruby_start] in "!！<＜>＞":
-                if ruby_layout and text[ruby_start] in "!！<＜":
-                    mode = "break" if text[ruby_start] in "!！" else "spill"
-                ruby_start += 1
-            if first == last and ruby_start < ruby_end:
-                raise ValueError(
-                    f"record {source.record_index}, text offset {a}: ruby needs visible body text"
-                )
-            ruby = RubyText(
-                replace(source, runs=_slice(source, ruby_start, ruby_end), timing=(), cues=()),
-                (LyricMapping(ruby_start, ruby_end, 0, ruby_end - ruby_start),),
-                mode,
-            )
-        segment = LyricSegment(
-            replace(span, start_offset=first, end_offset=last), a, b, ruby
-        )
-        if continuation:
-            units[-1] = replace(units[-1], segments=(*units[-1].segments, segment))
-        else:
-            units.append(LyricUnit(first, last, (segment,)))
-
-    if previous < len(text):
-        if any(c in text[previous:] for c in "|｜#＃"):
-            raise ValueError("ruby or continuation requires a timing tag")
-        units.append(LyricUnit(*append_body(previous, len(text))))
-
-    # Anchor positions must resolve to body text, never silently jump out of ruby.
-    cues = []
-    for cue in source.cues:
-        choices = [
-            m.start + cue.offset - m.source_start
-            for m in mapping
-            if m.source_start <= cue.offset <= m.source_end
-        ]
-        if cue.offset == 0:
-            choices.append(0)
-        if cue.offset == len(text):
-            choices.append(size)
-        if not choices:
-            raise ValueError(
-                f"record {source.record_index}, cue {cue.id}: anchor lies inside ruby or continuation syntax"
-            )
-        cues.append(replace(cue, offset=choices[-1]))
-    projected = replace(source, runs=tuple(body), timing=(), cues=tuple(cues))
-    return DocumentLyrics(source, projected, tuple(mapping), tuple(units))
+            span = TimedTextSpan(first, last, begin, end, source.timing[index].kind)
+            segments.append(LyricSegment(span, a, b, ruby))
+        units.append(LyricUnit(first, last, tuple(segments)))
+    return DocumentLyrics(source, body, mapping, tuple(units))

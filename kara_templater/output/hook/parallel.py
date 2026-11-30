@@ -9,9 +9,11 @@ from __future__ import annotations
 from array import array
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from enum import IntEnum
 from itertools import islice
 from math import ceil
 
+from ..._core import MaskAtlas, relocate
 from ..._workers import compiler_workers
 from ...scene import TextObject
 from .bands import band_key
@@ -19,7 +21,6 @@ from .clock import HookClock
 from .draws import HookDrawResolver, _text_key
 from .export import (
     _TILE,
-    _Atlas,
     _HookRecordTable,
     _lower_draws,
     _SpanGroups,
@@ -28,75 +29,25 @@ from .materials import MaterialPrograms
 from .wipes import match_wipe
 
 
-class _Address(int):
-    def __radd__(self, tag: int) -> int:
-        return _Address(tag + int(self))
-
-    def __rsub__(self, tag: int) -> int:
-        return _NegativeAddress(tag - int(self))
-
-
-class _NegativeAddress(int):
-    pass
+class _Relocation(IntEnum):
+    ADDRESS = 1
+    NEGATIVE_ADDRESS = 2
+    MASK = 3
+    PAINT_CASE = 4
+    MOTION_CASE = 5
 
 
-class _AtlasX(int):
-    pass
+class _LocalAtlas:
+    def __init__(self) -> None:
+        self.locations: dict[tuple[int, int, bytes], tuple[int, int]] = {}
 
-
-class _PaintCase(int):
-    pass
-
-
-class _MotionCase(int):
-    pass
-
-
-class _LocalAtlas(_Atlas):
     def add(self, width: int, height: int, pixels: bytes) -> tuple[int, int]:
         # Workers emit symbolic mask coordinates. Only the linker packs pixels.
         key = width, height, pixels
         point = self.locations.get(key)
         if point is None:
-            point = self.locations[key] = _AtlasX(len(self.locations)), 0
+            point = self.locations[key] = len(self.locations), 0
         return point
-
-
-class _Cases(dict[str, int]):
-    def __init__(self, kind: type[int]) -> None:
-        super().__init__()
-        self.kind = kind
-
-    def setdefault(self, key: str, default: int = 0, /) -> int:
-        return super().setdefault(key, self.kind(default))
-
-
-_RELOCATIONS = (_Address, _NegativeAddress, _AtlasX, _PaintCase, _MotionCase)
-
-
-class _LocalTable(_HookRecordTable):
-    """Keep relocation sites distinct from numerically identical scalar constants."""
-
-    def __init__(self, clock: HookClock) -> None:
-        super().__init__(clock)
-        self.paints = _Cases(_PaintCase)
-        self.programs = _Cases(_MotionCase)
-        self.sites: dict[type[int], list[int]] = defaultdict(list)
-        self.pools: dict[tuple[tuple[int, type], ...], dict[bytes, int]] = defaultdict(dict)
-
-    def add(self, *record: float, material_invocation: bool = False) -> int:
-        sites = tuple((i, type(v)) for i, v in enumerate(record) if isinstance(v, _RELOCATIONS))
-        pool = self.material_invocations if material_invocation else self.pools[sites]
-        packed = array("f", record).tobytes()
-        found = pool.get(packed)
-        if found is not None:
-            return found
-        address = _Address(len(self.values))
-        self.values.frombytes(packed)
-        pool[packed] = address
-        for index, kind in sites:
-            self.sites[kind].append(int(address) + index)
-        return address
 
 
 _FLAGS = ("has_feather", "has_gradient", "has_fixed_stroke", "has_group_clip", "animated_colors",
@@ -106,13 +57,13 @@ _FLAGS = ("has_feather", "has_gradient", "has_fixed_stroke", "has_group_clip", "
 @dataclass
 class _Group:
     values: array[float]
-    sites: dict[type[int], list[int]]
+    sites: dict[_Relocation, array[int]]
     masks: dict[tuple[int, int, bytes], tuple[int, int]]
     paints: tuple[str, ...]
     motions: tuple[str, ...]
     functions: tuple[str, ...]
     materials: MaterialPrograms
-    material_sites: list[int]
+    material_sites: array[int]
     flags: tuple[str, ...]
     spans: bytes
 
@@ -133,14 +84,16 @@ def _initialize(frames: HookDrawResolver, clock: HookClock, callback_fps: float 
 def _lower(intervals: list[tuple[int, int]]) -> _Group:
     assert _worker is not None
     frames, clock, callback_fps = _worker
-    atlas, table = _LocalAtlas(), _LocalTable(clock)
+    atlas, table = _LocalAtlas(), _HookRecordTable(clock, relocatable=True)
     table.has_materials = frames.has_materials
     width, height = frames.resolution
     spans = _lower_draws(frames, atlas, table, ceil(width / _TILE), ceil(height / _TILE),
                          None, callback_fps, intervals)
     table.materials.discard_draw_cache()
-    return _Group(table.values, table.sites, atlas.locations, tuple(table.paints), tuple(table.programs),
-                  tuple(table.functions), table.materials, list(table.material_invocations.values()),
+    table.values.frombytes(table.pool.records())
+    sites = {kind: table.pool.sites(kind) for kind in _Relocation}
+    return _Group(table.values, sites, atlas.locations, tuple(table.paints), tuple(table.programs),
+                  tuple(table.functions), table.materials, table.pool.sites(6),
                   tuple(flag for flag in _FLAGS if getattr(table, flag)), spans)
 
 
@@ -201,7 +154,7 @@ def _ranges(frames: HookDrawResolver, partitions: int) -> list[list[tuple[int, i
 
 def lower_song(
     frames: HookDrawResolver, clock: HookClock, sample: float | None, callback_fps: float | None,
-) -> tuple[_Atlas, _HookRecordTable, _SpanGroups, list[int]] | None:
+) -> tuple[MaskAtlas, _HookRecordTable, _SpanGroups, list[int]] | None:
     if sample is not None or len(frames.leaves) < 1000:
         return None
     active = sum(leaf.start < clock.end and leaf.end > clock.start for leaf in frames.leaves)
@@ -227,10 +180,10 @@ def lower_song(
 
 def _lower_partitioned(
     frames: HookDrawResolver, clock: HookClock, callback_fps: float | None, workers: int,
-) -> tuple[_Atlas, _HookRecordTable, _SpanGroups, list[int]] | None:
+) -> tuple[MaskAtlas, _HookRecordTable, _SpanGroups, list[int]] | None:
     import multiprocessing as mp
 
-    atlas, table = _Atlas(), _HookRecordTable(clock)
+    atlas, table = MaskAtlas(), _HookRecordTable(clock)
     table.has_materials = frames.has_materials
     width, height = frames.resolution
     table.values.extend((1, clock.start, clock.end, width, height, ceil(width / _TILE), 0))
@@ -255,25 +208,21 @@ def _lower_partitioned(
             base = len(table.values)
             if base + len(data) >= 2**24 - 16:
                 return None  # Use the compact serial table and its large-address alignment.
-            for offset in sites.get(_Address, ()):
-                data[offset] += base
-            for offset in sites.get(_NegativeAddress, ()):
-                data[offset] -= base
+            relocate(data, sites[_Relocation.ADDRESS], 0, base=base)
+            relocate(data, sites[_Relocation.NEGATIVE_ADDRESS], 1, base=base)
             try:
-                masks = {xy: atlas.add(*image) for image, xy in group.masks.items()}
+                # Local mask IDs follow insertion order in the worker's atlas.
+                masks = [component for image in group.masks for component in atlas.add(*image)]
             except ValueError:
                 return None  # Retry in the original atlas packing order.
-            for idx in sites.get(_AtlasX, ()):
-                data[idx], data[idx+1] = masks[int(data[idx]), int(data[idx + 1])]
-            for registry, names, kind in ((table.programs, group.motions, _MotionCase),
-                                          (table.paints, group.paints, _PaintCase)):
+            relocate(data, sites[_Relocation.MASK], 2, mapping=masks)
+            for registry, names, kind in ((table.programs, group.motions, _Relocation.MOTION_CASE),
+                                          (table.paints, group.paints, _Relocation.PAINT_CASE)):
                 mapping = [registry.setdefault(name, len(registry)) for name in names]
-                for idx in sites.get(kind, ()):
-                    data[idx] = mapping[int(data[idx])]
+                relocate(data, sites[kind], 3, mapping=mapping)
             material_ids = table.materials.merge(group.materials)
-            for idx in group.material_sites:
-                data[idx] = material_ids[int(data[idx])]
-                invocations.append(base + idx)
+            relocate(data, group.material_sites, 3, mapping=material_ids)
+            invocations.extend(base + idx for idx in group.material_sites)
             table.functions.update(dict.fromkeys(group.functions))
             for flag in group.flags:
                 setattr(table, flag, True)

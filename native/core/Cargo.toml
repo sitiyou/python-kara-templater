@@ -1,0 +1,25 @@
+[package]
+name = "kara-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.87"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+kara-wgsl = { path = "../wgsl" }
+serde = { version = "=1.0.229", features = ["derive", "rc"] }
+serde_json = { version = "=1.0.154", features = ["preserve_order", "float_roundtrip"] }
+rustybuzz = "=0.20.1"
+unicode-bidi = "=0.3.18"
+unicode-script = "=0.5.8"
+num-bigint = "=0.4.8"
+num-integer = "=0.1.46"
+fontdone = { version = "=2.14.3", default-features = false, features = ["wasm-wide-internals"] }
+sha2 = { version = "=0.10.9", default-features = false }
+hashbrown = { version = "=0.16.1", default-features = false }
+indexmap = "=2.14.2"
+kara-font-geometry = { path = "../font-geometry" }

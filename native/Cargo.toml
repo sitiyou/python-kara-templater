@@ -1,0 +1,6 @@
+[workspace]
+members = ["core", "font-geometry", "text", "wgsl"]
+resolver = "2"
+
+[profile.release]
+strip = true

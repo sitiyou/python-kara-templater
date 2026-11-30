@@ -44,3 +44,20 @@ def test_material_survives_geometry_conversion_and_copy():
     assert text.copy(id="copy", delay=1).material is field
 
 
+
+def test_native_paint_keys_survive_line_workers_and_dataclass_edits():
+    import pickle
+    from dataclasses import replace
+    from struct import pack
+
+    from kara_templater.paint_fields import _PaintTrack
+
+    keys = ((0., 1.), (.25, 2.), (.25, -1.))
+    data = b"".join(pack("<dd", *key) for key in keys)
+    for track in (_PaintTrack(keys), _PaintTrack._from_data(data)):
+        assert pickle.loads(pickle.dumps(track)) == _PaintTrack(keys)
+        assert track._packed == data
+        restored = pickle.loads(pickle.dumps(track))
+        assert "keys" not in vars(restored)
+        assert restored.keys == keys
+        assert replace(restored, keys=((.5, 3.),))._packed == pack("<dd", .5, 3.)

@@ -2,18 +2,18 @@
 
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, replace
-from functools import partial
-from itertools import groupby, pairwise
-from math import ceil, floor, pi, pow, sin
+from itertools import groupby
+from math import pow
 from typing import Literal, get_args
 
+from . import _core
 from ._contour_stroke import contour_stroke
 from ._karaoke_motion import (
-    HALO_STROKES,
     ZoomScale,
+    _animation,
     glow_transition,
-    stretch,
-    transition,
+    stretch_halo,
+    stroke_flash,
     zoom_pulse,
 )
 from ._karaoke_sprites import (
@@ -23,6 +23,7 @@ from ._karaoke_sprites import (
     painted_particle,
     star_burst,
 )
+from ._scene_records import edit_record
 from .appearance import (
     _DEFAULT_AFTER_FILL,
     _DEFAULT_BEFORE_FILL,
@@ -30,14 +31,14 @@ from .appearance import (
     KaraokeTheme,
 )
 from .composition import Color, Glow, SecondaryOutline
-from .document_text import TimedTextSpan
 from .geometry import Box, Vec2, finite
 from .lyric_line import (
     LyricLine,
-    LyricRule,
     LyricTarget,
     _line_x,
+    _LyricBinding,
 )
+from .lyrics._glyph_paint import GlyphPaintEdits
 from .lyrics.highlights import (
     HighlightArrival,
     LyricGlow,
@@ -48,6 +49,7 @@ from .lyrics.highlights import (
     _GlyphPaint,
     _hard_glow_border,
     _PaintLayers,
+    _PreparedHighlights,
     _resolve_material,
     _style_material,
     _tilted_sweep_bounds,
@@ -74,19 +76,21 @@ from .scene import (
     SceneObject,
     TextObject,
     _ColorStripClip,
+    _map_tree,
     _SweepClip,
 )
 from .scene_animation import (
+    AnimationClip,
     ScalePulse,
     ShaderMotion,
     StatePatch,
     TimeSpan,
     Transform,
-    VisualState,
+    _resolve_pivot,
     linear_rate,
     local_seconds,
-    smooth_rate,
 )
+from .text.layout import PositionedText
 from .text_geometry import outline_text
 
 
@@ -164,27 +168,9 @@ type KaraokeDecoration = Literal[
     "snow",
     "snow_solid",
 ]
-# Per highlight glyph, independent of note length: (lifetime in seconds, particle count).
-_SING_BURSTS = {
-    "ripple": (0.60, 3),
-    "twinkle": (0.70, 7),
-    "twinkle_classic": (0.70, 3),
-    "note": (0.80, 3),
-    "petal": (0.90, 4),
-    "snow": (1.10, 4),
-    "snow_solid": (1.10, 4),
-}
-# Transition particles per burst. Sparkle spans the whole lyric line.
-_TRANSITION_COUNTS = {
-    "sparkle": 14,
-    "assemble_in": 7,
-    "dissolve_out": 7,
-    "ripple": 3,
-    "note": 3,
-    "petal": 3,
-    "snow": 3,
-    "snow_solid": 3,
-}
+_PARTICLE_TRANSITIONS = frozenset({
+    "sparkle", "assemble_in", "dissolve_out", "ripple", "note", "petal", "snow", "snow_solid",
+})
 
 
 def _walk(node: SceneObject) -> Iterator[SceneObject]:
@@ -219,19 +205,15 @@ def _insert(
         if reserve and node.lifetime != line.lifetime
     )
 
-    def visit(node: SceneObject) -> SceneObject:
+    def insert(node: SceneObject, children: tuple[SceneObject, ...]) -> SceneObject:
         if not isinstance(node, ObjectGroup):
             return replacements.get(node.id, node) if replacements else node
-        return replace(
-            node,
-            children=tuple(
-                item
-                for child in node.children
-                for item in (visit(child), *additions.get(child.id, ()))
-            ),
-        )
+        return edit_record(node, children=tuple(
+            item for original, child in zip(node.children, children, strict=True)
+            for item in (child, *additions.get(original.id, ()))
+        ))
 
-    result = visit(line)
+    result = _map_tree(line, insert)
     assert isinstance(result, LyricLine)
     if reserve and line._fit_display:
         result = _optional_ornaments(result, ornaments)
@@ -255,26 +237,15 @@ def _stretch_halo(
     birth: float,
     duration: float,
     shine: Color,
+    copies: list[tuple[float, float]],
 ) -> Iterator[TextObject]:
     path = outline_text(node).path
     if path is None:
         return
-    paint = contour_stroke(path, 0.75 * em * max(width for width, _ in HALO_STROKES))
-    motion = stretch(entering, pivot)
-    for width, strength in HALO_STROKES:
-
-        def sample(base: VisualState, p: float, pen: float = width) -> VisualState:
-            q = smooth_rate(p)
-            radius = 1.2 - 0.5 * q if entering else 0.7 + 0.8 * q
-            intensity = (1 - q) ** 1.5 if entering else 0.9 * sin(pi * q)
-            moved = motion.sample(base, p)
-            return replace(
-                moved,
-                border=em * pen * radius / 2,
-                opacity=moved.opacity * intensity,
-            )
-
-        copy = replace(
+    paint = contour_stroke(path, 0.75 * em * max(width for width, _ in copies))
+    for width, strength in copies:
+        motion = stretch_halo(entering, pivot, em * width / 2)
+        copy = edit_record(
             node,
             id=f"{prefix}:{width}",
             shader_paint=paint,
@@ -283,11 +254,11 @@ def _stretch_halo(
             layer=node.layer - 1,
             lifetime=Lifetime(birth, birth + duration),
             clock_start=birth,
-            animations=(),
+            animations=(AnimationClip(0, duration, motion),) if type(node) is TextObject else (),
             material=None,
             reference=None,
             clip=None,
-            state=replace(
+            state=edit_record(
                 node.state,
                 fill=shine,
                 outline=shine,
@@ -297,15 +268,7 @@ def _stretch_halo(
                 opacity=node.state.opacity * strength,
             ),
         )
-        yield copy.animate(
-            replace(motion, function=sample, channels=motion.channels | {"border"},
-                    parameters=(*motion.parameters, em*width/2),
-                    source=motion.source + """
-                        pen=item(data+3)*(entering?1.2-0.5*q:0.7+0.8*q);
-                        alpha*=entering?pow(1.-q,1.5):0.9*sin(3.14159265*q);
-                    """),
-            duration=duration,
-        )
+        yield copy if type(node) is TextObject else copy.animate(motion, duration=duration)
 
 
 @dataclass(frozen=True)
@@ -318,73 +281,7 @@ class _Burst:
     duration: float
     count: int
     phase: Literal["entry", "exit", "timing"]
-
-
-def _burst_seed(kind: str, entering: bool, exiting: bool) -> int:
-    if not entering and not exiting:
-        return 5
-    entry, exit = {
-        "ripple": (2, 4),
-        "note": (6, 8),
-        "assemble_in": (7, 9),
-        "dissolve_out": (7, 9),
-        "petal": (10, 11),
-        "snow": (12, 13),
-        "snow_solid": (12, 13),
-    }[kind]
-    return entry if entering else exit
-
-
-def _transition_burst(
-    kind: str,
-    total: float,
-    entering: bool,
-    display: Lifetime,
-    line_timing_end: float,
-    stagger: float,
-    index: int,
-    count: int,
-) -> tuple[float, float]:
-    """Absolute particle birth and full motion duration, prior to display clipping."""
-    # Studio schedules particle births in integer milliseconds, quantizing
-    # the inter-character step before scaling it to the configured duration.
-    window = max(1, round(total * 1000))
-    scale = window / 600
-    start, end = round(display.start * 1000), round(display.end * 1000)
-    done = round(line_timing_end * 1000)
-    if kind == "sparkle":
-        if entering:
-            return start / 1000, int(700 * scale) / 1000
-        birth = min(end - 120, max(done, end - window))
-        return birth / 1000, (end - birth) / 1000
-    if kind in {"snow", "snow_solid"}:
-        if entering:
-            birth = start - int(200 * scale)
-            finish = start + window + int(250 * scale)
-        else:
-            birth = max(done, end - window)
-            finish = end + int(300 * scale)
-        return birth / 1000, (finish - birth) / 1000
-
-    spread = 600 * stagger
-    gaps = max(1, count - 1)
-    step = int((spread // gaps) * scale)
-    life = {
-        "petal": 900, "note": 800, "ripple": 600, "assemble_in": 320, "dissolve_out": 320,
-    }[kind]
-    travel = max(1, int(life * scale))
-    if not entering:
-        start = max(done, end - int((spread + life) * scale))
-        if kind != "dissolve_out":
-            start = min(start, end - 120)
-        step = min(step, max(0, end - start - travel) // gaps)
-        if kind == "ripple":
-            # Studio's exit ring emitter scales the compressed step once more.
-            step = int(step * scale)
-    return (start + index * step) / 1000, travel / 1000
-
-
-_CHAR_TRANSITIONS = {"char_fade", "char_drip", "spin_flip"}
+    seed_offset: int
 
 
 def _character_hosts(line: LyricLine) -> dict[str, LyricTarget]:
@@ -415,96 +312,16 @@ def _reading_edges(line: LyricLine) -> dict[str, tuple[float, float]]:
     return result
 
 
-def _character_offsets(line: LyricLine, hosts: dict[str, LyricTarget], spread: float,
-                       *, entering: bool, individual: bool = False) -> dict[str, float]:
-    if individual:
-        offsets = {}
-        for role in ("character", "ruby"):
-            glyphs = line.query(role)
-            for i, glyph in enumerate(glyphs):
-                phase = i if entering else i + 1 - len(glyphs)
-                offsets[glyph.node_id] = (phase / max(1, len(glyphs) - 1)) * spread
-        return offsets
-    targets = line.query("character")
-    step = round(spread * 1000) // max(1, len(targets) - 1) / 1000
-    offsets = {t.node_id: (i if entering else i + 1 - len(targets)) * step
-               for i, t in enumerate(targets)}
-    return {key: offsets[host.node_id] for key, host in hosts.items()}
-
-
-def _utopia_exit_anchor(line: LyricLine, duration: float, release: float) -> Callable[[LyricLine, LyricTarget], tuple[TimeSpan, ...]]:
-    """Leave after the next visible main character finishes, including for its preceding reading."""
-    glyphs = tuple(line._glyph_regions(automatic=False))
-    last = max((s.end + target.delay for target in line.query("character") for s in target.timing),
-               default=line.lifetime.end)
-    tail = max(0, line.lifetime.end - last - duration)
-    annotated = {reading.unit_index for reading in line.layout.ruby}
-    departures: dict[str, float] = {}
-    group_ends: dict[int, float] = {}
-    following = None
-    for target, glyph, unit, _ in reversed(glyphs):
-        if target.role != "character" or not target.timing:
-            continue
-        done = max(s.end for s in target.timing) + target.delay
-        at = following if following is not None and following >= done else done + tail
-        at = max(done + release, at)
-        if unit in annotated:
-            at = group_ends.setdefault(unit, at)
-        departures[target.node_id] = at
-        if glyph.object.text.strip():
-            following = done
-    for target, _, unit, _ in glyphs:
-        if target.role == "ruby" and unit in group_ends:
-            departures[target.node_id] = group_ends[unit]
-    def anchor(_line: LyricLine, target: LyricTarget) -> tuple[TimeSpan, ...]:
-        at = departures.get(target.node_id)
-        return () if at is None else (TimeSpan(at, at),)
-
-    return anchor
-
-
-def _display_start(line: LyricLine, _target: LyricTarget) -> tuple[TimeSpan, ...]:
-    return (TimeSpan(line.lifetime.start, line.lifetime.start),)
-
-
-_ZOOM_RELEASE = 0.30
-
-
-def _transition_window(kind: str, configured: float, *, entering: bool) -> float:
-    if kind == "none" or configured == 0:
-        return 0
-    if kind in {"utopia", "tilt_pop"}:
-        return 0.70 if entering else 0.75
-    if kind in _CHAR_TRANSITIONS:
-        return 0.60
-    if kind in {"fade", "slide_in", "slide_out", "rise"}:
-        return configured
-    return min(3, max(0.12, configured))
-
-
-def _utopia(duration: float, target: LyricTarget) -> ScalePulse:
-    attack_ms = min(round(duration * 1000) // 4, 100)
-    return ScalePulse(
-        peak=1.15 if attack_ms else 1,
-        peak_at=attack_ms / (1000 * duration) if attack_ms else 0.5,
-        rate=linear_rate,
-        pivot=target._baseline_pivot,
-    )
-
-
 @dataclass(frozen=True)
 class _HighlightPulse:
     note: TimeSpan
     duration: float
     animation: ScalePulse | Transform
 
-    def rule(self, target: LyricTarget, resume: float | None) -> LyricRule | None:
+    def binding(self, target: LyricTarget, resume: float | None, flexible: bool) -> _LyricBinding | None:
         skip = max(0.0, (resume or 0.0) - self.note.start)
         if skip >= self.duration:
             return None
-
-        def anchor(_line: LyricLine, _target: LyricTarget) -> tuple[TimeSpan, ...]:
-            return (self.note,)
 
         animation = self.animation
         remaining: ShaderMotion | Transform | ScalePulse = animation
@@ -532,51 +349,50 @@ class _HighlightPulse:
                 """, parameters, progress_offset=skip/self.duration,
                 progress_scale=1-skip/self.duration,
             )
-        return LyricRule(
-            target, anchor, remaining,
-            duration=self.duration - skip, offset=skip, hold=isinstance(self.animation, ScalePulse),
+        return _LyricBinding(
+            target, _resolve_pivot(remaining, target.center), self.note.start, self.duration - skip, skip,
+            isinstance(self.animation, ScalePulse), flexible=flexible, fit_end="before_exit",
         )
 
-    def inverse_scale(self, elapsed: float) -> float:
-        progress = min(1.0, max(0.0, elapsed / self.duration)) if self.duration else 0.0
+    def band_parameters(self) -> tuple[int, float, float, float, float, float]:
         if isinstance(self.animation, ScalePulse):
-            return 1 / self.animation._factor(progress)
+            return (0, self.note.start, self.duration, self.duration * self.animation.peak_at,
+                    self.animation.peak_at, self.animation.peak)
         zoom = self.animation.scale
         assert isinstance(zoom, ZoomScale)
-        return 1 / zoom(progress)
+        return 1, self.note.start, self.duration, self.note.duration, zoom.note, zoom.exponent
 
-    def band_knots(self, width: float) -> Iterator[float]:
-        """Split the reciprocal scale curve when a strip edge drifts over a quarter pixel."""
-        peak = (self.duration * self.animation.peak_at if isinstance(self.animation, ScalePulse)
-                else self.note.duration)
 
-        def refine(a: float, b: float) -> Iterator[float]:
-            mid = (a + b) / 2
-            error = abs(self.inverse_scale(mid) - (self.inverse_scale(a) + self.inverse_scale(b)) / 2)
-            if error * width / 2 > 0.25 and b - a > 0.01:
-                yield from refine(a, mid)
-                yield self.note.start + mid
-                yield from refine(mid, b)
+@dataclass(frozen=True)
+class _PlannedPaint:
+    """Retain resolved highlight and ornament inputs for lazy or native lowering."""
 
-        yield self.note.start
-        yield from refine(0, peak)
-        yield self.note.start + peak
-        yield from refine(peak, self.duration)
-        yield self.note.start + self.duration
+    effect: "KaraokeEffects"
+    ornaments: "KaraokeEffects"
+    highlighter: LyricHighlights
+    prepared: _PreparedHighlights
+    widths: dict[float, float]
+    pulses: dict[str, tuple[_HighlightPulse, ...]]
+    timing_resume: float | None
+    original: dict[str, SceneObject]
+
+    def __call__(self, planned: LyricLine) -> LyricLine:
+        colored, layers = self.prepared.render()
+        colored = replace(planned, children=colored.children, targets=colored.targets, fronts=colored.fronts)
+        return self.ornaments._ornaments(colored, self.original, self.pulses, self.timing_resume, self.widths, layers)
 
 
 def _highlight_pulses(
     intervals: tuple[TimeSpan, ...], target: LyricTarget, *, zoom: bool, level: int,
 ) -> tuple[_HighlightPulse, ...]:
     pulses = []
-    for i, note in enumerate(intervals):
+    clocks = _core.note_pulses(tuple((s.start, s.end) for s in intervals), zoom)
+    for note, (_, duration, parameter) in zip(intervals, clocks, strict=True):
         if zoom:
-            gap = intervals[i + 1].start - note.end if i + 1 < len(intervals) else _ZOOM_RELEASE
-            duration = note.duration + max(0, min(_ZOOM_RELEASE, gap))
-            motion = zoom_pulse(max(note.duration, 0.001), duration, level, target.center)
+            motion = zoom_pulse(parameter, duration, level, target.center)
         else:
-            duration = note.duration
-            motion = _utopia(duration, target)
+            motion = ScalePulse(peak=1.15 if parameter else 1, peak_at=parameter or 0.5,
+                                rate=linear_rate, pivot=target._baseline_pivot)
         pulses.append(_HighlightPulse(note, duration, motion))
     return tuple(pulses)
 
@@ -658,6 +474,8 @@ def _brighten_gradient(material: LinearGradient, strength: float) -> LinearGradi
 
 
 def _compatible_brushes(*fields: LinearGradient | None) -> bool:
+    if all(field is None for field in fields):
+        return True
     axes = set()
     fill_stops: set[float] = set()
     outline_stops: set[float] = set()
@@ -732,170 +550,6 @@ def _mix_brush(
 
 
 @dataclass(frozen=True)
-class _Sweep:
-    start: float
-    end: float
-    left: float
-    right: float
-
-    def after(self, time: float) -> "_Sweep":
-        if self.start >= time:
-            return self
-        progress = (time - self.start) / (self.end - self.start)
-        return _Sweep(time, self.end, self.left + (self.right - self.left) * progress, self.right)
-
-    def intersect(self, left: float, right: float) -> "_Sweep | None":
-        width = self.right - self.left
-        if width == 0:
-            return self if left <= self.left <= right else None
-        a, b = sorted(((left - self.left) / width, (right - self.left) / width))
-        a, b = max(0, a), min(1, b)
-        if a >= b:
-            return None
-        duration = self.end - self.start
-        return _Sweep(
-            self.start + a * duration, self.start + b * duration,
-            self.left + a * width, self.left + b * width,
-        )
-
-
-def _front_clock(
-    intervals: set[tuple[float, float]], complete: float | None = None,
-) -> tuple[float | None, dict[float, float]]:
-    """Keep a moving front visible on its release frame before a rest."""
-    notes = sorted(intervals)
-    if not notes:
-        return None, {}
-    first, end = notes[0]
-    releases = {}
-    for start, stop in notes[1:]:
-        if start > end + 1e-9:
-            releases[end] = min(start, end + 0.01)
-        end = max(end, stop)
-    if complete is not None and end < complete:
-        releases[end] = min(complete, end + 0.01)
-    return first, releases
-
-
-def _sweeps(
-    parts: tuple[tuple[TimedTextSpan, float, float], ...],
-    delay: float,
-    bounds: Box,
-    previous: tuple[_Sweep, ...],
-    first_note: float | None,
-    releases: dict[float, float],
-    first_pixel: float = 0.5,
-    reverse: bool = False,
-) -> tuple[_Sweep, ...]:
-    if not bounds.width:
-        return ()
-
-    sweeps = []
-    for span, a, b in parts:
-        left, right = bounds.left + bounds.width * a, bounds.left + bounds.width * b
-        if reverse:
-            left, right = bounds.right - bounds.width * a, bounds.right - bounds.width * b
-        start, end = span.start + delay, span.end + delay
-        if a == b == 0:
-            # A leading empty reading has no painted edge to illuminate.
-            if first_note == start:
-                first_note = end
-            continue
-        if end <= start:
-            # A checkpoint jump has a release position for the next note.
-            # Its zero-width time interval paints no moving band.
-            if a > 0 or b < 1:
-                sweeps.append(_Sweep(end, end, right, right))
-                if end in releases and b == 1:
-                    sweeps.append(_Sweep(end, releases[end], right, right))
-            continue
-        onset, duration = start, end - start
-
-        width = right - left
-        arrival = next(
-            (s.right for s in reversed(previous) if a == 0 and s.end <= start + 1e-9), left
-        )
-        if first_note == start and a == 0:
-            # fill_clip_band is empty until the first rounded pixel of ink.
-            threshold = min(1.0, first_pixel / abs(width))
-            ticks = floor(100 * duration * threshold) + 1
-            start = min(end, start + ticks / 100)
-            left += width * (start - onset) / duration
-            arrival = left
-        if arrival != left:
-            # At a shared boundary or a restart, Studio first displays the
-            # preceding endpoint, then advances along the new trajectory.
-            join = min(start + 0.01, end)
-            x = right - width * (end - join) / duration
-            sweeps.append(_Sweep(start, join, arrival, x))
-            start, left = join, x
-        if start < end:
-            sweeps.append(_Sweep(start, end, left, right))
-        if end in releases and b == 1:
-            sweeps.append(_Sweep(end, releases[end], right, right))
-    return tuple(sweeps)
-
-
-def _front_paths(movements: list[_Sweep]) -> Iterator[list[tuple[float, float]]]:
-    """Join touching movements so one moving strip spans the handoff."""
-    path: list[tuple[float, float]] = []
-    for sweep in sorted(movements, key=lambda s: s.start):
-        if sweep.start == sweep.end:
-            continue
-        if path:
-            end, right = path[-1]
-            if abs(end - sweep.start) > 1e-9 or abs(right - sweep.left) > 1e-8:
-                yield path
-                path = []
-        if not path:
-            path.append((sweep.start, sweep.left))
-        path.append((sweep.end, sweep.right))
-    if path:
-        yield path
-
-
-type _FrontPath = tuple[tuple[float, float], ...]
-type _BandPath = tuple[tuple[float, float, float], ...]
-
-
-def _band_path(path: _FrontPath, scale_x: float, origin: float,
-               pulses: tuple[_HighlightPulse, ...], width: float) -> _BandPath:
-    """Keep the mapped front on the glyph, but express strip widths in canvas pixels."""
-    if not pulses:
-        return tuple((t, x, 1 / scale_x) for t, x in path)
-    knots = {t for t, _ in path}
-    for pulse in pulses:
-        for t in pulse.band_knots(width):
-            local = local_seconds(t, origin)
-            if path[0][0] < local < path[-1][0]:
-                knots.add(local)
-    result = []
-    segments = iter(pairwise(path))
-    (a, left), (b, right) = next(segments)
-    for t in sorted(knots):
-        while t > b:
-            (a, left), (b, right) = next(segments)
-        x = left if t == a else left + (right - left) * ((t - a) / (b - a))
-        inverse = 1.0
-        before = None
-        for pulse in pulses:
-            end = local_seconds(pulse.note.start + pulse.duration, origin)
-            if t == end and t > path[0][0]:
-                before = pulse.inverse_scale(pulse.duration)
-            elapsed = local_seconds(t + origin, pulse.note.start)
-            if elapsed >= 0 and t < end:
-                inverse = pulse.inverse_scale(elapsed)
-                break
-        if before is not None and before != inverse:
-            # A repeated note can truncate the release and reset at the same instant.
-            result.append((t, x, before / scale_x))
-            if t == path[-1][0]:
-                continue
-        result.append((t, x, inverse / scale_x))
-    return tuple(result)
-
-
-@dataclass(frozen=True)
 class _ScanlineLayer:
     drawing: TextObject
     highlight_brush: LinearGradient | None
@@ -926,71 +580,24 @@ def _hard_rims(
     return rim(glyph.highlights[0]) if glyph.highlights else None, rim(glyph.base)
 
 
-def _outside_front(
-    piece: TextObject, paths: tuple[_BandPath, ...], offset: float, *, left: bool
-) -> TextObject:
-    """Keep the ordinary wipe between passes and meet the feather while it moves."""
-    clip = piece.clip
-    assert isinstance(clip, RectangleClip) and isinstance(
-        clip.deform, RectangleKeyframes
-    )
-    original = clip.deform
-    keys = list(original.keyframes)
-    for path in paths:
-        start, end = path[0][0], path[-1][0]
-        keys = [key for key in keys if not start <= key[0] <= end]
-        keys.append((start, original.bounds_at(start, before=True)))
-        for time, x, per_px in path:
-            xmin, t, xmax, b = original.bounds_at(time)
-            keys.append(
-                (time, (xmin, t, x + offset * per_px, b) if left else (x + offset * per_px, t, xmax, b))
-            )
-        keys.append((end, original.bounds_at(end)))
-    keys.sort(key=lambda key: key[0])
-    return replace(piece, clip=replace(clip, deform=RectangleKeyframes(tuple(keys))))
-
-
-def _clip_rows(piece: TextObject, top: float, bottom: float) -> TextObject:
-    """Limit a horizontal timing clip to fixed rows in glyph-local coordinates."""
-    clip = piece.clip
-    assert isinstance(clip, RectangleClip) and isinstance(clip.deform, RectangleKeyframes)
-    return replace(piece, clip=replace(clip, deform=RectangleKeyframes(tuple(
-        (t, (left, top, right, bottom)) for t, (left, _, right, _) in clip.deform.keyframes
-    ))))
-
-
-def _fade_underpaint(node: TextObject, start: float) -> TextObject:
-    """Studio fades waiting and highlight ink independently during a character exit."""
-    clip = node.clip
-    if not isinstance(clip, RectangleClip) or not isinstance(clip.deform, RectangleKeyframes):
-        return node
-    t = local_seconds(start, node.time_origin)
-    keys = tuple(k for k in clip.deform.keyframes if k[0] < t)
-    bounds = clip.deform.bounds_at(t, before=True)
-    return replace(node, clip=replace(clip, deform=RectangleKeyframes((
-        *keys, (t, bounds), (t, (-65536, -65536, 65536, 65536)),
-    ))))
-
-
-def _scanline_slices(
-    width: float, softness: float
-) -> Iterator[tuple[float, float, float]]:
-    """Disjoint clips across the Studio band, sampled at each strip center."""
-    half = width / 2
-    softness = min(softness, half)
-    if softness == 0:
-        yield -half, half, 1.0
-        return
-    count = min(64, max(1, int(width + 0.5)))
-    step = width / count
-    def strength(index: int) -> float:
-        distance = abs((index + 0.5) * step - half)
-        return smooth_rate(min(1, max(0, (half - distance) / softness)))
-
-    # A wide uniform core needs only one moving clip per paint.
-    for weight, indices in groupby(range(count), key=strength):
-        group = tuple(indices)
-        yield group[0] * step - half, (group[-1] + 1) * step - half, weight
+def _outside_fronts(left: TextObject, right: TextObject, paths: tuple[_core.BandPath, ...], width: float,
+                    rows: tuple[float, float] | None) -> Iterator[tuple[TextObject, tuple[TextObject, ...]]]:
+    left_clip, right_clip = left.clip, right.clip
+    assert isinstance(left_clip, RectangleClip) and isinstance(left_clip.deform, RectangleKeyframes)
+    assert isinstance(right_clip, RectangleClip) and isinstance(right_clip.deform, RectangleKeyframes)
+    cuts = _core.cut_scanline_masks(left_clip.deform._packed_keys, right_clip.deform._packed_keys, paths, width, rows)
+    for piece, clip, (outside, *caps) in zip((left, right), (left_clip, right_clip), cuts, strict=True):
+        covers = []
+        if rows is not None:
+            for label, data, bounds in zip(("above", "below"), caps, ((-65536., rows[0]), (rows[1], 65536.)), strict=True):
+                cover = piece.copy(id=f"{piece.id}/scanline:{label}")
+                cap_clip = cover.clip
+                assert isinstance(cap_clip, RectangleClip) and isinstance(cap_clip.deform, RectangleKeyframes)
+                if cap_clip.deform is not clip.deform:
+                    # A custom copy may supply its own source mask.
+                    data = _core.edit_rectangles(cap_clip.deform._packed_keys, 0, bounds)
+                covers.append(edit_record(cover, clip=edit_record(cap_clip, deform=RectangleKeyframes._from_records(data))))
+        yield edit_record(piece, clip=edit_record(clip, deform=RectangleKeyframes._from_records(outside))), tuple(covers)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1083,8 +690,8 @@ class KaraokeEffects:
         # The highlighter has already resolved author material and glow factories.
         # Solid scanlines and non-particle transitions need only those values.
         return (self.decoration == "none" and not self.stroke_flash and self.scanline_mode == "color"
-                and self.scanline_material is None and self.entry not in _TRANSITION_COUNTS
-                and self.exit not in _TRANSITION_COUNTS)
+                and self.scanline_material is None and self.entry not in _PARTICLE_TRANSITIONS
+                and self.exit not in _PARTICLE_TRANSITIONS)
 
     @property
     def _secondary_width(self) -> float:
@@ -1238,12 +845,9 @@ class KaraokeEffects:
             particle_color=self.particle_color or "follow_after",
         )
 
-    def _transition_times(self) -> tuple[float, float, float]:
-        return (
-            _transition_window(self.entry, self.entry_duration, entering=True),
-            _transition_window(self.exit, self.exit_duration, entering=False),
-            _ZOOM_RELEASE if self.highlight.startswith("zoom_pulse") else 0,
-        )
+    def _transition_times(self, timing: tuple[float, float] | None = None) -> tuple[float, float, float]:
+        return _core.transition_clock(self.entry, self.exit, self.entry_duration, self.exit_duration,
+                                      self.highlight.startswith("zoom_pulse"), timing)
 
     def _preview_padding(self) -> tuple[float, float, float] | None:
         """Bounds for finding relevant rows without shaping the whole song."""
@@ -1341,12 +945,7 @@ class KaraokeEffects:
         last = max((s.end for s in spans), default=line.lifetime.end)
         delay = line.query("line")[0].delay
         first, last = first + delay, last + delay
-        entry_window, exit_total, release = self._transition_times()
-        # Studio disables entry without preroll. With even a short preroll its
-        # staggered characters keep their full attack during the first note.
-        entry_total = min(first, entry_window)
-        if first > 0 and self.entry in _CHAR_TRANSITIONS:
-            entry_total = min(last, entry_window) if self.exit != "none" and self.exit_duration else entry_window
+        entry_total, exit_total, release = self._transition_times((first, last))
         line = line.with_display(
             Lifetime(
                 min(line.lifetime.start, max(0, first - entry_total)),
@@ -1373,17 +972,17 @@ class KaraokeEffects:
         if not defer_paint:
             line, paint = prepared.render()
         if line._fit_display:
-            line = replace(
+            line = line._keep_target_catalog(replace(
                 line, required_display=before.required_display,
                 _optional_display=(
                     *before._optional_display,
                     *line.required_display[len(before.required_display):],
                 ),
-            )
+            ))
         pulses_by_target: dict[str, tuple[_HighlightPulse, ...]] = {}
         if self.highlight.startswith(("utopia", "zoom_pulse")):
             arrival = HighlightArrival(highlights=highlighter.highlights)
-            for target, _, index, _ in line._glyph_regions(automatic=True):
+            for target, _, index, _ in prepared.drawings:
                 unit = line.layout.lyrics.units[index]
                 if target.role == "character" and any(s.ruby for s in unit.segments):
                     intervals = arrival._intervals(line, target, prepared.highlights)
@@ -1399,101 +998,98 @@ class KaraokeEffects:
         ornaments = replace(self, entry_duration=entry_total, exit_duration=exit_total)
         if paint is None:
             assert preview_paint is not None
-
-            def materialize(planned: LyricLine) -> LyricLine:
-                colored, layers = prepared.render()
-                colored = replace(planned, children=colored.children, targets=colored.targets, fronts=colored.fronts)
-                return ornaments._ornaments(colored, original, pulses_by_target, timing_resume, widths, layers)
-
-            preview_paint[line.id] = materialize
+            if "scanline" in self.highlight:
+                band_width, band_softness = self._scanline_dimensions(line.layout.script_height)
+                for target, _, _, _ in prepared.drawings:
+                    node = original[target.node_id]
+                    if not isinstance(node, TextObject) or not node.text.strip():
+                        continue
+                    if not isinstance(band_width, PaintInput):
+                        width = _width(band_width, node.font_size, line.layout.script_height, f"{node.id}: scanline_width")
+                        if width == 0:
+                            raise ValueError(f"{node.id}: scanline_width must be positive")
+                    if not isinstance(band_softness, PaintInput):
+                        _width(band_softness, node.font_size, line.layout.script_height, f"{node.id}: scanline_softness")
+            preview_paint[line.id] = _PlannedPaint(
+                self, ornaments, highlighter, prepared, widths, pulses_by_target, timing_resume, original,
+            )
         else:
             line = ornaments._ornaments(line, original, pulses_by_target, timing_resume, widths, paint)
-        reading_edges = _reading_edges(line)
-        for entering, kind, total in (
-            (True, self.entry, entry_total),
-            (False, self.exit, exit_total),
-        ):
-            if kind == "none" or total == 0:
-                continue
-            # A line at the start of the song can begin timing during its
-            # entrance. Reserve that actual span without asking for negative preroll.
-            anchor = "enter" if entering else "exit"
-            if entering and first < total:
-                anchor = _display_start
-            individual = (self.entry_unit if entering else self.exit_unit) == "character"
-            if not individual and not entering and kind == "utopia":
-                departures = line._resolve((LyricRule(
-                    line.query("character", "ruby"), _utopia_exit_anchor(line, total, release),
-                    partial(transition, kind=kind, entering=False, seed=self.seed,
-                            zoom_pivot=self.highlight.startswith("zoom_pulse")),
-                    duration=total,
-                ),))
-                # Earlier notes use their own release. The trailing glyphs
-                # follow the line's allocated exit in a shared row.
-                line = replace(line, _scheduled=(*line._scheduled, *(
-                    replace(b, at="exit")
-                    if line._fit_display and isinstance(b.at, float)
-                    and abs(b.at + b.duration - line.lifetime.end) < 1e-8
-                    else replace(b, fit_end="display")
-                    for b in departures
-                )))
-                continue
-            animate = partial(transition, kind=kind, entering=entering, seed=self.seed,
-                              zoom_pivot=self.highlight.startswith("zoom_pulse"))
-            if not individual and kind in {"fade", "slide_in", "slide_out", "rise"}:
-                line = line.schedule(LyricRule("line", anchor, animate, duration=total))
-                continue
-            spread = total * (2 / 7 if kind in {"utopia", "tilt_pop"} else self.stagger)
-            hosts = _character_hosts(line)
-            # Legacy exits finish at the display end. Geometric exits and their
-            # particles start at the beginning of the exit window.
-            count_back = not entering and kind in _CHAR_TRANSITIONS
-            offsets = (_character_offsets(line, hosts, spread, entering=not count_back, individual=individual)
-                       if individual or kind not in {"glow_in", "glow_out"} else {})
-            host_motion = kind in {"tracking_in", "wave_in", "scatter_out", "converge_out"}
-            rules = []
-            for target in line.query("character", "ruby"):
-                delay = offsets.get(target.node_id, 0.0)
-                if not entering and not count_back:
-                    delay -= spread
-                if entering and delay > 0:
-                    rules.append(LyricRule(target, anchor, Transform(opacity=0),
-                                           duration=delay, hold=False))
-                motion = partial(animate, host=hosts[target.node_id] if host_motion and not individual else None,
-                                 reading_edges=None if individual else reading_edges.get(target.node_id),
-                                 glyph_pivot=individual)
-                rules.append(LyricRule(target, anchor, motion, duration=total - spread, offset=delay))
-            line = line.schedule(*rules)
+        targets = line.query("character", "ruby")
+        bindings = list(self._transition_bindings(line, targets, first, entry_total, exit_total, release))
         if pulses_by_target:
-            rules = []
-            for target in line.query("character", "ruby"):
+            for target in targets:
                 for pulse in pulses_by_target[target.node_id]:
-                    rule = pulse.rule(target, timing_resume)
-                    if rule is not None:
-                        rules.append(rule)
-            pulses = line._resolve(tuple(rules))
-            line = replace(line, _scheduled=(*line._scheduled, *(replace(b, fit_end="before_exit") for b in pulses)))
-        if line._fit_display:
-            line = replace(
-                line, _scheduled=(
-                    *before._scheduled,
-                    *(replace(binding, flexible=True)
-                      for binding in line._scheduled[len(before._scheduled):]),
-                ),
-                _flexible_end=max(before._flexible_end, line.lifetime.end)
-                if line.lifetime.end > before.lifetime.end else before._flexible_end,
-            )
-        return line
+                    binding = pulse.binding(target, timing_resume, line._fit_display)
+                    if binding is not None:
+                        bindings.append(binding)
+        return line._keep_target_catalog(replace(
+            line, _scheduled=(*line._scheduled, *bindings),
+            _flexible_end=max(before._flexible_end, line.lifetime.end)
+            if line._fit_display and line.lifetime.end > before.lifetime.end else line._flexible_end,
+        ))
+
+    def _transition_bindings(
+        self, line: LyricLine, targets: tuple[LyricTarget, ...], first: float,
+        entry: float, exit: float, release: float,
+    ) -> Iterator[_LyricBinding]:
+        if not (entry or exit):
+            return
+        body_targets = line.query("character")
+        positions = {g.start: i for i, g in enumerate(line.layout.body.characters)}
+        body_indices = {t.node_id: i for i, t in enumerate(body_targets)}
+        readings = {t.node_id: r for t, r in zip(line.query("ruby"),
+                    (r for r in line.layout.ruby for _ in r.layout.characters), strict=True)}
+        needs_departures = self.exit == "utopia" and self.exit_unit != "character" and exit > 0
+        glyphs: list[_core.TransitionGlyph] = []
+        for t in targets:
+            reading = readings.get(t.node_id)
+            host = positions[reading.body_start] if reading else body_indices[t.node_id]
+            unit = done = None
+            visible = False
+            if needs_departures:
+                unit = reading.unit_index if reading else line.layout._unit_cells[0][host]
+                if not reading:
+                    done = max(s.end for s in t.timing) + t.delay if t.timing else None
+                    visible = bool(line.layout.body.characters[host].object.text.strip())
+            glyphs.append((reading is not None, host, unit, done, visible))
+        root = line.query("line")[0]
+        needs_edges = any(duration and unit != "character" and kind not in
+                          ("none", "fade", "rise", "slide_in", "slide_out", "tilt_pop", "utopia")
+                          for kind, duration, unit in ((self.entry, entry, self.entry_unit), (self.exit, exit, self.exit_unit)))
+        edges = _reading_edges(line) if readings and needs_edges else {}
+        measured = {g.object.id: g for layout in (line.layout.body, *(r.layout for r in line.layout.ruby))
+                    for g in layout.characters}
+
+        def geometry(t: LyricTarget) -> tuple[object, ...]:
+            glyph = measured.get(t.node_id)
+            pivot = t._baseline_pivot
+            right = (_line_x(glyph, glyph.bounds.left, glyph.bounds.right)[1]
+                     if glyph is not None and (self.entry == "char_drip" or self.exit == "char_drip") else t.center.x)
+            delta = (line.layout.body.bounds.center - glyph.bounds.center if glyph is not None and t.role == "character"
+                     and self.exit == "converge_out" else None)
+            return (t.center.x, t.center.y), (pivot.x, pivot.y), t.em_size, right, delta, edges.get(t.node_id)
+
+        plan = _core.transition_bindings(
+            (self.entry, entry, self.entry_unit == "character"), (self.exit, exit, self.exit_unit == "character"),
+            first, (line.lifetime.start, line.lifetime.end), self.stagger, release, line._fit_display, glyphs,
+            {"root": geometry(root), "cells": [geometry(t) for t in targets], "seed": self.seed & 0xffffffff,
+             "height": line.layout.script_height, "zoom": self.highlight.startswith("zoom_pulse")},
+        )
+        for rule, spec in plan:
+            index, entering, hide, anchor, duration, offset, _, _, _, fit_end = rule
+            target = root if index == -1 else targets[index]
+            motion = _animation(self.entry if entering else self.exit, spec)
+            yield _LyricBinding(target, _resolve_pivot(motion, target.center), anchor, duration, offset, not hide,
+                                flexible=line._fit_display, fit_end=fit_end)
 
     def _scanline(
-        self, layer: _ScanlineLayer, index: int, path: _BandPath,
+        self, layer: _ScanlineLayer, index: int, path: _core.BandPath,
         band: float, softness: float, top: float, bottom: float,
         *, slope: float, pivot_y: float,
     ) -> Iterator[TextObject]:
         node, sides = layer.drawing, layer.sides
         material, before_material = layer.highlight_brush, layer.waiting_brush
-        if self.scanline_mode == "brighten" and self.scanline_brightness == 0:
-            return
         assert isinstance(self.scanline_color, Color) and self.after_fill is not None and self.before_fill is not None
         before = after = (self.scanline_color, self.scanline_color, material)
         if self.scanline_mode != "color":
@@ -1532,35 +1128,20 @@ class KaraokeEffects:
             and sides[0].state.opacity == sides[1].state.opacity
         )
 
-        left_paint, right_paint = (before, after) if self.reverse_wipe else (after, before)
-        def painted_slices() -> Iterator[
-            tuple[float, float, float, tuple[Color, Color, LinearGradient | None]]
-        ]:
-            for lo, hi, strength in _scanline_slices(band, softness):
-                if lo >= 0 or (after == before and (sides is None or strength == 1 and same_coverage)):
-                    yield lo, hi, strength, right_paint
-                elif hi <= 0:
-                    yield lo, hi, strength, left_paint
-                else:
-                    yield lo, 0, strength, left_paint
-                    yield 0, hi, strength, right_paint
-
-        for strip, (lo, hi, strength, paint) in enumerate(painted_slices()):
-            empty = (0.0, top, 0.0, bottom)
-            mask = RectangleKeyframes((
-                (path[0][0], empty),
-                *((t, (x + lo * per_px, top, x + hi * per_px, bottom)) for t, x, per_px in path),
-                (path[-1][0], empty),
-            ))
+        strips = _core.scanline_strips(path.records, band, softness, top, bottom, sides=sides is not None,
+                                      same_coverage=same_coverage, same_paint=after == before, reverse=self.reverse_wipe)
+        for strip, (strength, sung_paint, sung_host, records) in enumerate(strips):
+            mask = RectangleKeyframes._from_records(records)
+            paint = after if sung_paint else before
             field = paint[2]
             if sides:
-                base = sides[0] if (hi <= 0) != self.reverse_wipe else sides[1]
+                base = sides[0] if sung_host else sides[1]
                 field = _mix_brush(base, paint[0], paint[1], field, strength)
                 state = StatePatch(fill=paint[0], outline=paint[1]).interpolate(
                     base.state, strength
                 )
             else:
-                state = replace(
+                state = edit_record(
                     node.state,
                     fill=paint[0],
                     outline=paint[1],
@@ -1574,7 +1155,7 @@ class KaraokeEffects:
                 if softness else
                 _SweepClip(0, 0, 1, 1, space="local", deform=mask, slope=slope, pivot_y=pivot_y)
             )
-            copy = replace(
+            copy = edit_record(
                 node,
                 id=f"{node.id}/{self.id}:front:{index}:{strip}",
                 lifetime=node.lifetime,
@@ -1591,67 +1172,23 @@ class KaraokeEffects:
     def _burst_plans(
         self, line: LyricLine, nodes: dict[str, SceneObject]
     ) -> Iterator[_Burst]:
-        if self.decoration == "none" and self.entry not in _TRANSITION_COUNTS and self.exit not in _TRANSITION_COUNTS:
+        if self.decoration == "none" and self.entry not in _PARTICLE_TRANSITIONS and self.exit not in _PARTICLE_TRANSITIONS:
             return
         targets = line.query("character")
-        line_timing_end = max(
-            (span.end + target.delay for target in targets for span in target.timing),
-            default=line.lifetime.start,
-        )
-        for index, target in enumerate(targets):
+        glyphs: list[_core.ParticleGlyph] = []
+        for target in targets:
             node = nodes[target.node_id]
-            if not isinstance(node, TextObject):
-                continue
-            for entering, kind, total in (
-                (True, self.entry, self.entry_duration),
-                (False, self.exit, self.exit_duration),
-            ):
-                count = _TRANSITION_COUNTS.get(kind)
-                if (
-                    total <= 0
-                    or count is None
-                    or (kind == "sparkle" and index != 0)
-                ):
-                    continue
-                birth, duration = _transition_burst(
-                    kind,
-                    total,
-                    entering,
-                    line.lifetime,
-                    line_timing_end,
-                    self.stagger,
-                    index,
-                    len(targets),
-                )
-                yield _Burst(
-                    target,
-                    index,
-                    node,
-                    kind,
-                    birth,
-                    duration,
-                    count,
-                    "entry" if entering else "exit",
-                )
-            if not node.text.strip():
-                continue
-            for segment in target.timing:
-                length = segment.end - segment.start
-                if length <= 0 or self.decoration == "none":
-                    continue
-                duration, count = _SING_BURSTS[self.decoration]
-                if self.particle_rate is not None and self.decoration != "ripple":
-                    count = max(1, ceil(length * self.particle_rate))
-                yield _Burst(
-                    target,
-                    index,
-                    node,
-                    self.decoration,
-                    segment.start + target.delay,
-                    duration,
-                    count,
-                    "timing",
-                )
+            glyphs.append((bool(node.text.strip()) if isinstance(node, TextObject) else None, target.delay,
+                           tuple((s.start, s.end) for s in target.timing)))
+        for i, kind, start, duration, count, phase, seed in _core.particle_bursts(
+            (self.entry, self.entry_duration), (self.exit, self.exit_duration),
+            (line.lifetime.start, line.lifetime.end), self.stagger, self.decoration, self.particle_rate,
+            self.max_particles, glyphs,
+        ):
+            target = targets[i]
+            node = nodes[target.node_id]
+            assert isinstance(node, TextObject)
+            yield _Burst(target, i, node, kind, start, duration, count, phase, seed)
 
     def _follow_particle_ink(
         self, line: LyricLine, glyph_layers: Mapping[str, _GlyphPaint],
@@ -1723,8 +1260,6 @@ class KaraokeEffects:
         transitions: bool,
     ) -> LyricLine:
         plans = tuple(self._burst_plans(line, nodes))
-        if sum(plan.count for plan in plans) > self.max_particles:
-            raise ValueError("karaoke particle budget exceeded before construction")
         active = [(i, p) for i, p in enumerate(plans) if (p.phase != "timing") == transitions]
         if not active:
             return line
@@ -1734,7 +1269,7 @@ class KaraokeEffects:
             target, node, kind = plan.target, plan.node, plan.kind
             entering, exiting = plan.phase == "entry", plan.phase == "exit"
             em = target.em_size or max(1, target.center.y * 2)
-            seed = self.seed + (line.track_index & 0xFFFF) * 0x9E37
+            seed = self.seed + (line.track_index & 0xFFFF) * 0x9E37 + plan.seed_offset
             display = line.lifetime if entering or exiting else None
             palette = self.particle_color
             pens: tuple[_ParticlePaint, ...] = ()
@@ -1762,7 +1297,6 @@ class KaraokeEffects:
                     Vec2(bounds.center, bounds.middle),
                     Vec2(bounds.width, bounds.height),
                 )
-                seed += 1 if entering else 3
                 destination = line_particles
             else:
                 # The pen origin can sit inside the lyric cell. Particle spread
@@ -1770,7 +1304,6 @@ class KaraokeEffects:
                 cell = line.layout.body.characters[plan.glyph_index].bounds
                 center = node.state.transform.apply(target.center)
                 box = Vec2(cell.width, cell.height)
-                seed += plan.glyph_index + _burst_seed(kind, entering, exiting)
                 destination = additions.setdefault(node.id, [])
             context = ParticleContext(
                 f"{node.id}/{self.id}:particle:{plan_index}",
@@ -1850,91 +1383,107 @@ class KaraokeEffects:
         nodes = {node.id: node for node in _walk(line)}
         additions: dict[str, list[SceneObject]] = {}
         line = self._particles(line, nodes, additions, glyph_layers, transitions=True)
-        replacements: dict[str, TextObject] = {}
-        fade_offsets = (_character_offsets(line, _character_hosts(line), self.exit_duration * self.stagger, entering=False, individual=self.exit_unit == "character")
-                        if self.exit in {"char_fade", "spin_flip"} else {})
-        # Horizontal glow echoes have their own envelope, beneath the sharp glyph.
+        paint_edits = GlyphPaintEdits()
+        body = line.query("character")
+        readings = line.query("ruby")
+        ranks = {t.node_id: i for i, t in enumerate((*body, *readings))}
+        glyphs = [(False, i) for i in range(len(body))]
+        if readings and self.exit_duration > 0 and self.exit in {"char_fade", "spin_flip"} and self.exit_unit != "character":
+            positions = {glyph.start: i for i, glyph in enumerate(line.layout.body.characters)}
+            hosts = (positions[r.body_start] for r in line.layout.ruby for _ in r.layout.characters)
+            glyphs.extend((True, host) for _, host in zip(readings, hosts, strict=True))
+        else:
+            glyphs.extend((True, 0) for _ in readings)
+        plan = _core.ornament_row((line.lifetime.start, line.lifetime.end), (self.entry, self.entry_duration),
+                                  (self.exit, self.exit_duration), self.stagger, self.exit_unit == "character", glyphs)
         for target in line.query("character", "ruby"):
             node = nodes[target.node_id]
             if not isinstance(node, TextObject) or not node.text.strip():
                 continue
-            for entering, kind, total in (
-                (True, self.entry, self.entry_duration),
-                (False, self.exit, self.exit_duration),
-            ):
-                if total <= 0:
+            rank = ranks[target.node_id]
+            if plan["scaleBorder"]:
+                inks = (nodes[name] for name in (target.node_id, *target.aliases))
+                paint_edits.scale(ink for ink in inks if isinstance(ink, TextObject))
+            if (releases := plan["releases"]) is not None:
+                glyph = glyph_layers.get(node.id)
+                backing = ((nodes[layer.id] for layer in (glyph.base.secondary, glyph.base.glow) if layer)
+                           if glyph else ())
+                paint_edits.release(releases[rank], (ink for ink in (node, *backing) if isinstance(ink, TextObject)))
+            if target.role == "ruby":
+                continue
+            for phase in plan["passes"]:
+                entering = phase["entering"]
+                kind = self.entry if entering else self.exit
+                birth, travel_duration = phase["clocks"][rank]
+                if phase["kind"] == "stretch":
+                    additions.setdefault(node.id, []).extend(_stretch_halo(
+                        node, target.em_size or node.font_size, target.center, f"{node.id}/{self.id}:halo:{kind}",
+                        entering, birth, travel_duration, self.shine or node.state.fill, phase["copies"],
+                    ))
                     continue
-                if kind in {"stretch_in", "stretch_out", "char_drip", "spin_flip"}:
-                    for alias in (target.node_id, *target.aliases):
-                        ink = nodes[alias]
-                        if isinstance(ink, TextObject):
-                            replacements[alias] = replace(ink, scale_border=True)
-                if not entering and kind in {"char_fade", "spin_flip"}:
-                    start = line.lifetime.end - total * (1 - self.stagger) + fade_offsets[target.node_id]
-                    glyph = glyph_layers.get(node.id)
-                    backing = (
-                        (nodes[layer.id] for layer in (glyph.base.secondary, glyph.base.glow) if layer)
-                        if glyph else ()
-                    )
-                    for ink in (node, *backing):
-                        if isinstance(ink, TextObject):
-                            replacements[ink.id] = _fade_underpaint(replacements.get(ink.id, ink), start)
-                    continue
-                if kind in {"stretch_in", "stretch_out"}:
-                    if target.role == "ruby":
-                        continue
-                    peers = line.query(target.role)
-                    index = peers.index(target)
-                    start = (
-                        line.lifetime.start if entering else line.lifetime.end - total
-                    )
-                    birth = start + total * self.stagger * index / max(
-                        1, len(peers) - 1
-                    )
-                    additions.setdefault(node.id, []).extend(
-                        _stretch_halo(
-                            node,
-                            target.em_size or node.font_size,
-                            target.center,
-                            f"{node.id}/{self.id}:halo:{kind}",
-                            entering,
-                            birth,
-                            total * (1 - self.stagger),
-                            self.shine or node.state.fill,
-                        )
-                    )
-                    continue
-                if target.role == "ruby" or kind not in {"glow_in", "glow_out"}:
-                    continue
-                birth = line.lifetime.start if entering else line.lifetime.end - total
-                travel_duration = total * (1 - self.stagger)
-                for echo_index in (*range(-14, 0), *range(1, 15)):
+                for copy_index, opacity in phase["copies"]:
+                    echo_index = int(copy_index)
                     distance = (target.em_size or node.font_size) * 0.12 * echo_index
-                    echo = replace(
+                    motion = glow_transition(entering, target.center, echo=distance)
+                    echo = edit_record(
                         node,
                         id=f"{node.id}/{self.id}:echo:{kind}:{echo_index}",
                         lifetime=Lifetime(birth, birth + travel_duration),
                         clock_start=birth,
-                        animations=(),
+                        animations=(AnimationClip(0, travel_duration, motion),) if type(node) is TextObject else (),
                         clip=None,
                         material=None,
                         reference=None,
                         layer=node.layer - 1,
-                        state=replace(
+                        state=edit_record(
                             node.state,
                             fill=self.shine or node.state.fill,
                             blur=0,
                             border=0,
                             shadow=Vec2(),
-                            opacity=0.82 ** abs(echo_index),
+                            opacity=opacity,
                         ),
                     )
-                    echo = echo.animate(
-                        glow_transition(entering, target.center, echo=distance),
-                        duration=travel_duration,
-                    )
+                    if type(node) is not TextObject:
+                        echo = echo.animate(motion, duration=travel_duration)
                     additions.setdefault(node.id, []).append(echo)
-        return _insert(line, additions, reserve=False, replacements=replacements)
+        return _insert(line, additions, reserve=False, replacements=paint_edits.apply())
+
+    def _scanline_row(
+        self, line: LyricLine, glyphs: tuple[tuple[LyricTarget, PositionedText, int, Box], ...],
+        painted: dict[str, SceneObject], transformed: bool,
+    ) -> _core.ScanlineRow:
+        row, _ = line.layout._timing_highlights(wipe=True, reading_units=self.ruby_reading_units, reverse=self.reverse_wipe)
+        units: list[dict[str, object]] = []
+        for unit, clock in zip(line.layout.lyrics.units, row, strict=True):
+            text = line.layout.body.source.text[unit.start:unit.end]
+            units.append({
+                "active": bool(text.strip()) or any(b > a for a, b, _, _ in clock["parts"]),
+                "reading_only": self.ruby_scanline == "reading" and all(s.ruby for s in unit.segments)
+                                and any(s.ruby and s.ruby.source.text.strip() for s in unit.segments),
+                "end": unit.segments[-1].timing.end if unit.segments else 0.,
+            })
+        cells: list[dict[str, object]] = []
+        for target, glyph, unit_index, box in glyphs:
+            reading = target.role == "ruby"
+            parts = row[unit_index]["parts"]
+            if reading:
+                note = target._reading_span or target.timing[0]
+                parts = [(note.start, note.end, 0., 1.)]
+            if reading and transformed:
+                advance = glyph._font_advance
+                box = edit_record(box, left=glyph.object.state.position.x, width=glyph.bounds.width if advance is None else advance)
+            clip = painted[target.node_id].clip
+            if isinstance(clip, _SweepClip) and clip.slope:
+                unit = line.layout.lyrics.units[unit_index]
+                box = _tilted_sweep_bounds(box, glyph, clip.slope, clip.pivot_y,
+                                           single=not reading and unit.start == glyph.start and unit.end == glyph.end)
+            cells.append({
+                "unit": unit_index, "reading": reading, "axis": (box.left, box.width), "delay": target.delay,
+                "parts": parts,
+                "notes": [(s.start, s.end) for s in target._visual_timing()],
+            })
+        return _core.ScanlineRow(units, cells, reverse=self.reverse_wipe, transformed=transformed)
 
     def _ornaments(self, line: LyricLine, nodes: dict[str, SceneObject],
                    pulses_by_target: dict[str, tuple[_HighlightPulse, ...]], band_start: float | None,
@@ -1947,7 +1496,7 @@ class KaraokeEffects:
             "glow_out",
             "stretch_in",
             "stretch_out",
-            *_TRANSITION_COUNTS,
+            *_PARTICLE_TRANSITIONS,
         }
         if self.entry in transition_kinds or self.exit in transition_kinds | {"char_fade"}:
             if line._at_placement is None:
@@ -1964,83 +1513,17 @@ class KaraokeEffects:
         # The front follows glyph motion. Studio flashes the original measured outline.
         aliases: dict[str, list[str]] = {}
         painted_nodes = {n.id: n for n in _walk(line)} if "scanline" in self.highlight else {}
-        replacements: dict[str, TextObject] = {}
+        paint_edits = GlyphPaintEdits()
         glyphs = tuple(line._glyph_regions(automatic=True))
         # At unit boundaries the moving band can still intersect ink on either side.
         # Use the nearest edge glyph's measured sweep when tracking across added spacing.
         # Body notes share one front. Each annotated unit has its own reading front.
-        reading_slots = {
-            target.node_id: (unit, slot)
-            for slot, (target, _, unit, _) in enumerate(glyphs)
-            if target.role == "ruby"
-        }
-        reading_only_units = {
-            i for i, u in enumerate(line.layout.lyrics.units)
-            if self.ruby_scanline == "reading" and u.segments
-            and all(s.ruby is not None for s in u.segments)
-            and any(s.ruby and s.ruby.source.text.strip() for s in u.segments)
-        }
-        edges: dict[int | None, dict[int, tuple[tuple[_Sweep, ...], tuple[_Sweep, ...]]]] = {}
-        sweeps: dict[str, tuple[_Sweep, ...]] = {}
         transformed_band = self.highlight in {"utopia_scanline", "zoom_pulse_scanline"}
-        if "scanline" in self.highlight:
-            intervals: dict[int | None, set[tuple[float, float]]] = {}
-            reading_ends: dict[int, float] = {}
-            for target, _, unit, _ in glyphs:
-                group, _slot = reading_slots.get(target.node_id, (None, unit))
-                spans = target._visual_timing()
-                intervals.setdefault(group, set()).update(
-                    (s.start + target.delay, s.end + target.delay) for s in spans if s.end > s.start
-                )
-                if group is not None:
-                    reading_ends[group] = line.layout.lyrics.units[unit].segments[-1].timing.end + target.delay
-            clocks = {g: _front_clock(notes, reading_ends.get(g) if g is not None else None)
-                      for g, notes in intervals.items()}
-            body_clocks = {
-                i: line.layout._body_wipe(unit, reading_units=self.ruby_reading_units, reverse=self.reverse_wipe)
-                for i, unit in enumerate(line.layout.lyrics.units)
-            }
-            # A zero-duration space separates words on the page but contributes
-            # no highlight endpoint. Keep the last timed word for the handoff frame.
-            previous_body_slots: list[int] = []
-            previous_slot = -1
-            for slot, lyric in enumerate(line.layout.lyrics.units):
-                previous_body_slots.append(previous_slot)
-                text = line.layout.body.source.text[lyric.start:lyric.end]
-                if text.strip() or any(s.end > s.start for s, _, _ in body_clocks[slot]):
-                    previous_slot = slot
-            for target, glyph, unit, box in glyphs:
-                group, slot = reading_slots.get(target.node_id, (None, unit))
-                track = edges.setdefault(group, {})
-                body = group is None
-                previous = track.get(previous_body_slots[slot]) if body and not self.reverse_wipe else None
-                clock = body_clocks[unit] if body else ((target._reading_span or target.timing[0], 0, 1),)
-                first_note, releases = clocks[group]
-                if not body and transformed_band:
-                    # The animated painter sweeps each reading fragment across its font
-                    # advance and draws its strip strictly inside that fragment's note.
-                    advance = glyph._font_advance
-                    box = replace(box, left=glyph.object.state.position.x,
-                                  width=glyph.bounds.width if advance is None else advance)
-                    first_note, releases = clock[0][0].start + target.delay, {}
-                clip = painted_nodes[target.node_id].clip
-                if isinstance(clip, _SweepClip) and clip.slope:
-                    source = line.layout.lyrics.units[unit]
-                    box = _tilted_sweep_bounds(
-                        box, glyph, clip.slope, clip.pivot_y,
-                        single=body and source.start == glyph.start and source.end == glyph.end,
-                    )
-                passes = _sweeps(clock, target.delay, box,
-                                 previous[1] if previous else (),
-                                 first_note, releases,
-                                 first_pixel=0.5 if body else 0.0, reverse=self.reverse_wipe)
-                sweeps[target.node_id] = () if body and unit in reading_only_units else passes
-                first, _ = track.get(slot, (passes, passes))
-                track[slot] = first, passes
+        scanline = self._scanline_row(line, glyphs, painted_nodes, transformed_band) if painted_nodes else None
         band_width, band_softness = self._scanline_dimensions(line.layout.script_height)
-        reading_hosts = _character_hosts(line) if reading_slots and "scanline" in self.highlight else {}
+        reading_hosts = _character_hosts(line) if scanline and line.layout.ruby else {}
         run_spans = _scanline_run_spans(line) if "scanline" in self.highlight else {}
-        for target, glyph, unit, _ in glyphs:
+        for slot, (target, glyph, unit, _) in enumerate(glyphs):
             node = nodes[target.node_id]
             if not isinstance(node, TextObject) or not node.text.strip():
                 continue
@@ -2070,7 +1553,7 @@ class KaraokeEffects:
                     field = _scanline_brush(self.material, target, span, highlight_material)
                     if isinstance(field, LinearGradient):
                         material = _brighten_gradient(field, self.scanline_brightness)
-            if "scanline" in self.highlight:
+            if scanline is not None:
                 if isinstance(band_width, PaintInput):
                     assert band_width.control is not None and band_width.control.bounds is not None
                     width = band_width.control.bounds[1]
@@ -2092,132 +1575,83 @@ class KaraokeEffects:
                     if glyph_paint and glyph_paint.highlights else None
                 )
                 rims = _hard_rims(glyph_paint, node.state.border, painted_nodes)
-                # The repaint uses the host pen. A soft adjustment only changes
-                # pixels covered by both that pen and the original reading.
-                band_node = node
-                inside_reading = False
+                host_pens = None
                 if target.role == "ruby":
                     host = nodes[reading_hosts[target.node_id].node_id]
                     border = host.state.border
-                    if self.scanline_mode == "color":
-                        host_rims = _hard_rims(glyph_layers.get(host.id), border, painted_nodes)
-                        after, before = (rim.state.border if rim else border for rim in host_rims)
-                        if before == after:
-                            # Qt tests nonzero antialiased coverage. Allow half a
-                            # pixel of fringe, leaving a full pixel of opaque ink.
-                            reading_border = min(
-                                rim.state.border if rim and rim.state.opacity == 1 else node.state.border
-                                for rim in rims
-                            )
-                            inside_reading = (
-                                softness > 0 and node.state.opacity == 1 and before + 1.5 <= reading_border
-                            )
-                            if softness == 0 or inside_reading:
-                                border = before + (0.5 if inside_reading else 0)
-                                rims = (None, None)
-                    if softness == 0 or inside_reading:
-                        band_node = replace(node, state=replace(node.state, border=border))
-                pad = max((band_node.state.border, *(r.state.border for r in rims if r))) + 2
-                # During a pulse Studio repaints only the height of the transformed fill.
-                vertical_pad = 0 if transformed_band else pad
-                top = (ink.top - glyph.bounds.top) / scale.y - vertical_pad
-                bottom = (ink.top + ink.height - glyph.bounds.top) / scale.y + vertical_pad
-                movements = list(sweeps[target.node_id])
-                group, slot = reading_slots.get(target.node_id, (None, unit))
-                reach = width / 2 + pad * scale.x
+                    host_rims = (_hard_rims(glyph_layers.get(host.id), border, painted_nodes)
+                                 if self.scanline_mode == "color" else (None, None))
+                    host_pens = (border, host_rims[0].state.border if host_rims[0] else border,
+                                 host_rims[1].state.border if host_rims[1] else border)
+                sides = ((highlight_piece, base) if isinstance(highlight_piece, TextObject)
+                         and isinstance(base, TextObject) else None)
+                keyed_pair = sides is not None and all(isinstance(piece.clip, RectangleClip)
+                    and isinstance(piece.clip.deform, RectangleKeyframes) for piece in sides)
+                rim_brush = material if self.scanline_mode == "color" else None
+                style = _core.scanline_paint(
+                    mode=self.scanline_mode, brightness=self.scanline_brightness, border=node.state.border,
+                    opacity=node.state.opacity, rims=tuple((r.state.border, r.state.opacity) if r else None for r in rims),
+                    host=host_pens, feather=widths[glyph.object.font_size], softness=softness, keyed_pair=keyed_pair,
+                    face_compatible=keyed_pair and sides is not None and _compatible_brushes(
+                        sides[0].material, sides[1].material, material, before_material,
+                    ),
+                    rim_compatible=rim_brush is None or _compatible_brushes(rim_brush), solid_rim=rim_brush is None,
+                    solid_face=material is None and before_material is None, adjustable=self._adjustable_scanline_geometry,
+                    shader=self._shader_scanline, transformed=transformed_band,
+                )
                 slope, pivot_y = (base.clip.slope, base.clip.pivot_y) if isinstance(base.clip, _SweepClip) else (0.0, 0.0)
-                band_ink = _tilted_sweep_bounds(ink, glyph, slope, pivot_y)
-                neighbors = edges[group].items() if group is None or not transformed_band else ()
-                for other, (first, last) in neighbors:
-                    if other == slot or (group is None and other in reading_only_units):
-                        continue
-                    for sweep in last if other < slot else first:
-                        overlap = sweep.intersect(band_ink.left - reach, band_ink.right + reach)
-                        if overlap is not None:
-                            movements.append(overlap)
-                if band_start is not None:
-                    movements = [s.after(band_start) for s in movements if s.end > band_start]
-                paths = tuple(
-                    tuple(
-                        (
-                            local_seconds(t, node.time_origin),
-                            (x - glyph.object.state.position.x) / scale.x,
-                        )
-                        for t, x in path
-                    )
-                    for path in _front_paths(movements)
+                top, bottom, plans, band_paths = scanline.paint(
+                    slot, (ink.left, ink.top, ink.width, ink.height), glyph.bounds.top, glyph.object.state.position,
+                    scale, slope, pivot_y, node.time_origin, width, style, band_start,
+                    (p.band_parameters() for p in pulses_by_target.get(target.node_id, ())),
                 )
-                layers: list[_ScanlineLayer] = []
-                native_pass = (
-                    not widths[glyph.object.font_size]
-                    and all(a[-1][0] < b[0][0] for a, b in pairwise(paths))
-                    and not (
-                        self.scanline_mode == "brighten"
-                        and self.scanline_brightness == 0
-                    )
-                )
-                sides = None
-                if (
-                    native_pass
-                    and isinstance(base, TextObject)
-                    and isinstance(highlight_piece, TextObject)
-                    and all(
-                        isinstance(p.clip, RectangleClip)
-                        and isinstance(p.clip.deform, RectangleKeyframes)
-                        for p in (base, highlight_piece)
-                    )
-                ):
-                    if (
-                        softness > 0 and not inside_reading
-                        and _compatible_brushes(base.material, highlight_piece.material, material, before_material)
-                    ):
-                        sides = highlight_piece, base
-                    highlight_rim, waiting_rim = rims
-                    if highlight_rim and waiting_rim:
-                        brush = material if self.scanline_mode == "color" else None
-                        if _compatible_brushes(brush):
-                            layers.append(
-                                _ScanlineLayer(highlight_rim, brush, None, (highlight_rim, waiting_rim))
-                            )
-                layers.append(_ScanlineLayer(band_node, material, before_material, sides))
-                pulses = pulses_by_target.get(target.node_id, ())
-                band_paths = tuple(_band_path(p, scale.x, node.time_origin, pulses, width) for p in paths)
-                for layer in layers:
-                    strip_top, strip_bottom = top, bottom
-                    if not transformed_band and layer.sides:
-                        strip_top, strip_bottom = -65536, 65536
-                    tint_sides = bool(
-                        layer.sides and (softness > 0 or not transformed_band)
-                        and not self._adjustable_scanline_geometry
-                        and self.scanline_mode == "color"
-                        and layer.highlight_brush is None and layer.waiting_brush is None
-                    )
-                    if band_paths and ((tint_sides and softness > 0) or self._shader_scanline):
+                # A paired rim and face can paint the same path on the same rows.
+                # Their editable nodes can then refer to one immutable material.
+                shared_tints: dict[tuple[int, float, float], MaterialClip] = {}
+                for plan in plans if band_paths else ():
+                    if plan["rim"]:
+                        after_rim, waiting_rim = rims
+                        assert after_rim is not None and waiting_rim is not None
+                        layer = _ScanlineLayer(after_rim, rim_brush, None, (after_rim, waiting_rim))
+                    else:
+                        border = style["pen"]
+                        band_node = edit_record(node, state=edit_record(node.state, border=border)) if border is not None else node
+                        layer = _ScanlineLayer(band_node, material, before_material, sides if plan["paired"] else None)
+                    strip_top, strip_bottom = (-65536, 65536) if plan["fullHeight"] else (top, bottom)
+                    action = plan["action"]
+                    if action in ("tint", "overlay"):
+                        tint_sides = action == "tint"
                         assert self.scanline_color is not None
                         for index, path in enumerate(band_paths):
-                            start, stop = path[0][0], path[-1][0]
+                            start, stop = path.records[0], path.records[-3]
                             if stop <= start:
                                 continue
-                            tint = _ScanlineTint(
-                                _PaintTrack(tuple((t, x) for t, x, _ in path)),
-                                _PaintTrack(tuple((t, per_px) for t, _, per_px in path)),
-                                Vec2(1, slope), slope * pivot_y, self.scanline_color,
-                                band_width if isinstance(band_width, PaintInput) else width,
-                                band_softness if isinstance(band_softness, PaintInput) else softness,
-                                Vec2(strip_top, strip_bottom),
-                                self.scanline_strength, float(not tint_sides),
-                            )
+                            drawing = layer.drawing
+                            if not tint_sides and (drawing.lifetime.start >= drawing.time_origin + stop
+                                    or drawing.lifetime.end <= drawing.time_origin + start or strip_bottom <= strip_top):
+                                continue
+                            tint_key = (index, strip_top, strip_bottom)
+                            effect = shared_tints.get(tint_key) if tint_sides else None
+                            if effect is None:
+                                tint = _ScanlineTint(
+                                    _PaintTrack._from_data(path.front),
+                                    _PaintTrack._from_data(path.inverse_scale),
+                                    Vec2(1, slope), slope * pivot_y, self.scanline_color,
+                                    band_width if isinstance(band_width, PaintInput) else width,
+                                    band_softness if isinstance(band_softness, PaintInput) else softness,
+                                    Vec2(strip_top, strip_bottom),
+                                    self.scanline_strength, float(not tint_sides),
+                                )
+                                effect = MaterialClip(
+                                    effect=tint, target="all",
+                                    start=start if tint_sides else min(0, local_seconds(drawing.lifetime.start, drawing.time_origin)),
+                                    duration=stop - start if tint_sides else None,
+                                )
+                                if tint_sides:
+                                    shared_tints[tint_key] = effect
                             if tint_sides:
                                 assert layer.sides is not None
-                                effect = MaterialClip(effect=tint, start=start, duration=stop - start, target="all")
-                                for piece in layer.sides:
-                                    current = replacements.get(piece.id, piece)
-                                    replacements[piece.id] = replace(current, material_effects=(*current.material_effects, effect))
-                                continue
-                            drawing = layer.drawing
-                            if (drawing.lifetime.start >= drawing.time_origin + stop
-                                    or drawing.lifetime.end <= drawing.time_origin + start
-                                    or strip_bottom <= strip_top):
+                                paint_edits.tint(effect, layer.sides)
                                 continue
                             # Keep the host lifetime so later lyric bindings can
                             # animate this alias with the same clock as the glyph.
@@ -2227,37 +1661,27 @@ class KaraokeEffects:
                             gate = RectangleKeyframes((
                                 (start, empty), (start, bounds), (stop, bounds), (stop, empty),
                             ))
-                            overlay = replace(
+                            overlay = edit_record(
                                 drawing, id=f"{drawing.id}/{self.id}:front:{index}",
                                 animations=(), material=None, reference=None,
                                 clip=RectangleClip(*bounds, space="local", deform=gate),
                                 layer=drawing.layer + 2,
-                                material_effects=(MaterialClip(
-                                    effect=tint, target="all",
-                                    start=min(0, local_seconds(drawing.lifetime.start, drawing.time_origin)),
-                                ),),
-                                state=replace(drawing.state, blur=0, shadow=Vec2()),
+                                material_effects=(effect,),
+                                state=edit_record(drawing.state, blur=0, shadow=Vec2()),
                             )
                             additions.setdefault(drawing.id, []).append(overlay)
                             aliases.setdefault(target.id, []).append(overlay.id)
                         continue
-                    if band_paths and layer.sides and (not transformed_band or softness > 0):
+                    if action in ("outsideStrips", "cappedStrips"):
+                        assert layer.sides is not None
                         highlight, waiting = layer.sides
                         left_piece, right_piece = (waiting, highlight) if self.reverse_wipe else (highlight, waiting)
-                        for piece, offset, left in (
-                            (left_piece, -width / 2, True),
-                            (right_piece, width / 2, False),
-                        ):
-                            outside = _outside_front(piece, band_paths, offset, left=left)
-                            if transformed_band:
-                                # Studio only adjusts the transformed ink's height. Preserve the
-                                # unadjusted stroke above and below it using the same source wipe.
-                                for name, a, b in (("above", -65536, top), ("below", bottom, 65536)):
-                                    cap = _clip_rows(piece.copy(id=f"{piece.id}/scanline:{name}"), a, b)
-                                    additions.setdefault(piece.id, []).append(cap)
-                                    aliases.setdefault(target.id, []).append(cap.id)
-                                outside = _clip_rows(outside, top, bottom)
-                            replacements[piece.id] = outside
+                        cap_rows = (top, bottom) if action == "cappedStrips" else None
+                        for outside, caps in _outside_fronts(left_piece, right_piece, band_paths, width, cap_rows):
+                            if caps:
+                                additions.setdefault(outside.id, []).extend(caps)
+                                aliases.setdefault(target.id, []).extend(cap.id for cap in caps)
+                            paint_edits.substitute(outside)
                     for index, band_path in enumerate(band_paths):
                         for front in self._scanline(
                             layer, index, band_path, width, softness, strip_top, strip_bottom,
@@ -2281,10 +1705,6 @@ class KaraokeEffects:
                     continue
                 duration = end - onset
 
-                def flash(base: VisualState, p: float, width: float = pen, window: float = duration) -> VisualState:
-                    level = max(0, 1 - p * window / 0.24)
-                    return replace(base, opacity=0.85 * level, border=width * (0.5 + 0.3 * level))
-
                 copy = PathObject(
                     id=f"{node.id}/{self.id}:flash:{index}",
                     shader_paint=paint,
@@ -2293,22 +1713,19 @@ class KaraokeEffects:
                     origin=node.origin,
                     # Draw after this glyph's hard scanline and before foreground ornaments.
                     layer=node.layer + 2,
-                    state=replace(node.state, opacity=0, fill=self.shine or node.state.fill,
+                    state=edit_record(node.state, opacity=0, fill=self.shine or node.state.fill,
                                   outline=self.shine or node.state.outline, border=0, blur=0, shadow=Vec2()),
                     path=path,
                 ).animate(
-                    ShaderMotion(flash, frozenset({"opacity", "border"}), """
-                        float level=max(0.,1.-p*item(data+1)/0.24);
-                        alpha=0.85*level; pen=item(data)*(0.5+0.3*level);
-                    """,(pen,duration)),
+                    stroke_flash(pen, duration),
                     duration=duration,
                 )
                 additions.setdefault(node.id, []).append(copy)
-        result = _insert(line, additions, replacements=replacements)
+        result = _insert(line, additions, replacements=paint_edits.apply())
         return replace(
             result,
             targets=tuple(
-                replace(t, aliases=(*t.aliases, *aliases.get(t.id, ())))
+                edit_record(t, aliases=(*t.aliases, *aliases.get(t.id, ()))) if t.id in aliases or type(t) is not LyricTarget else t
                 for t in result.targets
             ),
         )

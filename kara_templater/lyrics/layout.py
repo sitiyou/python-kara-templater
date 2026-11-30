@@ -1,17 +1,20 @@
 """Document lyric binding: shared shaped body, scoped ruby and source anchors."""
 
-from collections.abc import Mapping
+from array import array
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from math import ceil, floor
+from functools import cached_property
 from typing import Literal
 
+from .. import _core
+from .._scene_records import edit_record
 from ..ass import Document, Line, Style
 from ..characters import LayoutCapabilityError
+from ..composition import Color
 from ..document_lyrics import DocumentLyrics, LyricUnit, RubyText
 from ..document_text import DocumentText, TimedTextSpan, _appearance
 from ..geometry import Box, Vec2, VectorPath, finite
-from ..path_geometry import flatten
-from ..scene import Lifetime, ObjectGroup
+from ..scene import Lifetime, ObjectGroup, TextObject
 from ..scene_animation import VisualState
 from ..sources import EventOrigin, SourceRef
 from ..text.layout import PositionedText, TextLayout, _layout_document_view, _union
@@ -41,23 +44,18 @@ class VectorGuide:
 
     def _place(self, item: PositionedText) -> PositionedText:
         node = item.object
-        baseline = Vec2(0, (item.baseline or 0) * node.state.scale.y)
+        baseline = (item.baseline or 0) * node.state.scale.y
         size = node.font_size if self.size is None else self.size
-        path = self.path.map(lambda point: point * size + baseline)
-        # The wipe follows the curve itself. Its Bézier handles can lie outside the ink.
-        points = tuple(p for contour in path.contours for p in flatten(contour, tolerance=0.1).points)
-        xmin, xmax = min(p.x for p in points), max(p.x for p in points)
-        ymin, ymax = min(p.y for p in points), max(p.y for p in points)
-        advance = max(1, round(self.advance * size))
+        path, (left, top, width, height, advance) = _core.place_guide(self.path, size, baseline, self.advance)
         pos = Vec2(item.bounds.left, node.state.position.y)
-        bounds = replace(item.bounds, width=advance)
+        bounds = edit_record(item.bounds, width=advance)
         measured = TextOutline(path, Box(0, 0, advance, bounds.height), item.fonts)
         drawing = _VectorGuideText(**vars(node), outline=measured)
-        return replace(
+        return edit_record(
             item,
-            object=replace(drawing, state=replace(node.state, position=pos, scale=Vec2(1, 1))),
+            object=edit_record(drawing, state=edit_record(node.state, position=pos, scale=Vec2(1, 1))),
             bounds=bounds,
-            ink_bounds=Box(pos.x + xmin, pos.y + ymin, xmax - xmin, ymax - ymin),
+            ink_bounds=Box(pos.x + left, pos.y + top, width, height),
         )
 
 
@@ -106,60 +104,84 @@ class LyricLayout:
     script_height: int = 1080
     _vertical: bool = False
 
-    def _body_wipe(
-        self, unit: LyricUnit, *, reading_units: bool, reverse: bool,
-    ) -> tuple[tuple[TimedTextSpan, float, float], ...]:
-        parts = unit._body_parts(reading_units=reading_units)
-        if (not reading_units or self._vertical or unit.end - unit.start < 2
-                or not any(s.ruby and s.ruby.source.text for s in unit.segments)
-                or len(unit._body_timing()) != 1):
-            return parts
-        glyphs = [c for c in self.body.characters if unit.start <= c.start and c.end <= unit.end]
-        if len(glyphs) < 2:
-            return parts
-        glyphs.sort(key=lambda c: c.bounds.center, reverse=reverse)
-        extent = self.body._sweep_bounds(unit.start, unit.end, glyphs[0])
-        if extent.width == 0:
-            return parts
-        # Studio sweeps each glyph's primary ink, then crosses its side bearing
-        # at the handoff. The offsets exclude clearance added after shaping.
-        slots: list[tuple[float, float]] = []
-        for glyph in glyphs:
-            box = self.body._sweep_bounds(glyph.start, glyph.end, glyph)
-            shift = glyphs[0]._gap_shift - glyph._gap_shift
-            x0, x1 = box.left + shift - extent.left, box.right + shift - extent.left
-            if reverse:
-                x0, x1 = extent.width - x1, extent.width - x0
-            left = max(slots[-1][1] if slots else 0.0, min(1.0, x0 / extent.width))
-            slots.append((left, max(left, min(1.0, x1 / extent.width))))
-        count = len(slots)
+    @cached_property
+    def _unit_cells(self) -> tuple[tuple[int, ...], tuple[tuple[bool, tuple[int, ...]], ...]]:
+        return _core.text_units(self.body._measured_cells, ((u.start, u.end) for u in self.lyrics.units))
 
-        def position(progress: float) -> float:
-            if progress == 0 or progress == 1:
-                return progress
-            # At the exact switch Studio still shows the outgoing release.
-            index = ceil(progress * count) - 1
-            left, right = slots[index]
-            return left + (right - left) * (progress * count - index)
+    def _target_plan(self) -> _core.TargetPlan:
+        def cells(row: TextLayout) -> list[tuple[object, ...]]:
+            result = []
+            for glyph in row.characters:
+                scale = glyph.layout_scale
+                assert scale is not None
+                box, ink = glyph.bounds, glyph.ink_bounds
+                result.append((glyph.object.id, glyph.start, glyph.end, glyph.object.state.position.x,
+                               (scale.x, scale.y), (box.left, box.top, box.width, box.height),
+                               (ink.left, ink.right) if ink and ink.width else None,
+                               glyph.source_style, bool(glyph.object.text.strip())))
+            return result
 
-        result = []
-        for span, a, b in parts:
-            duration = span.end - span.start
-            # Keep native linear ASS motion within each glyph. Only its handoff
-            # needs two additional poses, on the surrounding centiseconds.
-            times = {span.end}
-            for i in range(1, count):
-                if a <= i / count <= b and b > a:
-                    handoff = span.start + duration * (i / count - a) / (b - a)
-                    tick = floor(handoff * 100 + 1e-9)
-                    times.update(t for t in (tick / 100, (tick + 1) / 100) if span.start < t < span.end)
-            start, entry = span.start, position(a)
-            for end in sorted(times):
-                progress = b if end == span.end else a + (b - a) * (end - span.start) / duration
-                release = position(progress)
-                result.append((replace(span, start=start, end=end), entry, release))
-                start, entry = end, release
-        return tuple(result)
+        body = self.body
+        box = body.bounds
+        try:
+            return _core.lyric_line({
+                "id": body.id, "bounds": (box.left, box.top, box.width, box.height),
+                "timing": [(t.start, t.end) for t in body.timing], "body": cells(body),
+                "units": [((u.start, u.end), [(s.timing.start, s.timing.end) for s in u.segments])
+                          for u in self.lyrics.units],
+                "readings": [(r.unit_index, r.segment_index, r.body_start, cells(r.layout)) for r in self.ruby],
+                "cueEdge": body._cue_gradient_edge, "vertical": self._vertical, "length": len(body.source.text),
+            })
+        except ValueError as exc:
+            if "cluster" in str(exc):
+                raise LayoutCapabilityError(str(exc)) from exc
+            raise
+
+    @cached_property
+    def _timing_rows(self) -> dict[tuple[bool, bool, bool], list[_core.TimingUnit]]:
+        return {}
+
+    def _timing_highlights(
+        self, *, wipe: bool, reading_units: bool, reverse: bool,
+        colors: Mapping[tuple[int, int], Color] | None = None,
+    ) -> tuple[list[_core.TimingUnit], dict[tuple[int, int], Color]]:
+        key = wipe, reading_units, reverse
+        if colors is None and (cached := self._timing_rows.get(key)) is not None:
+            return cached, {}
+        units = self.lyrics.units
+        text = self.lyrics.body.text
+        visible = [(i, u.start, u.end) for i, u in enumerate(units) if u.segments and text[u.start:u.end].strip()]
+        if type(self.body).range_bounds is TextLayout.range_bounds:
+            boxes = self.body._measure_ranges(tuple((a, b, 0., None) for _, a, b in visible))
+        else:
+            boxes = tuple(self.body.range_bounds(a, b) for _, a, b in visible)
+        axes = {i: (b.top, b.top + b.height) if self._vertical else (b.left, b.right)
+                for (i, _, _), b in zip(visible, boxes, strict=True) if b.width > 0}
+        resolved = {}
+        declarations = []
+        for i, u in enumerate(units):
+            declaration: dict[str, object] = {
+                "range": (u.start, u.end), "repeat": u.repeat, "axis": axes.get(i),
+                "notes": [(s.timing.start, s.timing.end, s.ruby.source.text if s.ruby else None) for s in u.segments],
+            }
+            if colors and i in axes:
+                palette: list[int | None] = []
+                identities: dict[Color, int] = {}
+                for j in range(len(u.segments)):
+                    color = colors.get((i, j))
+                    if color is not None:
+                        resolved[i, j] = color
+                    palette.append(None if color is None else identities.setdefault(color, len(identities)))
+                declaration["colors"] = palette
+            declarations.append(declaration)
+        result = _core.timing_highlights({
+            "units": declarations, "length": len(self.body.source.text), "wipe": wipe, "readingUnits": reading_units,
+            "reverse": reverse, "vertical": self._vertical, "studio": self.body._studio_spacing,
+            "rightToLeft": self.body._right_to_left,
+        }, self.body._measured_cells)
+        if colors is None:
+            self._timing_rows[key] = result
+        return result, resolved
 
     def group(self, *, position: Vec2 | None = None) -> ObjectGroup:
         """Combine measured body and positioned ruby objects into an editable group."""
@@ -180,39 +202,35 @@ class LyricLayout:
         unit = self.lyrics.units[index]
         box = self.body.range_bounds(unit.start, unit.end)
         pivot = Vec2(box.center, box.middle)
-        objects = [
-            item.object
-            for item in self.body.characters
-            if item.start >= unit.start and item.end <= unit.end
-        ]
+        objects = [self.body.characters[i].object for i in self._unit_cells[1][index][1]]
         objects.extend(
             item.object
             for ruby in self.ruby
             if ruby.unit_index == index
             for item in ruby.layout.characters
         )
+        return self._place_unit(f"{self.body.id}/unit:{index}", pivot, objects)
+
+    def _place_unit(self, name: str, pivot: Vec2, objects: list[TextObject]) -> ObjectGroup:
+        offset = Vec2() - pivot
         return ObjectGroup(
-            id=f"{self.body.id}/unit:{index}",
-            lifetime=self.body.lifetime,
-            state=VisualState(position=pivot),
-            children=tuple(
-                obj.copy(id=obj.id, offset=Vec2() - pivot) for obj in objects
-            ),
+            id=name, lifetime=self.body.lifetime, state=VisualState(position=pivot),
+            children=tuple(obj.copy(id=obj.id, offset=offset) for obj in objects),
         )
 
 
 def _shift(item: PositionedText, dx: float, dy: float = 0) -> PositionedText:
     if dx == 0 and dy == 0:
         return item
-    return replace(
+    return edit_record(
         item,
         object=item.object.copy(id=item.object.id, offset=Vec2(dx, dy)),
-        bounds=replace(
+        bounds=edit_record(
             item.bounds, left=item.bounds.left + dx, top=item.bounds.top + dy
         ),
         ink_bounds=None
         if item.ink_bounds is None
-        else replace(
+        else edit_record(
             item.ink_bounds,
             left=item.ink_bounds.left + dx,
             top=item.ink_bounds.top + dy,
@@ -234,146 +252,51 @@ def _place_guides(layout: TextLayout, guides: Mapping[str, VectorGuide]) -> Text
     return replace(layout, characters=tuple(items), bounds=_union(tuple(item.bounds for item in items)))
 
 
-def _rtl_cells(layout: TextLayout, axis: float) -> TextLayout:
-    """Reflect cell centers across the line, keeping each shaped glyph upright."""
-    characters = tuple(
-        replace(_shift(item, 2 * (axis - item.bounds.center)), _gap_shift=-item._gap_shift)
-        for item in layout.characters
-    )
-    return replace(layout, characters=characters, _right_to_left=True,
-                   bounds=replace(layout.bounds, left=2 * axis - layout.bounds.right))
-
-
-def _studio_cells(layout: TextLayout, settings: StudioSpacing) -> TextLayout:
-    """Measure N3 character cells around the ink of each already-shaped cluster."""
-    x = layout.bounds.left
-    characters = []
-    for item in layout.characters:
-        ink = item.ink_bounds
-        scale = item.object.state.scale.x
-        spacing = item.object.spacing * scale
-        edge = round(2 * item.object.state.border)
-        advance = max(1, round(item.bounds.width - spacing))
-        if ink is None:
-            em = round(item.em_size * scale)
-            percent = settings.space_width_percent
-            width = em * percent // 100 if item.object.text == " " else em * percent * 25 // 1000 + edge
-            dx = x - item.bounds.left
-        else:
-            # A single glyph's pixel bearings include any partial overhang.
-            # Studio falls back to truncating path bounds for a shaped cluster.
-            bearing = floor if len(item.object.text) == 1 else int
-            left = bearing(ink.left - item.bounds.left)
-            right = bearing(advance - (ink.right - item.bounds.left))
-            if not settings.allow_biting:
-                left, right = max(left, 0), max(right, 0)
-            ink_width = int(ink.width)
-            width = max(0, int(ink_width * (advance + left + right) / advance)) + edge
-            dx = x + int(ink_width * left / advance) + edge / 2 - ink.left
-        placed = _shift(item, dx)
-        bounds = replace(item.bounds, left=x, width=width)
-        characters.append(replace(placed, bounds=bounds, _font_advance=advance))
-        x += max(0, width + spacing)
-    return replace(
-        layout, characters=tuple(characters), _studio_spacing=True,
-        bounds=_union(tuple(c.bounds for c in characters)),
-    )
-
-
-def _clear_outlines(
-    items: tuple[PositionedText, ...],
-    gap: float | None,
-    reserved_border: float,
-    right_to_left: bool,
-    secondary_width: float = 0,
+def _position_cells(
+    items: tuple[PositionedText, ...], start: float, studio: StudioSpacing | None,
+    gap: float | None = None, reserved: float = 0., rtl: bool = False, secondary: float = 0.,
 ) -> tuple[PositionedText, ...]:
-    if gap is None:
+    if studio is None and gap is None:
         return items
-    shift = 0.0
-    previous_edge: float | None = None
-    previous_border = 0.0
-    characters = []
+    batch = array("d")
     for item in items:
         ink = item.ink_bounds
-        if ink is not None:
-            if right_to_left:
-                # The cell will move across the row but the ink stays upright.
-                ink = replace(ink, left=2 * item.bounds.center - ink.right)
-            border = max(reserved_border, item.object.state.border + secondary_width)
-            if previous_edge is not None and (border or previous_border):
-                shift = max(shift, previous_edge + gap - (ink.left - border))
-            previous_border = border
-            previous_edge = ink.right + border + shift
-        characters.append(
-            replace(_shift(item, shift), _gap_shift=shift) if shift else item
-        )
+        obj = item.object
+        batch.extend((item.bounds.left, item.bounds.width, ink.left if ink else 0.,
+                      ink.width if ink else 0., ink is not None, item.em_size * obj.state.scale.x,
+                      obj.spacing * obj.state.scale.x, obj.state.border,
+                      0 if obj.text == " " else 1 if len(obj.text) == 1 else 2))
+    positions = _core.glyph_cells(batch, start, studio.space_width_percent if studio else 0,
+                                  bool(studio and studio.allow_biting), gap if gap is not None else -1.,
+                                  reserved, secondary, rtl)
+    characters = []
+    for i, item in enumerate(items):
+        left, width, dx, clearance, advance = positions[i * 5:i * 5 + 5]
+        placed = _shift(_shift(item, dx), clearance)
+        if studio is not None:
+            placed = edit_record(placed, bounds=edit_record(item.bounds, left=left, width=width),
+                             _font_advance=advance, _gap_shift=clearance or item._gap_shift)
+        elif clearance:
+            placed = edit_record(placed, _gap_shift=clearance)
+        characters.append(placed)
     return tuple(characters)
 
 
-def _reading_row(
-    readings: list[TextLayout], gap: float | None,
-    reserved_border: float, right_to_left: bool, secondary_width: float,
-) -> list[TextLayout]:
-    """Apply outline clearance across all timing fragments of a horizontal annotation."""
-    cells: list[PositionedText] = []
-    cursor = 0.0
-    for reading in readings:
-        cells.extend(_shift(c, cursor) for c in reading.characters)
-        cursor += reading.bounds.width
-    cells_with_clearance = _clear_outlines(tuple(cells), gap, reserved_border, right_to_left, secondary_width)
-    result: list[TextLayout] = []
-    start = 0
-    for reading in readings:
-        end = start + len(reading.characters)
-        group = cells_with_clearance[start:end]
-        result.append(replace(reading, characters=group, bounds=_union(tuple(c.bounds for c in group))))
-        start = end
-    return result
-
-
-def _optical_center(
-    items: tuple[PositionedText, ...], *, toward_top: bool, right_to_left: bool,
-) -> float:
-    """Measure the ink's optical center at the side facing the other row."""
-    boxes = []
-    for item in items:
-        ink = item.ink_bounds
-        if ink is None:
-            continue
-        dx = 0.0
-        if item._italic:
-            scale = item.layout_scale
-            assert scale is not None
-            # Native synthetic italics lean 0.2 em per em of rise. Use the
-            # same optical estimate for already italic faces.
-            dx = (0.1 if toward_top else -0.1) * ink.height * scale.x / scale.y
-        if right_to_left:
-            # Place in logical order before the cell positions are reflected.
-            dx = 2 * (item.bounds.center - ink.center) - dx
-        boxes.append(replace(ink, left=ink.left + dx))
-    return _union(tuple(boxes) or tuple(item.bounds for item in items)).center
+def _cell_layout(layout: TextLayout, studio: StudioSpacing | None, gap: float | None = None,
+                 reserved: float = 0., rtl: bool = False, secondary: float = 0.) -> TextLayout:
+    items = _position_cells(layout.characters, layout.bounds.left, studio, gap, reserved, rtl, secondary)
+    return replace(layout, characters=items, _studio_spacing=layout._studio_spacing or studio is not None,
+                   bounds=_union(tuple(c.bounds for c in items)))
 
 
 def _move(layout: TextLayout, dx: float, dy: float) -> TextLayout:
     return replace(
         layout,
         characters=tuple(_shift(item, dx, dy) for item in layout.characters),
-        bounds=replace(
+        bounds=edit_record(
             layout.bounds, left=layout.bounds.left + dx, top=layout.bounds.top + dy
         ),
     )
-
-
-def _baseline(item: PositionedText) -> float:
-    return item.bounds.top + (item.baseline or 0) * item.object.state.scale.y
-
-
-def _hard_ink(item: PositionedText, reserved: float, secondary: float) -> Box | None:
-    ink = item.ink_bounds
-    if ink is None:
-        return None
-    edge = max(reserved, item.object.state.border + secondary)
-    return Box(ink.left - edge, ink.top - edge, ink.width + 2 * edge, ink.height + 2 * edge)
 
 
 def _after_onset(start: float, display_end: float) -> float:
@@ -392,30 +315,10 @@ def _reading_intervals(
         end = spans[0].end if len(spans) == 1 else source.end
         return (replace(source, start=end, end=end, start_offset=0, end_offset=len(layout.source.text)),)
     clusters = layout.characters
-    count = len(clusters)
-    start_ms, end_ms = round(1000 * source.start), round(1000 * source.end)
-    cuts = [
-        source.start,
-        *(
-            max(
-                source.start,
-                min(source.end, (start_ms + (end_ms - start_ms) * i // count) / 1000),
-            )
-            for i in range(1, count)
-        ),
-        source.end,
-    ]
-    # The first visual segment is still waiting at its exact onset in Studio.
-    # Interior zero-duration checkpoints take effect immediately.
     onset = next((s.timing.start for s in unit.segments if s.ruby and s.ruby.source.text.strip()), None)
-    intervals = []
-    for i, glyph in enumerate(clusters):
-        start, end = cuts[i:i + 2]
-        if start == end == onset:
-            start = end = _after_onset(start, layout.lifetime.end)
-        intervals.append(replace(source, start_offset=glyph.start, end_offset=glyph.end,
-                                 start=start, end=end))
-    return tuple(intervals)
+    clock = _core.reading_clock(source.start, source.end, len(clusters), onset, layout.lifetime.end)
+    return tuple(replace(source, start_offset=glyph.start, end_offset=glyph.end, start=start, end=end)
+                 for glyph, (start, end) in zip(clusters, clock, strict=True))
 
 
 def _ruby_style(styles: Mapping[str, Style], parent_name: str) -> Style:
@@ -501,6 +404,14 @@ def layout_document_lyrics(
     )
 
 
+def _body_origins(body: TextLayout, lyrics: DocumentLyrics, ranges: Iterable[tuple[int, int]]) -> TextLayout:
+    sources = tuple(SourceRef(body.id, ui) for ui in range(len(lyrics.units)))
+    return replace(body, characters=tuple(
+        edit_record(item, object=edit_record(item.object, origin=EventOrigin(sources[start:stop], "document lyric body")))
+        for item, (start, stop) in zip(body.characters, ranges, strict=True)
+    ))
+
+
 def layout_lyrics(
     document: Document,
     lyrics: DocumentLyrics,
@@ -555,6 +466,7 @@ def layout_lyrics(
 
     validate_text(lyrics.source)
     validate_text(lyrics.body)
+    source_length = len(lyrics.source.text)
     end = 0
     for unit in lyrics.units:
         if unit.start != end or unit.end < unit.start:
@@ -570,7 +482,7 @@ def layout_lyrics(
                 not 0
                 <= segment.source_start
                 <= segment.source_end
-                <= len(lyrics.source.text)
+                <= source_length
             ):
                 raise ValueError(f"{id}: timing source range lies outside source text")
             if segment.ruby is not None:
@@ -585,16 +497,15 @@ def layout_lyrics(
         raise ValueError("each vector guide marker must be one nonblank character")
     body = _layout_document_view(
         document, lyrics.body, record_index, id=id, display=display, timing=timing,
-        guide_markers=guide_symbols or (), palt=palt and not vertical,
+        guide_markers=guide_symbols or (), palt=palt and not vertical, text_origins=bool(guide_symbols),
     )
-    cells = StudioSpacing() if studio_spacing is True else studio_spacing
-    if cells and not vertical:
-        body = _studio_cells(body, cells)
+    cells = StudioSpacing() if studio_spacing is True else studio_spacing or None
+    if guide_symbols and not vertical and cells:
+        body = _cell_layout(body, cells)
     if guide_symbols and body.characters:
         body = _place_guides(body, guide_symbols)
-    if min_outline_gap is not None and not vertical:
-        body_cells = _clear_outlines(body.characters, min_outline_gap, reserved_border, right_to_left, secondary_width)
-        body = replace(body, characters=body_cells, bounds=_union(tuple(c.bounds for c in body_cells)))
+        if min_outline_gap is not None and not vertical:
+            body = _cell_layout(body, None, min_outline_gap, reserved_border, right_to_left, secondary_width)
     rubies: list[PositionedRuby] = []
     for ui, unit in enumerate(lyrics.units):
         for si, segment in enumerate(unit.segments):
@@ -606,7 +517,7 @@ def layout_lyrics(
                 ruby.source,
                 record_index,
                 id=f"{body.id}/ruby:{ui}:{si}",
-                palt=palt and not vertical,
+                palt=palt and not vertical, text_origins=False,
                 display=body.lifetime,
                 timing=(
                     replace(
@@ -616,194 +527,30 @@ def layout_lyrics(
                     ),
                 ),
             )
-            if cells and not vertical:
-                layout = _studio_cells(layout, cells)
-            origin = EventOrigin((SourceRef(body.id, ui, si),), "document ruby")
-            layout = replace(
-                layout,
-                characters=tuple(
-                    replace(item, object=replace(item.object, origin=origin))
-                    for item in layout.characters
-                ),
-            )
+            if vertical:
+                origin = EventOrigin((SourceRef(body.id, ui, si),), "document ruby")
+                layout = replace(
+                    layout,
+                    characters=tuple(
+                        edit_record(item, object=edit_record(item.object, origin=origin))
+                        for item in layout.characters
+                    ),
+                )
             rubies.append(PositionedRuby(ui, si, unit.start, unit.end, layout))
 
-    characters = [
-        replace(
-            item,
-            object=replace(
-                item.object,
-                origin=EventOrigin(
-                    tuple(
-                        SourceRef(body.id, ui)
-                        for ui, unit in enumerate(lyrics.units)
-                        if unit.start < item.end and unit.end > item.start
-                    ),
-                    "document lyric body",
-                ),
-            ),
-        )
-        for item in body.characters
-    ]
     if vertical:
         from .._vertical_lyrics import _vertical_from_font
 
-        measured = LyricLayout(
-            lyrics, replace(body, characters=tuple(characters)), tuple(rubies),
-            body.bounds, document.meta.res_y,
-        )
+        body = _body_origins(body, lyrics, _core.glyph_unit_ranges(
+            ((unit.start, unit.end) for unit in lyrics.units),
+            ((glyph.start, glyph.end) for glyph in body.characters),
+        ))
+        measured = LyricLayout(lyrics, body, tuple(rubies), body.bounds, document.meta.res_y)
         return _vertical_from_font(measured, ruby_gap)
 
-    # Consecutive unbroken ruby-bearing units share one run. Continuation ruby
-    # stays with its existing body unit, including explicit ruby breaks.
-    groups: list[list[LyricUnit]] = []
-    group_rubies: list[list[int]] = []
-    boundaries = {c.start for c in body.characters}
-    for ui, unit in enumerate(lyrics.units):
-        indices = [i for i, ruby in enumerate(rubies) if ruby.unit_index == ui]
-        first = next(
-            (
-                segment.ruby
-                for segment in unit.segments
-                if segment.ruby is not None and segment.ruby.source.text
-            ),
-            None,
-        )
-        join = bool(indices and groups and group_rubies[-1] and first and first.mode == "join")
-        # Adjacent bare syllables can share a single shaped cluster.
-        if not indices and groups and not group_rubies[-1] and unit.start not in boundaries:
-            join = True
-        if join:
-            groups[-1].append(unit)
-            group_rubies[-1].extend(indices)
-        else:
-            groups.append([unit])
-            group_rubies.append(indices)
-    common_baseline = None
-    if rubies and ruby_alignment == "line":
-        body_top = min((ink.top for item in body.characters
-                        if (ink := _hard_ink(item, reserved_border, secondary_width)) is not None),
-                       default=body.bounds.top)
-        ruby_descent = max((ink.top + ink.height - _baseline(item)
-                            for ruby in rubies for item in ruby.layout.characters
-                            if (ink := _hard_ink(item, reserved_border, secondary_width)) is not None),
-                           default=0.0)
-        common_baseline = body_top - ruby_gap - ruby_descent
+    from ._measured_rows import place_rows
 
-    shift = 0.0
-    spill: float | None = None
-    previous_right = 0.0
-    previous_ruby_right: float | None = None
-    previous_optical = False
-    for units, indices in zip(groups, group_rubies, strict=True):
-        start, end = units[0].start, units[-1].end
-        if start == end:
-            continue
-        box = body.range_bounds(start, end)
-        readings = [rubies[i].layout for i in indices]
-        readings = _reading_row(readings, min_outline_gap, reserved_border, right_to_left, secondary_width) if readings else []
-        width = _union(tuple(r.bounds for r in readings)).width
-        spillback = any(s.ruby and s.ruby.mode == "spill" for unit in units for s in unit.segments)
-        if spill is not None and spill > 0:
-            spill -= max(0.0, box.left - previous_right)
-        extra, offset, spill = _ruby_group(box.width, width, spillback, spill)
-        hosts = tuple(item for item in body.characters if start <= item.start and item.end <= end) if indices else ()
-        reading_items = tuple(item for reading in readings for item in reading.characters)
-        optical = 0 < width <= box.width and any(item._italic for item in (*hosts, *reading_items))
-        if optical:
-            body_center = _optical_center(hosts, toward_top=True, right_to_left=right_to_left)
-            reading_center = _optical_center(reading_items, toward_top=False, right_to_left=right_to_left)
-            offset = body_center - box.left - reading_center
-        shift += extra
-        if reading_items and min_outline_gap is not None:
-            inks = []
-            for item in reading_items:
-                ink = _hard_ink(item, reserved_border, secondary_width)
-                if ink is not None:
-                    inks.append(replace(ink, left=2 * item.bounds.center - ink.right) if right_to_left else ink)
-            if inks:
-                ink_box = _union(tuple(inks))
-                x = box.left + shift + offset
-                if previous_ruby_right is not None and (optical or previous_optical):
-                    clearance = max(0.0, previous_ruby_right + min_outline_gap - x - ink_box.left)
-                    shift += clearance
-                    x += clearance
-                previous_ruby_right = x + ink_box.right
-                previous_optical = optical
-        left = box.left + shift
-        previous_right = box.right
-        body_top = float("inf")
-        for i, item in enumerate(characters):
-            if start <= item.start and item.end <= end:
-                characters[i] = _shift(item, shift)
-                if common_baseline is None and indices and item.ink_bounds is not None:
-                    border = max(reserved_border, item.object.state.border + secondary_width)
-                    body_top = min(body_top, item.ink_bounds.top - border)
-            elif item.start < end and item.end > start:
-                raise LayoutCapabilityError(
-                    "ruby placement boundary splits a shaped cluster"
-                )
-        if not indices:
-            continue
-        if common_baseline is not None:
-            for index, reading in zip(indices, readings, strict=True):
-                cells = tuple(_shift(item, left + offset, common_baseline - _baseline(item))
-                              for item in reading.characters)
-                rubies[index] = replace(rubies[index], layout=replace(
-                    reading, characters=cells, bounds=_union(tuple(item.bounds for item in cells)),
-                ))
-            continue
-        if body_top == float("inf"):
-            body_top = box.top
-        # Align joined fragments as one row. Measure their lowest hard ink
-        # relative to a common layout-box bottom, including mixed font sizes.
-        reading_bottom = max(
-            (
-                item.ink_bounds.top
-                + item.ink_bounds.height
-                + max(reserved_border, item.object.state.border + secondary_width)
-                - reading.bounds.top
-                - reading.bounds.height
-                for reading in readings
-                for item in reading.characters
-                if item.ink_bounds is not None
-            ),
-            default=0.0,
-        )
-        row_bottom = body_top - ruby_gap - reading_bottom
-        for index, reading in zip(indices, readings, strict=True):
-            ruby = rubies[index]
-            moved = _move(reading, left + offset, row_bottom - reading.bounds.top - reading.bounds.height)
-            rubies[index] = replace(ruby, layout=moved)
-    body = replace(
-        body,
-        characters=tuple(characters),
-        bounds=_union(tuple(item.bounds for item in characters)),
-    )
-    if right_to_left:
-        axis = body.bounds.center
-        body = _rtl_cells(body, axis)
-        rubies = [replace(r, layout=_rtl_cells(r.layout, axis)) for r in rubies]
-    return LyricLayout(
-        lyrics,
-        body,
-        tuple(rubies),
-        _union((body.bounds, *(r.layout.bounds for r in rubies))),
-        document.meta.res_y,
-    )
-
-
-def _ruby_group(
-    body: float, reading: float, spillback: bool, previous: float | None,
-) -> tuple[float, float, float | None]:
-    """Return body shift, reading offset and carried spill, as in karaskel.do_furigana_layout."""
-    if not reading:
-        return 0, 0, previous - body if previous is not None and previous > 0 else None
-    shift = max(0.0, previous or 0.0)
-    excess = reading - body
-    if excess <= 0:
-        return shift, -excess / 2, excess / 2
-    if spillback:
-        # Lua distinguishes an absent spill from zero (a flush preceding annotation).
-        return shift + (excess / 2 if previous is not None else 0), -excess / 2, excess / 2
-    return shift, 0, excess
+    body, readings, bounds = place_rows(lyrics, body, rubies, studio=cells, body_spaced=bool(guide_symbols),
+                                        gap=min_outline_gap, reserved=reserved_border, secondary=secondary_width,
+                                        ruby_gap=ruby_gap, group_baseline=ruby_alignment == "group", rtl=right_to_left)
+    return LyricLayout(lyrics, body, readings, bounds, document.meta.res_y)

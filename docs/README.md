@@ -4,7 +4,7 @@ Build animated karaoke scenes from timed lyrics in Python, write custom material
 
 ## What kara-templater does
 
-`kara-templater` takes timed lyrics — typically an ASS file with `\k` syllable durations, optional ruby readings, and count-in markers — and turns them into animated karaoke overlays using Python. It measures actual font outlines with FreeType and HarfBuzz so wipes, ruby alignment, outlines, and decorations line up accurately with the rendered lettering.
+`kara-templater` takes timed lyrics — typically an ASS file with `\k` syllable durations, optional ruby readings, and count-in markers — and turns them into animated karaoke overlays using Python. The native renderer and its WebAssembly build share OpenType shaping, glyph outlines, lyric placement and Hook compilation. The JavaScript wrapper accepts timed lyrics with font bytes or a portable scene saved from Python. [Compile in a browser](output/hook.md#compile-in-a-browser)
 
 Naga validates WGSL material functions and translates them to GLSL. The shader can run in a WebGL 2 preview or be packaged with its textures as a libplacebo `.hook` for mpv and FFmpeg. Standard ASS export supports conventional subtitle players.
 

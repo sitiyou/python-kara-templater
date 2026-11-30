@@ -41,3 +41,5 @@ runtime-exception provisions where relevant.
 The bundled WGSL translator's locked Rust dependencies are documented in
 [wgsl/LICENSES.txt](wgsl/LICENSES.txt). Update the notices when the dependency
 lockfile changes.
+
+Additional native and WebAssembly scene core dependency notices are in [core/LICENSES.txt](core/LICENSES.txt).

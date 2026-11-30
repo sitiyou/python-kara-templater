@@ -252,3 +252,117 @@ def test_sampled_known_masks_budget_only_changing_sections_and_keep_resets(inver
     doc = Document.create(width=32, height=32)
     with pytest.raises(SceneCompileError, match="frame sampling"):
         Scene(doc).add(node).ass.compile()
+
+
+def test_packed_glyph_rectangles_retain_resets_and_editable_fields_across_pickle():
+    import pickle
+    from array import array
+
+    from kara_templater import _core
+
+    path = array("d", (.25, 2., .5, .5, 7., 1., .75, 12., .5))
+    strips = tuple(_core.scanline_strips(path, 5, 0, 2, 9, sides=True, same_coverage=False,
+                                        same_paint=False, reverse=True))
+    assert [(weight, paint, host) for weight, paint, host, _ in strips] == [(1, False, False), (1, True, True)]
+    track = RectangleKeyframes._from_records(strips[0][3])
+    for source in (track, pickle.loads(pickle.dumps(track))):
+        assert source.bounds_at(.25, before=True) == (0, 2, 0, 9)
+        assert source.bounds_at(.25) == (.75, 2, 2, 9)
+        assert source.bounds_at(.75, before=True) == (10.75, 2, 12, 9)
+        assert source.bounds_at(.75) == (0, 2, 0, 9)
+        assert replace(source) == RectangleKeyframes(source.keyframes)
+        assert source.breakpoints == (.25, .5, .75)
+    assert pickle.loads(pickle.dumps(track)).keyframes == track.keyframes
+
+
+def test_rectangle_from_older_packed_pickle_retains_reset_before_edits():
+    import pickle
+    from array import array
+
+    # Previous wheels saved a native-endian array as the only field of generated masks.
+    mask = object.__new__(RectangleKeyframes)
+    mask.__dict__["_records"] = array("d", (value for time, rect in curve().keyframes for value in (time, *rect)))
+    assert mask._time_range == (0., .6)
+    assert mask.bounds_at(.4, before=True) == (0., 0., 8., 12.)
+    restored = pickle.loads(pickle.dumps(mask))
+    assert restored._trim_end(.4).keyframes[-2:] == curve().keyframes[2:4]
+    assert replace(restored) == curve()
+
+
+def test_packed_definition_keys_precede_mask_bytes_and_keep_projection():
+    from struct import pack
+
+    from kara_templater import PreparedPortableScene, compile_scene_hook
+
+    keys = curve().keyframes
+    clip = {"space": "local", "bounds": [0, 0, 1, 1], "projection": [.25, 2.]}
+    scene = {"width": 32, "height": 32, "end": 1, "definitions": {"clips": [{**clip, "keys": keys}]},
+             "draws": [{"first": 0, "stop": 1, "clipRef": 0, "planes": [
+                 {"x": 0, "y": 0, "width": 2, "height": 2, "pixels": bytes((20, 111, 43, 252))}]}]}
+    expected = compile_scene_hook(scene)
+    data = b"".join(pack("<5d", t, *rect) for t, rect in keys)
+    packed = {**scene, "definitions": {"clips": [{**clip, "keyData": data}]}}
+    with PreparedPortableScene(packed) as prepared:
+        assert prepared.export_hook() == expected
+    with pytest.raises(ValueError):
+        compile_scene_hook({**scene, "definitions": {"clips": [{**clip, "keyData": data[:-1]}]}})
+
+
+def test_row_paint_edits_keep_alias_clocks_material_identity_and_original_nodes():
+    from kara_templater import MaterialClip, MaterialEffect, TextObject
+    from kara_templater.lyrics._glyph_paint import GlyphPaintEdits
+
+    mask = curve()
+    clip = RectangleClip(0, 0, 20, 20, deform=mask)
+    face = TextObject(id="face", text="a", lifetime=Lifetime(3, 4), clip=clip)
+    rim = replace(face, id="rim")
+    later = replace(face, id="later", clock_start=3.1)
+    tint = MaterialClip(effect=MaterialEffect())
+    edits = GlyphPaintEdits()
+    edits.tint(tint, (face, rim))
+    edits.release(3.55, [face, rim])
+    edits.scale([face, rim, later])
+    edits.substitute(replace(rim, filled=False))
+    edits.tint(tint, (face, rim))
+    edits.release(3.25, [face, rim, later])
+    inks = edits.apply()
+    assert inks["face"].material_effects == (tint, tint)
+    assert inks["face"].material_effects[0] is inks["rim"].material_effects[0] is tint
+    assert inks["rim"].material_effects == (tint,) and not inks["rim"].filled
+    def mask_of(ink: TextObject) -> RectangleKeyframes:
+        assert isinstance(ink.clip, RectangleClip) and isinstance(ink.clip.deform, RectangleKeyframes)
+        return ink.clip.deform
+
+    assert mask_of(inks["face"]) is mask_of(inks["rim"])
+    assert mask_of(inks["face"]) is not mask_of(inks["later"])
+    assert mask_of(inks["face"]).keyframes[-1][0] == .25
+    assert mask_of(inks["later"]).keyframes[-1][0] == .15
+    assert all(node.scale_border for node in inks.values())
+    assert mask_of(face) is mask and face.material_effects == () and not face.scale_border
+    invalid = GlyphPaintEdits()
+    invalid.release(4.5, [face])
+    with pytest.raises(ValueError, match="clip breakpoint outside object lifetime"):
+        invalid.apply()
+
+
+def test_row_paint_keeps_each_custom_ink_constructor_call():
+    from dataclasses import dataclass
+
+    from kara_templater import MaterialClip, MaterialEffect, TextObject
+    from kara_templater.lyrics._glyph_paint import GlyphPaintEdits
+
+    calls = []
+    @dataclass(frozen=True, kw_only=True)
+    class CustomInk(TextObject):
+        def __post_init__(self):
+            super().__post_init__()
+            calls.append(len(self.material_effects))
+
+    first = CustomInk(id="first", text="x", lifetime=Lifetime(1, 2))
+    other = replace(first, id="other")
+    tint = MaterialClip(effect=MaterialEffect())
+    edits = GlyphPaintEdits()
+    edits.tint(tint, (first, other))
+    edits.tint(tint, (other, first))
+    assert calls == [0, 0, 1, 1, 2, 2]
+    assert edits.apply()["first"].material_effects == (tint, tint)

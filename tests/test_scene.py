@@ -321,3 +321,21 @@ def test_native_event_with_missing_effect_column():
         .ass.compile()
     )
     assert len(Document.parse(compiled.document.dumps()).lines) == 3
+
+
+def test_scene_edits_rebuild_fields_and_keep_subclass_initialization():
+    original = text()
+    vars(original)["compiled"] = 1
+    del vars(original)["spacing"]  # Older instance using the class default.
+    moved = original.copy(id="moved", offset=Vec2(2, 3))
+    assert moved == replace(original, id="moved", state=replace(original.state, position=Vec2(2, 3)))
+    assert "compiled" not in vars(moved)
+    with pytest.raises(ValueError, match="nonempty id"):
+        original.copy(id="")
+
+    class NamedText(TextObject):
+        def __post_init__(self):
+            super().__post_init__()
+            object.__setattr__(self, "text", self.id)
+
+    assert NamedText(id="a", text="", lifetime=original.lifetime).copy(id="b").text == "b"
