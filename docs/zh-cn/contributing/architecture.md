@@ -103,7 +103,7 @@ Rust 为歌词目标的视觉子树和绘制别名建立索引。按角色、标
 
 Rust 将候选字形簇与整行整形结果逐个比对，验证字体回退、比例替代和连字能否独立绘制，并测量排版与墨迹范围，供歌词单元归属和扫色使用。原生端每次向 Rust 批量查询一段已塑形文字的控制点边界。两端共用同一套码点偏移和连字检查。
 
-`text/measurement.py`（`text_extents`）、`text/layout.py`（`layout_document_text`）和 `_metrics.py` 封装了 C++17 扩展 `_text_native`（`native/metrics.cpp`）。Fontconfig 和 FreeType 选择主字体和回退字体。Rust 核心按字体、文字系统与双向层级分段，通过 rustybuzz 塑形并跨行定位字形。Rust 在字体坐标中分解 TrueType 和 CFF 轮廓，缩放前生成模拟粗体。模拟斜体先做剪切，再按 1/64 脚本像素取整。桌面宿主使用 FreeType 和 HarfBuzz 测量旧式字体格式。Wasm 宿主可按优先级提供多个 OpenType 字体。`text_extents` 会为每一行含字形墨迹的排版框加上 `style.outline` 边距；落笔定位使用未加边距的前进宽度；轮廓查询（`text_geometry.py`）返回脚本坐标中的闭合轮廓。 每个解释器拥有独立的 Rust 字体注册表（`native/text/`），负责注册字体优先级、缓存系统匹配结果和选择回退字体。读取传统字体格式时，Rust 为双向文字分组、定位 HarfBuzz 字形并计算行度量。桌面扩展提供 FreeType、HarfBuzz、FriBidi 和 Fontconfig 接口，两条文字路径共用 `native/font-geometry/` 的 ASS 文本规范化、亚像素舍入和闭合轮廓编码。
+`text/measurement.py`（`text_extents`）、`text/layout.py`（`layout_document_text`）和 `_metrics.py` 直接调用纯 Rust 核心库（`native/core/`）。桌面端通过 `font/system.rs` 基于 `fontdb`（配合按目录修改时间校验的本地元数据缓存）解析系统字体，并在 `font/woff.rs` 中解码 WOFF 1.0 容器，无需任何 C 字体库依赖；解释器内注册的字体优先于系统字体，并支持按码点选择回退字体。Rust 核心按字体、文字系统与双向层级分段，通过 `rustybuzz`（按字体缓存 `ShapePlan`）塑形并跨行定位字形；在字体坐标中分解 TrueType 和 CFF 轮廓，缩放前生成模拟粗体，模拟斜体先做剪切，再按 1/64 脚本像素取整。`native/font-geometry/` 提供 ASS 文本规范化、亚像素舍入和闭合轮廓编码。Wasm 宿主可按优先级显式提供多个 OpenType 字体字节。`text_extents` 会为每一行含字形墨迹的排版框加上 `style.outline` 边距；落笔定位使用未加边距的前进宽度；轮廓查询（`text_geometry.py`）返回脚本坐标中的闭合轮廓。
 
 主字体在处理 ASS 换行、制表符和硬空格后，按首次出现的顺序返回缺少的 Unicode 码点。JavaScript 可通过 `face.missingCodePoints(text)` 查询。桌面宿主为这些码点查找系统字体和已注册字体。Rust 用选定字体的缺字符号计算字宽，需要轮廓时则报告缺失的源字符码点。
 

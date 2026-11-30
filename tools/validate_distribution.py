@@ -138,28 +138,23 @@ def validate(archive: Path, wheel: Path, output: Path, interpreter: str) -> None
     if mismatched:
         raise AssertionError(f"wheel modules differ from source archive: {mismatched}")
     extensions = [name for name in files if name.startswith("kara_templater/")
-                  and name.endswith((".so", ".pyd"))]
+                  and name.endswith((".so", ".pyd", ".dll", ".dylib"))]
     core = "kara_templater/kara_core.dll" if windows else "kara_templater/libkara_core.so"
     if core not in files:
         raise AssertionError(f"wheel is missing {core}")
     extensions = [name for name in extensions if name != core]
-    if len(extensions) != 1 or not extensions[0].startswith("kara_templater/_text_native."):
+    if extensions:
         raise AssertionError(f"unexpected wheel extensions: {extensions}")
-    compiler = "kara_templater/_kara_wgsl.exe" if windows else "kara_templater/_kara_wgsl"
-    if compiler not in files:
-        raise AssertionError(f"wheel is missing {compiler}")
     for relative in (
-        "native/metrics.cpp",
-        "native/text/src/lib.rs",
-        "native/text/api.h",
         "native/font-geometry/src/lib.rs",
         "native/core/src/hook_index.rs",
+        "native/core/src/font/system.rs",
         "native/core/Cargo.toml",
         "native/Cargo.lock",
         "native/core/src/lib.rs",
         "native/wgsl/Cargo.toml",
         "native/Cargo.toml",
-        "native/wgsl/src/main.rs",
+        "native/wgsl/src/lib.rs",
         "tests/fonts/KaraTestCJK.ttf",
         "tests/fonts/KaraTestMultiscript.ttf",
         "docs/getting-started.md",
@@ -204,7 +199,7 @@ def validate(archive: Path, wheel: Path, output: Path, interpreter: str) -> None
             str(python),
             "-I",
             "-c",
-            "import json,sys,kara_templater; from kara_templater import _text_native; print(json.dumps({'python':sys.version,'package':kara_templater.__file__,'native':_text_native.__file__}))",
+            "import json,sys,kara_templater; from kara_templater import _core; print(json.dumps({'python':sys.version,'package':kara_templater.__file__,'native':str(_core._lib._name)}))",
         ],
         cwd=check,
         env=environment,

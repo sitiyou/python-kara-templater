@@ -29,12 +29,12 @@ The source distribution includes Python and native C++/Rust sources, dependency 
 
 Native dependency notices live in `vendor/runtime-licenses/README.md` for Windows runtime DLLs and in the `core` and `wgsl` subdirectories for the Rust scene compiler and WGSL translator. Builds include these files directly without scanning the host; update them manually whenever you change native dependencies, the Windows DLL bundle, or `native/Cargo.lock`.
 
-## Platform wheel repair
+## Platform wheel packaging
 
-- **Linux**: wheels target `manylinux_2_28` on x86-64 using `auditwheel repair --plat manylinux_2_28_x86_64 --only-plat`. Host-linked system libraries (`libharfbuzz`, `libfribidi`, `libfontconfig`, `libfreetype`, `libglib-2.0`, `libgraphite2`, `libexpat`, `libz`, `libbz2`, `libpng16`, `libbrotli*`, and `libpcre2-8`) are deliberately excluded. Inspect the final wheel tags and document host runtime requirements; do not advertise an older manylinux floor.
-- **Windows**: builds use MSYS2 UCRT64, Meson, and `delvewheel repair --strip --no-mangle libharfbuzz-0.dll`. `libharfbuzz-0.dll` stays unmangled because of its FreeType dependency cycle; other bundled DLLs are name-mangled. CI runs runtime checks inside `cibuildwheel` (`pytest tests/test_wgsl_material.py` and CLI Hook export) and inspects each wheel for `_text_native.<abi>-win_amd64.pyd`, `_kara_wgsl.exe`, and `libharfbuzz-0.dll`. On a local Windows machine, verify DLL loading in a clean environment with UCRT64 and MSYS2 directories removed from `PATH`.
+- **Linux**: wheels target `py3-none-manylinux_2_28_x86_64` using `auditwheel repair --plat manylinux_2_28_x86_64 --only-plat`. `libkara_core.so` links only against the system C/math/unwind runtime (`libc`, `libm`, `libgcc_s`) with no third-party C libraries.
+- **Windows**: builds compile `kara_core.dll` with `-C target-feature=+crt-static` into a `py3-none-win_amd64` wheel without MSYS2 or extra runtime DLLs. CI runs runtime checks inside `cibuildwheel` (`pytest tests/test_wgsl_material.py` and CLI Hook export) and inspects the wheel for `kara_core.dll`.
 
-Review the fixed native dependency notices whenever you change repair flags or bundled libraries.
+Review the fixed native dependency notices whenever you change `native/Cargo.lock`.
 
 ## Isolated distribution verification
 
@@ -46,7 +46,7 @@ uv run python -m tools.validate_distribution path/to/source.tar.gz path/to/packa
 
 The output directory must not already exist. `tools.validate_distribution` performs these checks:
 
-1. Verifies wheel tags (Linux wheels must advertise only `manylinux_2_28_x86_64`), checks that `_text_native` and `_kara_wgsl` (`_kara_wgsl.exe` on Windows) are present, and confirms every `.py`, `.pyi`, and `py.typed` file matches the source archive byte-for-byte. On Windows, only the exact recognized `delvewheel` DLL bootstrap in `kara_templater/__init__.py` is stripped before comparison; arbitrary edits inside repair markers fail.
+1. Verifies wheel tags (Linux wheels must advertise only `manylinux_2_28_x86_64`), checks that `libkara_core.so` (`kara_core.dll` on Windows) is the sole native library, and confirms every `.py`, `.pyi`, and `py.typed` file matches the source archive byte-for-byte.
 2. Creates a fresh virtual environment, installs the wheel, copies `tests/`, `examples/`, `tools/`, `docs/`, and `skills/` without `kara_templater/`, and confirms imports load from the installed wheel.
 3. Runs `pytest tests`, `ty check tests/typing`, `tools.check_scene_types`, six runnable ASS and Hook examples, and four CLI workflows (default Hook, `--ass`, `--effect` builder, and `--effect` tracks).
 4. Checks output formats and writes logs plus `distribution-validation.json` under `build/`.

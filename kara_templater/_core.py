@@ -1692,6 +1692,54 @@ def positioned_path(data: bytes, alignment: int, limit: int) -> bytes:
     return _response(ptr, size.value)
 
 
+_lib.kara_system_add_font.argtypes = [ctypes.c_char_p, _size, ctypes.POINTER(_size)]
+_lib.kara_system_add_font.restype = _ptr
+_lib.kara_system_primary_face.argtypes = [ctypes.c_char_p, _size, _uint, _uint, _uint, ctypes.POINTER(_size)]
+_lib.kara_system_primary_face.restype = _ptr
+_lib.kara_system_fallbacks.argtypes = [ctypes.c_char_p, _size, _uint, _uint, _ptr, _size, ctypes.POINTER(_size)]
+_lib.kara_system_fallbacks.restype = _ptr
+
+
+def system_add_font(data: bytes) -> str:
+    size = _size()
+    ptr = _lib.kara_system_add_font(data, len(data), ctypes.byref(size))
+    return _response(ptr, size.value).decode()
+
+
+def system_primary_face(family: str, bold: bool, italic: bool, codepoint: int) -> tuple[str | bytes, int, str, str]:
+    raw = family.encode()
+    size = _size()
+    ptr = _lib.kara_system_primary_face(raw, len(raw), int(bold), int(italic), codepoint, ctypes.byref(size))
+    buf = _response(ptr, size.value)
+    kind = buf[0]
+    index, fam_len = unpack_from("<II", buf, 1)
+    pos = 9
+    fam = buf[pos : pos + fam_len].decode()
+    pos += fam_len
+    (style_len,) = unpack_from("<I", buf, pos)
+    pos += 4
+    style = buf[pos : pos + style_len].decode()
+    pos += style_len
+    (src_len,) = unpack_from("<I", buf, pos)
+    pos += 4
+    src_bytes = buf[pos : pos + src_len]
+    source: str | bytes = src_bytes if kind == 1 else src_bytes.decode()
+    return source, int(index), fam, style
+
+
+def system_fallback_selectors(family: str, bold: bool, italic: bool, codepoints: list[int]) -> dict[int, int]:
+    raw = family.encode()
+    count = len(codepoints)
+    arr = (_uint * count)(*codepoints) if count else None
+    size = _size()
+    ptr = _lib.kara_system_fallbacks(raw, len(raw), int(bold), int(italic), arr, count, ctypes.byref(size))
+    buf = _response(ptr, size.value)
+    if not count:
+        return {}
+    selected = unpack_from(f"<{count}I", buf)
+    return dict(zip(codepoints, selected, strict=True))
+
+
 _lib.kara_export_ass_track.argtypes = [ctypes.c_char_p, _size, ctypes.POINTER(_size), _ptr, _size, _size]
 _lib.kara_export_ass_track.restype = _ptr
 

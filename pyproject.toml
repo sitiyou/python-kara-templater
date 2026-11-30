@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=77", "meson>=1.3; sys_platform == 'win32'", "ninja>=1.11; sys_platform == 'win32'"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -38,7 +38,7 @@ testpaths = [
 ]
 
 [tool.cibuildwheel]
-build = ["cp3{12,13,14,15}-manylinux_x86_64", "cp3{12,13,14,15}-win_amd64"]
+build = ["cp312-manylinux_x86_64", "cp312-win_amd64"]
 test-sources = ["tests", "examples", "tools", "docs", "skills", "README.md", "LICENSE", "THIRD_PARTY.md", "pyproject.toml", "setup.py"]
 test-requires = ["pytest", "fonttools>=4.60", "setuptools>=77", "Pillow>=10", "ty==0.0.106"]
 test-command = "python -m pytest tests -v && python -m kara_templater examples/karaoke.ass output.hook"
@@ -46,22 +46,15 @@ test-command = "python -m pytest tests -v && python -m kara_templater examples/k
 [tool.cibuildwheel.linux]
 archs = ["x86_64"]
 manylinux-x86_64-image = "manylinux_2_28"
-repair-wheel-command = """auditwheel repair --plat manylinux_2_28_x86_64 --only-plat \\
-  --exclude 'libharfbuzz.so.*' --exclude 'libfribidi.so.*' \\
-  --exclude 'libfontconfig.so.*' --exclude 'libfreetype.so.*' \\
-  --exclude 'libglib-2.0.so.*' --exclude 'libgraphite2.so.*' \\
-  --exclude 'libexpat.so.*' --exclude 'libz.so.*' --exclude 'libbz2.so.*' \\
-  --exclude 'libpng16.so.*' --exclude 'libbrotlidec.so.*' \\
-  --exclude 'libbrotlicommon.so.*' --exclude 'libpcre2-8.so.*' \\
-  -w {dest_dir} {wheel}"""
+repair-wheel-command = "auditwheel repair --plat manylinux_2_28_x86_64 --only-plat -w {dest_dir} {wheel}"
 before-all = """dnf install -y epel-release && \\
-  dnf install -y pkgconf-pkg-config freetype-devel harfbuzz-devel fribidi-devel fontconfig-devel libpng-devel dejavu-sans-fonts dejavu-sans-mono-fonts google-noto-sans-cjk-ttc-fonts && \\
+  dnf install -y dejavu-sans-fonts dejavu-sans-mono-fonts google-noto-sans-cjk-ttc-fonts && \\
   curl -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.87.0 --no-modify-path"""
 environment = {PATH = "/root/.cargo/bin:$PATH"}
 
 [tool.cibuildwheel.windows]
 archs = ["AMD64"]
-repair-wheel-command = "delvewheel repair --strip --no-mangle libharfbuzz-0.dll -w {dest_dir} {wheel}"
+repair-wheel-command = ""
 
 # Keep library typing checks reproducible across local development and CI.
 [dependency-groups]

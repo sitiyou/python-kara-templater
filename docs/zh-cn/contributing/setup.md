@@ -4,13 +4,11 @@
 
 ## 前置条件
 
-从源码构建需要 Python 3.12 及以上版本、C++17 编译器，以及 Cargo 和 Rust 1.87 及以上版本：
+从源码构建只需要 Python 3.12 及以上版本，以及 Cargo 和 Rust 1.87 及以上版本：
 
-- **原生文本扩展**（`kara_templater._text_native`）：链接 `native/text/` 中的 Rust 桌面字体注册表和排版引擎，以及 FreeType、HarfBuzz、FriBidi 和 Fontconfig（构建 FreeType 与 Pillow 时还需要 `libpng`）。
-- **Rust 场景核心**（`native/core/`）负责歌词排程、分块时间索引、着色器翻译与 Hook 封装，Python 包会加载对应平台的动态库。
-- **内置 WGSL 翻译器**（`_kara_wgsl`）：从 `native/wgsl/` 中的锁定 Rust 工程编译而来，用于校验 WGSL 材质并转译为 GLSL，供浏览器预览和着色器播放使用。
+- **Rust 场景核心**（`native/core/`）：编译为单个平台动态库（`libkara_core.so`、`kara_core.dll` 或 `libkara_core.dylib`），无第三方 C 库依赖。它统一提供桌面系统字体发现（`fontdb`）、OpenType 塑形（`rustybuzz`）、轮廓提取（`fontdone`）、WGSL 到 GLSL 翻译（`native/wgsl/` / Naga）、歌词排程、分块时间索引与 Hook 封装。
 
-修复后的 Wheel 已经打包好 `_kara_wgsl` 和编译产物，下游用户无需安装 C++ 或 Rust 工具链。
+预构建的 `py3-none-<platform>` Wheel 已内置该 Rust 动态库，下游用户无需安装 Rust 或 C++ 工具链。
 
 ## WebAssembly
 
@@ -131,26 +129,21 @@ try {
 
 ## Linux 环境
 
-先安装 C/C++ 工具链、Python 头文件、`pkg-config`、原生开发库和预览字体。
+通过 `rustup` 安装 Rust 1.87 或更高版本（确保 Cargo 在 `PATH` 中），准备 Python 3.12+、标准 C 链接器（`cc`）和预览字体即可。不再需要安装 C 字体开发包（`libfreetype-dev`、`libharfbuzz-dev`、`libfribidi-dev` 或 `libfontconfig-dev`）。
 
 Debian 或 Ubuntu：
 
 ```sh
-sudo apt install build-essential python3-dev python3-venv pkg-config \
-  libfreetype-dev libharfbuzz-dev libfribidi-dev libfontconfig-dev \
-  libpng-dev fonts-dejavu-core fonts-noto-cjk
+sudo apt install build-essential python3-venv fonts-dejavu-core fonts-noto-cjk
 ```
 
 Arch Linux：
 
 ```sh
-sudo pacman -S --needed base-devel python python-pip pkgconf \
-  freetype2 harfbuzz fribidi fontconfig libpng ttf-dejavu noto-fonts-cjk
+sudo pacman -S --needed base-devel python python-pip ttf-dejavu noto-fonts-cjk
 ```
 
-通过 `rustup` 安装 Rust 1.87 或更高版本，并确保 Cargo 在 `PATH` 中（例如 `rustup default 1.87.0`）。不同发行版的包名可能略有差异，`setup.py` 通过 `pkg-config` 查找 `freetype2`、`harfbuzz`、`fribidi` 和 `fontconfig`。
-
-在仓库根目录创建虚拟环境并安装：
+通过 `rustup` 安装 Rust 1.87 或更高版本（例如 `rustup default 1.87.0`），随后在仓库根目录创建虚拟环境并安装：
 
 ```sh
 python -m venv .venv
@@ -159,38 +152,21 @@ python -m pip install .
 ```
 
 > [!NOTE]
-> 发布的 Linux Wheel 面向 x86-64 的 `manylinux_2_28`（要求 `glibc >= 2.28`，不支持 musl/Alpine），并且保持 FreeType、HarfBuzz、FriBidi、Fontconfig、`libpng` 和 C++ 运行时动态链接。在 Linux 上使用 Wheel 时，仍需单独安装这些系统库。
+> 发布的 Linux Wheel 为 `py3-none-manylinux_2_28_x86_64`（要求 `glibc >= 2.28`，不支持 musl/Alpine）。内置的 `libkara_core.so` 为纯 Rust 构建，只动态链接标准 C 运行时库（`libc`、`libm`、`libgcc_s`）。
 
 ## Windows 环境
 
-使用 x64 CPython 和 MSYS2 UCRT64 工具链。在 MSYS2 UCRT64 终端中运行：
+安装 x64 Python 3.12+ 与 Rust 1.87 或更高版本（`rustup default 1.87.0`，使用标准 `x86_64-pc-windows-msvc` 工具链）。`setup.py` 使用 `+crt-static` 构建 `kara_core.dll`，直接产出独立的 `py3-none-win_amd64` Wheel，无需额外打包第三方 DLL。
 
-```sh
-pacman -Syu
-pacman -S --needed mingw-w64-ucrt-x86_64-gcc \
-  mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-fontconfig \
-  mingw-w64-ucrt-x86_64-freetype mingw-w64-ucrt-x86_64-harfbuzz \
-  mingw-w64-ucrt-x86_64-fribidi
-```
-
-如果更新过程中提示重启终端，请先重启再继续。Meson 和 Ninja 会由 [pyproject.toml](../../../pyproject.toml) 中的构建后端自动安装。
-
-随后在仓库根目录打开 PowerShell（如 MSYS2 安装路径不同，请自行调整）：
+在仓库根目录打开 PowerShell：
 
 ```powershell
-$env:Path = "C:\msys64\ucrt64\bin;C:\msys64\usr\bin;$env:Path"
-rustup toolchain install 1.87.0-x86_64-pc-windows-gnu
-$env:RUSTUP_TOOLCHAIN = "1.87.0-x86_64-pc-windows-gnu"
-$env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "gcc"
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install delvewheel
-python -m pip wheel . --no-deps --wheel-dir dist
-python -m delvewheel repair --strip --no-mangle libharfbuzz-0.dll --wheel-dir wheelhouse (Get-ChildItem dist\*.whl).FullName
-python -m pip install --no-index --find-links wheelhouse kara-templater
+python -m pip install .
 ```
 
-`delvewheel` 会把所需的运行时 DLL 打包进修复后的 Wheel。测试安装好的 Wheel 时，请移出源码目录并从 `PATH` 中移除 MSYS2 路径。Windows 下的字体选择依赖 Fontconfig 以及显式注册的字体文件。
+Windows 下的字体选择由纯 Rust 的 `fontdb` 扫描系统字体，并结合显式注册的字体文件完成。
 
 ## 检查工具与本地重编译
 

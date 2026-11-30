@@ -8,7 +8,7 @@ from pathlib import Path
 from struct import Struct
 from typing import TypedDict, cast
 
-from . import _core, _text_native
+from . import _core
 from ._native_types import GlyphInk, Outline
 from .geometry import Box
 from .path_geometry import GeometryError
@@ -19,7 +19,8 @@ _font_generation = 0
 
 def add_font(name: str, data: bytes, /) -> str:
     global _font_generation
-    family = _text_native.add_font(name, data)
+    del name
+    family = _core.system_add_font(data)
     _primary.cache_clear()
     _font_generation += 1
     return family
@@ -31,13 +32,12 @@ def _face(source: str | bytes, index: int, family: str, style: str) -> _core.Fon
         data = source if isinstance(source, bytes) else Path(source).read_bytes()
         return _core.FontFace(data, index, family, style)
     except (OSError, ValueError):
-        # FreeType also supports non-OpenType files and named variation instances.
         return None
 
 
 @lru_cache(maxsize=128)
 def _primary(family: str, bold: bool, italic: bool, codepoint: int = 0) -> _core.FontFace | None:
-    return _face(*_text_native.primary_face(family, bold, italic, codepoint))
+    return _face(*_core.system_primary_face(family, bold, italic, codepoint))
 
 
 def _shape_run(font: str, bold: bool, italic: bool, text: str, options: tuple[float, ...],
@@ -48,7 +48,7 @@ def _shape_run(font: str, bold: bool, italic: bool, text: str, options: tuple[fl
     data = primary.run(text, options, palt, glyphs=glyphs, clusters=clusters)
     if data:
         return data, (primary,)
-    selected = _text_native.fallback_selectors(font, bold, italic, primary.missing(text))
+    selected = _core.system_fallback_selectors(font, bold, italic, primary.missing(text))
     fallback_ids = tuple(dict.fromkeys(cp for cp in selected.values() if cp))
     faces: list[_core.FontFace] = []
     index = {cp: i for i, cp in enumerate(fallback_ids, 1)}
@@ -101,13 +101,12 @@ def text_extents(
     font: str, size: float, bold: int, italic: int, scale_x: float, scale_y: float, spacing: float,
     encoding: int, text: str, placement_x: float = 0, palt: bool = False, outline: float = 0, /,
 ) -> tuple[float, float, float, float]:
+    del encoding
     data, _ = _shape_run(font, bool(bold), bool(italic), text, (size, scale_x, scale_y, spacing, placement_x, outline), palt)
-    if data:
-        width, height, descent, _ = _METRICS.unpack(data)
-        return float(width), float(height), float(descent), 0.
-    # FreeType also supports non-OpenType faces.
-    return _text_native.text_extents(font, size, bold, italic, scale_x, scale_y, spacing,
-                                     encoding, text, placement_x, palt, outline)
+    if not data:
+        raise ValueError(f"no usable OpenType font face for {font!r}")
+    width, height, descent, _ = _METRICS.unpack(data)
+    return float(width), float(height), float(descent), 0.
 
 
 def _outline_packet(font: str, bold: bool, italic: bool, text: str, options: tuple[float, ...],
@@ -126,21 +125,23 @@ def text_shape(
     font: str, size: float, bold: int, italic: int, scale_x: float, scale_y: float, spacing: float,
     encoding: int, text: str, placement_x: float = 0, palt: bool = False, /,
 ) -> tuple[float, float, float, float, list[Outline]]:
+    del encoding
     options = (size, scale_x, scale_y, spacing, placement_x, 0.)
-    if result := _outline_packet(font, bool(bold), bool(italic), text, options, palt):
-        data, packet, faces = result
-        outlines: list[Outline] = []
-        offset = 0
-        while offset < len(packet):
-            face, glyph, x, y, em, orders_size, count = _OUTLINE.unpack_from(packet, offset)
-            offset += _OUTLINE.size
-            stop = offset + orders_size
-            orders = packet[offset:stop]
-            offset = stop + count * _POINT.size
-            points = tuple(_POINT.iter_unpack(memoryview(packet)[stop:offset]))
-            outlines.append((points, orders, (x, y), (faces[face].family, faces[face].style, glyph, em)))
-        return *cast(tuple[float, float, float, float], _METRICS.unpack_from(data)), outlines
-    return _text_native.text_shape(font, size, bold, italic, scale_x, scale_y, spacing, encoding, text, placement_x, palt)
+    result = _outline_packet(font, bool(bold), bool(italic), text, options, palt)
+    if result is None:
+        raise ValueError(f"no usable OpenType font face for {font!r}")
+    data, packet, faces = result
+    outlines: list[Outline] = []
+    offset = 0
+    while offset < len(packet):
+        face, glyph, x, y, em, orders_size, count = _OUTLINE.unpack_from(packet, offset)
+        offset += _OUTLINE.size
+        stop = offset + orders_size
+        orders = packet[offset:stop]
+        offset = stop + count * _POINT.size
+        points = tuple(_POINT.iter_unpack(memoryview(packet)[stop:offset]))
+        outlines.append((points, orders, (x, y), (faces[face].family, faces[face].style, glyph, em)))
+    return *cast(tuple[float, float, float, float], _METRICS.unpack_from(data)), outlines
 
 
 _BOX = Struct("<4dI")
@@ -149,25 +150,13 @@ _FACE = Struct("<Id")
 
 def scene_outline(font: str, size: float, bold: bool, italic: bool, spacing: float, encoding: int,
                  text: str, alignment: int, limit: int) -> tuple[Box, list[tuple[str, str, float]], bytes]:
+    del encoding
     options = (size, 100., 100., spacing, 0., 0.)
-    if result := _outline_packet(font, bold, italic, text, options, False):
-        metrics, glyphs, faces = result
-        names = [(face.family, face.style) for face in faces]
-    else:
-        # FreeType can supply design points for formats outside OpenType.
-        w, h, descent, base, raw = _text_native.text_shape(font, size, int(bold), int(italic), 100., 100.,
-                                                          spacing, encoding, text, 0.)
-        metrics = _METRICS.pack(w, h, descent, base)
-        indices: dict[tuple[str, str], int] = {}
-        records = bytearray()
-        for points, orders, (gx, gy), (family, style, glyph, em) in raw:
-            idx = indices.setdefault((family, style), len(indices))
-            records.extend(_OUTLINE.pack(idx, glyph, gx, gy, em, len(orders), len(points)))
-            records.extend(orders)
-            for x, y in points:
-                records.extend(_POINT.pack(x, y))
-        glyphs = bytes(records)
-        names = list(indices)
+    result = _outline_packet(font, bold, italic, text, options, False)
+    if result is None:
+        raise GeometryError(f"no usable OpenType font face for {font!r}")
+    metrics, glyphs, faces = result
+    names = [(face.family, face.style) for face in faces]
     try:
         packet = _core.positioned_path(metrics + glyphs, alignment, limit)
     except ValueError as error:

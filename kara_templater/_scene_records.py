@@ -2,9 +2,29 @@
 
 from collections.abc import Callable
 from dataclasses import fields, is_dataclass, replace
-from typing import Any
+from typing import Any, cast
 
-from ._text_native import copy_scene_fields
+_field_sets: dict[tuple[str, ...], frozenset[str]] = {}
+
+
+def copy_scene_fields(source: object, names: tuple[str, ...], changes: dict[str, object], /) -> dict[str, object]:
+    name_set = _field_sets.get(names)
+    if name_set is None:
+        name_set = frozenset(names)
+        _field_sets[names] = name_set
+    if changes and not (changes.keys() <= name_set):
+        extra = next(k for k in changes if k not in name_set)
+        raise TypeError(f"unexpected scene field: {extra}")
+    src = cast(dict[str, object], source.__dict__)
+    if src.keys() == name_set:
+        out = src.copy()
+        if changes:
+            out.update(changes)
+        return out
+    return {
+        name: changes[name] if name in changes else (src[name] if name in src else getattr(source, name))
+        for name in names
+    }
 
 # Only records with generated, field-only initialization opt in. Subclasses
 # and custom constructors retain the standard dataclass replacement protocol.

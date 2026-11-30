@@ -2,9 +2,6 @@ include native/core/Cargo.toml native/Cargo.toml native/Cargo.lock native/core/w
 recursive-include native/core/src *.rs *.glsl
 include native/font-geometry/Cargo.toml
 recursive-include native/font-geometry/src *.rs
-include native/text/Cargo.toml native/text/api.h
-recursive-include native/text/src *.rs
-include native/metrics.cpp native/meson.build native/meson.options
 include native/wgsl/Cargo.toml
 recursive-include native/wgsl/src *.rs
 recursive-include tools *.py

@@ -9,8 +9,8 @@ from pathlib import Path
 from struct import unpack_from
 from typing import TYPE_CHECKING, Literal, Self, TypedDict, Unpack
 
-from . import _core, _text_native
-from ._scene_records import edit_record, scene_record
+from . import _core
+from ._scene_records import copy_scene_fields, edit_record, scene_record
 from .ass import Document, Line
 from .geometry import Vec2, VectorPath, finite
 from .object_references import StateReference
@@ -514,7 +514,7 @@ class TextObject(VisualNode):
 
     def _field_copy(self, **changes: object) -> TextObject:
         result = object.__new__(TextObject)
-        object.__setattr__(result, "__dict__", _text_native.copy_scene_fields(self, _TEXT_FIELDS, changes))
+        object.__setattr__(result, "__dict__", copy_scene_fields(self, _TEXT_FIELDS, changes))
         return result
 
 

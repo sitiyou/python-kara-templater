@@ -29,12 +29,12 @@ python -m twine check --strict dist/*
 
 原生依赖许可快照存放在 `vendor/runtime-licenses/README.md`（Windows 运行时 DLL）及其同级的 `core`、`wgsl` 目录（Rust 场景编译器与 WGSL 翻译器的依赖）。构建过程直接复制这些静态文件而不会扫描宿主环境；每当更换原生依赖、调整 Windows DLL 打包清单或更新 `native/Cargo.lock` 时，都必须手动同步这些声明。
 
-## 平台 Wheel 修复
+## 平台 Wheel 打包
 
-- **Linux**：面向 x86-64 `manylinux_2_28`，使用 `auditwheel repair --plat manylinux_2_28_x86_64 --only-plat`。系统动态链接库（`libharfbuzz`、`libfribidi`、`libfontconfig`、`libfreetype`、`libglib-2.0`、`libgraphite2`、`libexpat`、`libz`、`libbz2`、`libpng16`、`libbrotli*`、`libpcre2-8`）均刻意排除在外。发布前需检查最终 Wheel 标签并记录宿主运行库要求，切勿宣称更早的 manylinux 兼容基线。
-- **Windows**：使用 MSYS2 UCRT64、Meson 和 `delvewheel repair --strip --no-mangle libharfbuzz-0.dll`。由于与 FreeType 存在循环依赖，`libharfbuzz-0.dll` 保持原名不做重整，其余打包 DLL 会进行名称重整。CI 会在 `cibuildwheel` 中对每个 Windows Wheel 运行 `pytest tests/test_wgsl_material.py` 与命令行 Hook 导出测试，并检查包内是否包含 `_text_native.<abi>-win_amd64.pyd`、`_kara_wgsl.exe` 和 `libharfbuzz-0.dll`。在本地 Windows 主机上测试时，还应在移除 UCRT64 和 MSYS2 路径的干净 `PATH` 环境下确认 DLL 加载正常。
+- **Linux**：面向 `py3-none-manylinux_2_28_x86_64`，使用 `auditwheel repair --plat manylinux_2_28_x86_64 --only-plat`。`libkara_core.so` 仅依赖系统基础运行时（`libc`、`libm`、`libgcc_s`），无第三方 C 库依赖。
+- **Windows**：以 `-C target-feature=+crt-static` 编译 `kara_core.dll` 并打包为 `py3-none-win_amd64` Wheel，无需 MSYS2 或额外运行时 DLL。CI 会在 `cibuildwheel` 中运行 `pytest tests/test_wgsl_material.py` 与命令行 Hook 导出测试，并检查包内是否包含 `kara_core.dll`。
 
-调整修复参数或打包库清单时，请同步核对静态原生依赖许可声明。
+更新 `native/Cargo.lock` 时，请同步核对静态原生依赖许可声明。
 
 ## 隔离分发包验证
 
@@ -46,7 +46,7 @@ uv run python -m tools.validate_distribution path/to/source.tar.gz path/to/packa
 
 输出目录必须尚未存在。`tools.validate_distribution` 会依次执行以下校验：
 
-1. 检查 Wheel 标签（Linux Wheel 只能声明 `manylinux_2_28_x86_64`），核对 `_text_native` 与 `_kara_wgsl`（Windows 下为 `_kara_wgsl.exe`）存在，并逐字节比对所有 `.py`、`.pyi` 和 `py.typed` 与源码包一致。Windows 下仅剥离 `kara_templater/__init__.py` 中精确匹配的 `delvewheel` DLL 引导代码，修复标记内的任意改动都会被拒绝。
+1. 检查 Wheel 标签（Linux Wheel 只能声明 `manylinux_2_28_x86_64`），核对 `libkara_core.so`（Windows 下为 `kara_core.dll`）是唯一的原生库，并逐字节比对所有 `.py`、`.pyi` 和 `py.typed` 与源码包一致。
 2. 新建干净的虚拟环境并安装该 Wheel，只复制 `tests/`、`examples/`、`tools/`、`docs/` 和 `skills/`（不复制 `kara_templater/` 源码目录），确认导入来自虚拟环境中的已安装包。
 3. 运行完整 `pytest tests`、`ty check tests/typing`、`tools.check_scene_types`、六个可运行的 ASS 与 Hook 示例，以及四条命令行工作流（默认 Hook、`--ass`、`--effect` 构建函数、`--effect` 轨道声明）。
 4. 校验输出格式，并把运行日志和 `distribution-validation.json` 写入 `build/`。

@@ -3,6 +3,10 @@ mod clusters;
 mod design;
 mod outlines;
 mod positioned;
+#[cfg(not(target_arch = "wasm32"))]
+mod system;
+#[cfg(not(target_arch = "wasm32"))]
+mod woff;
 pub(crate) use clusters::Cluster;
 use kara_font_geometry::{normalized, subpixel, Placement};
 use rustybuzz::{

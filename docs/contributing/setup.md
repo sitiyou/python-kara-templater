@@ -4,13 +4,11 @@ Install the native libraries, Rust toolchain, and Python check tools required to
 
 ## Prerequisites
 
-Building from source requires Python 3.12 or later, a C++17 compiler, and Cargo with Rust 1.87 or later:
+Building from source requires Python 3.12 or later and Cargo with Rust 1.87 or later:
 
-- **Native text extension** (`kara_templater._text_native`): links the Rust desktop font registry and layout engine from `native/text/` with FreeType, HarfBuzz, FriBidi, and Fontconfig (`libpng` is also required by FreeType/Pillow builds).
-- **Rust scene core** (`native/core/`): the Python package loads the native library for lyric scheduling, tile indexing, shader translation and Hook packaging.
-- **Bundled WGSL translator** (`_kara_wgsl`): compiled from the locked Rust crate in `native/wgsl/` to validate WGSL materials and translate them to GLSL for browser preview and shader playback.
+- **Rust scene core** (`native/core/`): compiles to a single platform library (`libkara_core.so`, `kara_core.dll`, or `libkara_core.dylib`) with no third-party C library dependencies. It provides desktop system font discovery (`fontdb`), OpenType shaping (`rustybuzz`), outline extraction (`fontdone`), WGSL-to-GLSL translation (`native/wgsl/` / Naga), lyric scheduling, tile indexing, and Hook packaging.
 
-Repaired wheels already bundle `_kara_wgsl` and the compiled extension so downstream users do not need a C++ or Rust toolchain.
+Prebuilt `py3-none-<platform>` wheels bundle this compiled Rust library so downstream users do not need a Rust or C++ toolchain.
 
 ## WebAssembly
 
@@ -131,26 +129,21 @@ A draw can shade its coverage with `gradient: {axis: "y", fill: [[20, [240, 60, 
 
 ## Linux
 
-Install a C/C++ toolchain, Python headers, `pkg-config`, the native development libraries, and preview fonts.
+Install Rust 1.87 or later with `rustup` (so Cargo is on `PATH`), Python 3.12+, a standard C linker (`cc`), and preview fonts. No C font development packages (`libfreetype-dev`, `libharfbuzz-dev`, `libfribidi-dev`, or `libfontconfig-dev`) are needed.
 
 On Debian or Ubuntu:
 
 ```sh
-sudo apt install build-essential python3-dev python3-venv pkg-config \
-  libfreetype-dev libharfbuzz-dev libfribidi-dev libfontconfig-dev \
-  libpng-dev fonts-dejavu-core fonts-noto-cjk
+sudo apt install build-essential python3-venv fonts-dejavu-core fonts-noto-cjk
 ```
 
 On Arch Linux:
 
 ```sh
-sudo pacman -S --needed base-devel python python-pip pkgconf \
-  freetype2 harfbuzz fribidi fontconfig libpng ttf-dejavu noto-fonts-cjk
+sudo pacman -S --needed base-devel python python-pip ttf-dejavu noto-fonts-cjk
 ```
 
-Install Rust 1.87 or later with `rustup` so Cargo is on `PATH` (for example, `rustup default 1.87.0`). Package names vary by distribution; `setup.py` locates `freetype2`, `harfbuzz`, `fribidi`, and `fontconfig` through `pkg-config`.
-
-From the checkout root, build and install into a virtual environment:
+Install Rust 1.87 or later with `rustup` (for example, `rustup default 1.87.0`). From the checkout root, build and install into a virtual environment:
 
 ```sh
 python -m venv .venv
@@ -159,38 +152,21 @@ python -m pip install .
 ```
 
 > [!NOTE]
-> Published Linux wheels target `manylinux_2_28` on x86-64 (`glibc >= 2.28`, not musl/Alpine) and keep FreeType, HarfBuzz, FriBidi, Fontconfig, `libpng`, and the C++ runtime dynamically linked. Install those host packages separately when using a wheel on Linux.
+> Published Linux wheels are `py3-none-manylinux_2_28_x86_64` (`glibc >= 2.28`, not musl/Alpine). The bundled `libkara_core.so` is pure Rust and dynamically links only standard C runtime libraries (`libc`, `libm`, `libgcc_s`).
 
 ## Windows
 
-Use x64 CPython and the MSYS2 UCRT64 toolchain. In an MSYS2 UCRT64 shell:
+Install x64 Python 3.12+ and Rust 1.87 or later (`rustup default 1.87.0`, using the standard `x86_64-pc-windows-msvc` toolchain). `setup.py` builds `kara_core.dll` with `+crt-static` and packages a standalone `py3-none-win_amd64` wheel with no extra DLL bundling required.
 
-```sh
-pacman -Syu
-pacman -S --needed mingw-w64-ucrt-x86_64-gcc \
-  mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-fontconfig \
-  mingw-w64-ucrt-x86_64-freetype mingw-w64-ucrt-x86_64-harfbuzz \
-  mingw-w64-ucrt-x86_64-fribidi
-```
-
-Complete any requested shell restart before building. Meson and Ninja are installed automatically by the build backend in [pyproject.toml](../../pyproject.toml).
-
-In PowerShell at the checkout root (adjust the MSYS2 path if needed):
+In PowerShell at the checkout root:
 
 ```powershell
-$env:Path = "C:\msys64\ucrt64\bin;C:\msys64\usr\bin;$env:Path"
-rustup toolchain install 1.87.0-x86_64-pc-windows-gnu
-$env:RUSTUP_TOOLCHAIN = "1.87.0-x86_64-pc-windows-gnu"
-$env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = "gcc"
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install delvewheel
-python -m pip wheel . --no-deps --wheel-dir dist
-python -m delvewheel repair --strip --no-mangle libharfbuzz-0.dll --wheel-dir wheelhouse (Get-ChildItem dist\*.whl).FullName
-python -m pip install --no-index --find-links wheelhouse kara-templater
+python -m pip install .
 ```
 
-`delvewheel` bundles the required runtime DLLs into the repaired wheel. Verify an installed wheel outside the checkout with MSYS2 directories removed from `PATH`. Font selection on Windows uses Fontconfig and explicitly registered font files.
+Font selection on Windows uses `fontdb` (scanning system fonts) together with explicitly registered font files.
 
 ## Check tools and editable rebuilds
 

@@ -1,12 +1,10 @@
 # Third-party sources
 
-The Python effects pipeline and C++ binding are independently written. Karaoke timing and ruby notation were studied in Aegisub; effects requirements were studied in local PyonFX and karaoke-studio references. No reference-project implementation, Lua scripts or Lua runtime is included.
-
-The C++ text engine uses HarfBuzz for shaping, FreeType for font files and outlines, FriBidi for bidirectional ordering, and Fontconfig for system font matching. Windows wheels bundle native runtime libraries; their notices are in [vendor/runtime-licenses](vendor/runtime-licenses/README.md).
+The Python effects pipeline and Rust scene core are independently written. Karaoke timing and ruby notation were studied in Aegisub; effects requirements were studied in local PyonFX and karaoke-studio references. No reference-project implementation, Lua scripts or Lua runtime is included.
 
 The CPython wrapper uses [orjson](https://github.com/ijl/orjson) to encode authored scene descriptions.
 
-The Rust scene core uses SHA-2 for stable lyric record IDs, serde_json for document interchange and rustybuzz for OpenType shaping. Coverage scan conversion follows Anti-Grain Geometry 2.2 and the grayscale filters follow Pillow’s 8-bit arithmetic. Round stroke geometry and wide-outline grayscale coverage follow FreeType’s closed-contour stroker and smooth rasterizer. The core uses fontdone for fixed-point trigonometry and ordinary grayscale stroke masks. The glyph outline reader also uses fontdone for TrueType components and synthetic emboldening. Portions of this software are copyright © 1996–2026 The FreeType Project (https://freetype.org). All rights reserved. Its additional dependency notices are in [scene core licenses](vendor/runtime-licenses/core/LICENSES.txt). The core and the bundled WGSL translator use Naga. Notices for its locked Rust dependencies are in [WGSL translator licenses](vendor/runtime-licenses/wgsl/LICENSES.txt).
+The pure-Rust scene core (`native/core`) uses SHA-2 for stable lyric record IDs, `serde_json` for document interchange, `rustybuzz` for OpenType shaping, `unicode-bidi` for bidirectional ordering, `fontdb` (desktop targets) for system font discovery, `miniz_oxide` (desktop targets) for WOFF 1.0 decoding, and `naga` for WGSL-to-GLSL shader translation. Coverage scan conversion follows Anti-Grain Geometry 2.2 and the grayscale filters follow Pillow’s 8-bit arithmetic. Round stroke geometry and wide-outline grayscale coverage follow FreeType’s closed-contour stroker and smooth rasterizer. The core uses `fontdone` for fixed-point trigonometry and ordinary grayscale stroke masks. The glyph outline reader also uses `fontdone` for TrueType components and synthetic emboldening. Portions of this software are copyright © 1996–2026 The FreeType Project (https://freetype.org). All rights reserved. Locked Rust dependency notices are in [scene core licenses](vendor/runtime-licenses/core/LICENSES.txt) and [WGSL translator licenses](vendor/runtime-licenses/wgsl/LICENSES.txt). Historical native notice snapshots are archived in [vendor/runtime-licenses](vendor/runtime-licenses/README.md).
 
 Tests and visual-validation tools carry unmodified DejaVu Sans regular and oblique
 fonts in `tests/fonts/DejaVuSans.ttf` and `tests/fonts/DejaVuSans-Oblique.ttf`, with
@@ -33,10 +31,10 @@ License and generator as the other Sarasa subsets.
 The regular DejaVu Sans fixture SHA-256 is
 `6038a160b491e121c1f12c7bccb4a9c8730296e3adc1086a059404ed84b7451c`.
 It is included in source distributions for reproducible tests, not in the runtime
-Python package. Explicit font registration validates bytes with FreeType and
-keeps a private copy for the text engine; rendering applications must load the same
-font separately.
+Python package. Explicit font registration validates bytes in the Rust font
+registry and keeps a private copy for the text engine; rendering applications
+must load the same font separately.
 
-Linux source builds use pkg-config and a C++17 toolchain. Windows builds use Meson and MSYS2 UCRT64. See [release builds](docs/contributing/releasing.md).
+Source builds on Linux, Windows, and macOS use Cargo and Rust 1.87+. See [release builds](docs/contributing/releasing.md).
 
 The CPU ASS preview uses aggdraw and Pillow. Hook playback uses the host libplacebo installation.
