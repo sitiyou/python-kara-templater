@@ -1,17 +1,18 @@
 # Architecture
 
-`kara-templater` v2.0 uses a **single-path architecture**: all lyric parsing, shaping, ruby layout, pagination, highlights, scanlines, transitions, WGSL translation, rasterization, atlas packing, and `libplacebo` Hook codegen live once in pure Rust (`native/core`), shared identically between desktop native (`libkara_core.so` / `kara_core.dll` / `libkara_core.dylib`) and browser WebAssembly (`kara_core.wasm`).
+Python and WebAssembly use the same Rust scene compiler and emit standalone
+libplacebo Hooks.
 
-## Layers
+| Area | Source | Responsibility |
+| --- | --- | --- |
+| Python authoring | [`kara_templater/`](../../kara_templater/) | `Document` reads ASS or holds structured lyrics. `Track` configures lyric layout and effects. `Scene` collects tracks, draws, groups, paths, and WGSL programs, then calls the Rust compiler through `_core.py`. |
+| Layout and scene compiler | [`native/core/`](../../native/core/) | Parse timed lyrics, shape and place body text and ruby, coordinate track handoffs, and expand scenes into compiled draw records. Start at `src/portable_scene.rs` and `src/portable_scene/`. |
+| Font handling | [`native/core/src/font/`](../../native/core/src/font/) and [`native/font-geometry/`](../../native/font-geometry/) | Shape and rasterize OpenType faces. Desktop system font discovery uses `fontdb`. WebAssembly uses supplied font bytes and collection indices. |
+| WGSL | [`native/wgsl/`](../../native/wgsl/) | Validate WGSL and translate custom paint and motion to GLSL via Naga. |
+| Hook packaging | [`shader.rs`](../../native/core/src/shader.rs), [`atlas.rs`](../../native/core/src/atlas.rs), [`hook_index.rs`](../../native/core/src/hook_index.rs) | Package shaders, glyph coverage, and spatial and temporal lookup data into the Hook. |
+| WebAssembly binding | [`wrapper.mjs`](../../native/core/wrapper.mjs) | Load the Rust core, pass scene data and font faces, and return compiled bytes. |
 
-1. **Thin Python frontend (`kara_templater/`)**:
-   - Immutable, strongly typed dataclasses (`Document`, `Track`, `Scene`, `TextDraw`, `PathDraw`, `Group`, `Brush`, `Gradient`, `DrawGradient`, `Motion`, `ShaderPaint`, `ShaderMotion`, `VectorPath`, `PreparedScene`).
-   - Serializes directly to the single `portable_scene` JSON + binary wire payload via `_core.py` (~300 lines of `ctypes`).
-   - No duplicated Python layout/highlight/animation engine and no dual fast/slow fallback paths.
-2. **Rust scene core (`native/core/`)**:
-   - `portable_scene/`: single scene expander and compiler (`composition`, `track/*`, `layers/*`, `shapes`, `vector_shapes`, `particle`, `prepared`, `raster_cache`, `fonts`).
-   - `font/`: pure-Rust `rustybuzz` + `ttf-parser` + `unicode-bidi` + `fontdone` shaping & outline rasterization; on non-`wasm32` desktop targets, `font/system.rs` (`fontdb` + persistent directory-mtime metadata index + Name ID 1/16/4/6 scanning) and `font/woff.rs` (`miniz_oxide` WOFF 1.0 decoding) resolve system and registered fonts with zero C font libraries.
-   - `material.rs` & `native/wgsl/`: Naga-powered WGSL→GLSL translation for both `ShaderPaint` and `ShaderMotion` (with portable scalar IR bounds evaluation for tile coverage).
-   - `shader.rs`, `atlas.rs`, `hook_index.rs`: 64×64 spatial-temporal tile index and standalone `libplacebo` Hook packaging.
-3. **WebAssembly host (`native/core/wrapper.mjs`)**:
-   - Compiles the exact same `portable_scene` engine to `wasm32-unknown-unknown` without `fontdb` or `miniz_oxide`; callers supply explicit OpenType font bytes.
+Use `Scene.layout()` for Rust-measured coordinates and display windows during
+authoring. Use `Scene.prepare()` to retain compiled scene data across export
+windows and `Scene.export_portable()` to resolve desktop fonts for WebAssembly.
+See the [scene reference](../reference/scenes.md) for the API.

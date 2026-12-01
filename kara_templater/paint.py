@@ -212,7 +212,10 @@ class ShaderPaint:
 
 @dataclass(frozen=True, slots=True)
 class MaterialClip:
-    """Time-bounded application of a registered ShaderPaint onto a draw."""
+    """Apply registered ShaderPaint using seconds relative to the draw's start.
+
+    If both `duration` and `end` are omitted, the clip runs to the draw's end.
+    """
 
     program: str
     start: float = 0.0

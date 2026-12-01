@@ -53,7 +53,12 @@ def _check_reference_freshness() -> list[str]:
 
 
 def main() -> int:
-    md_files = sorted([ROOT / "README.md", *DOCS.rglob("*.md")])
+    md_files = sorted([
+        *ROOT.glob("*.md"),
+        *DOCS.rglob("*.md"),
+        *ROOT.glob("skills/*/SKILL.md"),
+        ROOT / "vendor/runtime-licenses/README.md",
+    ])
     errors = [
         *_check_links(md_files),
         *_check_bilingual_parity(),

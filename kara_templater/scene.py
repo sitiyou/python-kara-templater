@@ -201,7 +201,10 @@ SceneItem = Track | TextDraw | PathDraw | Group | Mapping[str, object]
 
 
 class PreparedScene:
-    """Retained native scene for fast multi-window Hook or resource exports."""
+    """Retained native scene for fast multi-window Hook or resource exports.
+
+    Create one with `Scene.prepare()` and close it or use it as a context manager.
+    """
 
     def __init__(
         self,

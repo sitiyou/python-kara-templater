@@ -1,9 +1,9 @@
 # Documentation
 
-- [Getting started](getting-started.md) — install, compile your first `.hook`, and inspect runnable examples.
-- [Karaoke effects](guides/effects.md) — highlights, scanlines, glow, double outlines, gradients, ruby, vertical tracks, and transitions.
-- [WGSL shaders & extensions](guides/wgsl-and-extensions.md) — custom WGSL `ShaderPaint` / `ShaderMotion`, live `PaintInput` uniforms, `layout_tracks`, and custom vector/text draws.
-- [API reference](reference/README.md) — generated public API signatures for `kara_templater` v2.0.
-- [Contributing](contributing/README.md) — single-path architecture, local setup, checks, and release packaging.
+- [Getting started](getting-started.md) covers installation, CLI and Python templates, Hook playback, and runnable examples.
+- [Karaoke effects](guides/effects.md) covers highlights, typography, and vocal tracks.
+- [WGSL shaders and custom extensions](guides/wgsl-and-extensions.md) covers custom paint, motion, and WebAssembly compilation.
+- [Python API reference](reference/README.md) lists public types, signatures, and defaults.
+- [Contributing](contributing/README.md) covers development and maintenance.
 
-中文版本：[文档首页](zh-cn/README.md)。
+[简体中文](zh-cn/README.md)

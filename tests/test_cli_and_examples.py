@@ -103,6 +103,15 @@ def test_all_v2_examples_run_cleanly(tmp_path: Path):
     assert all(p.is_file() and b"//!HOOK MAIN" in p.read_bytes() for p in written)
 
 
+def test_wgsl_example_material_follows_a_late_lyric():
+    ass = (EXAMPLES / "karaoke.ass").read_text(encoding="utf-8")
+    doc = Document.parse(ass.replace("0:00:01.00,0:00:03.00", "0:01:01.00,0:01:03.00"))
+    ns = runpy.run_path(str(EXAMPLES / "wgsl_material.py"))
+    builder = cast(Callable[[Document], Scene], ns["build"])
+
+    assert b"//!PARAM kara_input_tint_0" in builder(doc).compile_hook()
+
+
 def test_wasm_assets_bundled_and_valid(tmp_path: Path):
     import json
 

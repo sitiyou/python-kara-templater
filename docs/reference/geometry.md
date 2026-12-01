@@ -5,8 +5,9 @@
 Immutable collection of vector contours.
 
 ```python
-class VectorPath:
-    contours: tuple
+VectorPath(
+    contours: tuple[Contour, ...],
+)
 ```
 
 ### Methods
@@ -23,10 +24,11 @@ class VectorPath:
 Single closed or open vector contour composed of lines and cubic Beziers.
 
 ```python
-class Contour:
-    start: Vec2
-    segments: tuple
-    closed: bool
+Contour(
+    start: Vec2,
+    segments: tuple[Segment, ...],
+    closed: bool = True,
+)
 ```
 
 ### Methods
@@ -38,9 +40,10 @@ class Contour:
 Two-dimensional vector or script-pixel point.
 
 ```python
-class Vec2:
-    x: float
-    y: float
+Vec2(
+    x: float = 0.0,
+    y: float = 0.0,
+)
 ```
 
 ### Methods
@@ -52,11 +55,12 @@ class Vec2:
 Axis-aligned rectangle in script pixels.
 
 ```python
-class Rect:
-    x: float
-    y: float
-    width: float
-    height: float
+Rect(
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+)
 ```
 
 ### Methods

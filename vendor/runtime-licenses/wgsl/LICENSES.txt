@@ -1,4 +1,4 @@
-Licenses for the bundled kara-wgsl executable
+Licenses for the kara-wgsl translator dependencies
 
 Dependency versions from native/Cargo.lock
 

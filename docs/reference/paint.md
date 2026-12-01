@@ -5,17 +5,18 @@
 Appearance for standalone text and vector shapes.
 
 ```python
-class Brush:
-    color: Color
-    outline_color: Color
-    border: float
-    blur: float
-    shadow: Vec2
-    shadow_color: Color
-    opacity: float
-    filled: bool
-    scale_border: bool
-    extrusion: Union
+Brush(
+    color: Color = Color(r=255, g=255, b=255, a=255),
+    outline_color: Color = Color(r=0, g=0, b=0, a=255),
+    border: float = 0.0,
+    blur: float = 0.0,
+    shadow: Vec2 = Vec2(x=0.0, y=0.0),
+    shadow_color: Color = Color(r=0, g=0, b=0, a=128),
+    opacity: float = 1.0,
+    filled: bool = True,
+    scale_border: bool = False,
+    extrusion: Extrusion | None = None,
+)
 ```
 
 ### Methods
@@ -27,10 +28,11 @@ class Brush:
 Normalized [0, 1] multi-stop linear gradient for lyric Tracks.
 
 ```python
-class Gradient:
-    stops: tuple
-    axis: Literal
-    target: Literal
+Gradient(
+    stops: tuple[tuple[float, Color], ...],
+    axis: Literal['vertical', 'horizontal'] = 'vertical',
+    target: Literal['fill', 'outline', 'both'] = 'fill',
+)
 ```
 
 ### Methods
@@ -42,11 +44,12 @@ class Gradient:
 Script-pixel linear gradient for standalone TextDraw and PathDraw objects.
 
 ```python
-class DrawGradient:
-    fill: tuple
-    outline: tuple
-    axis: Literal
-    space: Literal
+DrawGradient(
+    fill: tuple[tuple[float, Color], ...] = (),
+    outline: tuple[tuple[float, Color], ...] = (),
+    axis: Literal['vertical', 'horizontal'] = 'vertical',
+    space: Literal['screen', 'local'] = 'local',
+)
 ```
 
 ### Methods
@@ -58,11 +61,12 @@ class DrawGradient:
 Soft halo glow layered behind lyric glyphs.
 
 ```python
-class Glow:
-    color: Color
-    border: float
-    blur: float
-    opacity: float
+Glow(
+    color: Color,
+    border: float = 4.0,
+    blur: float = 8.0,
+    opacity: float = 0.8,
+)
 ```
 
 ### Methods
@@ -74,9 +78,10 @@ class Glow:
 Outer secondary rim stroke around the primary outline.
 
 ```python
-class SecondaryOutline:
-    width: float
-    color: Color
+SecondaryOutline(
+    width: float,
+    color: Color,
+)
 ```
 
 ### Methods
@@ -88,10 +93,11 @@ class SecondaryOutline:
 3D extruded side face for text and vector draws.
 
 ```python
-class Extrusion:
-    offset: Vec2
-    color: Color
-    back_color: Union
+Extrusion(
+    offset: Vec2,
+    color: Color,
+    back_color: Color | None = None,
+)
 ```
 
 ### Methods
@@ -107,10 +113,11 @@ The WGSL function must have signature:
 where each extra argument is `f32`, `vec2<f32>`, or `vec3<f32>`.
 
 ```python
-class ShaderPaint:
-    name: str
-    wgsl: str
-    entry: str
+ShaderPaint(
+    name: str,
+    wgsl: str,
+    entry: str = 'shade',
+)
 ```
 
 ### Methods
@@ -122,10 +129,11 @@ class ShaderPaint:
 Live adjustable uniform input passed as a positional argument to a ShaderPaint.
 
 ```python
-class PaintInput:
-    name: str
-    value: Union
-    uniform: Union
+PaintInput(
+    name: str,
+    value: float | Color | tuple[float, float] | tuple[float, float, float],
+    uniform: str | None = None,
+)
 ```
 
 ### Methods
@@ -134,16 +142,19 @@ class PaintInput:
 
 ## `MaterialClip`
 
-Time-bounded application of a registered ShaderPaint onto a draw.
+Apply registered ShaderPaint using seconds relative to the draw's start.
+
+If both `duration` and `end` are omitted, the clip runs to the draw's end.
 
 ```python
-class MaterialClip:
-    program: str
-    start: float
-    duration: Union
-    end: Union
-    arguments: tuple
-    target: Literal
+MaterialClip(
+    program: str,
+    start: float = 0.0,
+    duration: float | None = None,
+    end: float | None = None,
+    arguments: tuple[MaterialArg, ...] = (),
+    target: Literal['fill', 'outline', 'shadow', 'all'] = 'fill',
+)
 ```
 
 ### Methods

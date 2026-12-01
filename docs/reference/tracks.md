@@ -5,52 +5,53 @@
 Declarative vocal lyric track compiled natively by Rust portable_scene.
 
 ```python
-class Track:
-    source: Union
-    size: float
-    font: Union
-    ruby_font: Union
-    ruby_size: Union
-    ruby_border: Union
-    ruby_bold: Union
-    ruby_italic: Union
-    bold: bool
-    italic: bool
-    border: float
-    spacing: float
-    vertical: bool
-    right_to_left: bool
-    palt: bool
-    rows: Union
-    anchor: Literal
-    region: Union
-    lane_gap: float
-    preview: float
-    tail: Union
-    color: Color
-    ruby_color: Union
-    outline_color: Color
-    ruby_outline_color: Union
-    blur: float
-    shadow: Vec2
-    ruby_shadow: Union
-    shadow_color: Color
-    highlight: Union
-    gradient: Union
-    after_gradient: Union
-    glow: Union
-    after_glow: Union
-    blend_glow: bool
-    secondary_outline: Union
-    after_secondary_outline: Union
-    transitions: Union
-    select: Union
-    bpm: Union
-    fonts: Union
-    ruby_fonts: tuple
-    include_targets: bool
-    cues: Union
-    particles: Union
+Track(
+    source: Document | Sequence[LyricSource] | str | Mapping[str, object],
+    size: float = 48.0,
+    font: str | FontSpec | None = None,
+    ruby_font: str | FontSpec | None = None,
+    ruby_size: float | None = None,
+    ruby_border: float | None = None,
+    ruby_bold: bool | None = None,
+    ruby_italic: bool | None = None,
+    bold: bool = False,
+    italic: bool = False,
+    border: float = 2.0,
+    spacing: float = 0.0,
+    vertical: bool = False,
+    right_to_left: bool = False,
+    palt: bool = False,
+    rows: int | None = None,
+    anchor: Literal['top', 'center', 'bottom'] = 'bottom',
+    region: Rect | None = None,
+    lane_gap: float = 0.3,
+    preview: float = 5.0,
+    tail: float | None = None,
+    color: Color = Color(r=255, g=255, b=255, a=255),
+    ruby_color: Color | None = None,
+    outline_color: Color = Color(r=0, g=0, b=0, a=255),
+    ruby_outline_color: Color | None = None,
+    blur: float = 0.0,
+    shadow: Vec2 = Vec2(x=0.0, y=0.0),
+    ruby_shadow: Vec2 | None = None,
+    shadow_color: Color = Color(r=0, g=0, b=0, a=128),
+    highlight: Highlight | None = None,
+    gradient: Gradient | None = None,
+    after_gradient: Gradient | None = None,
+    glow: Glow | None = None,
+    after_glow: Glow | None = None,
+    blend_glow: bool = True,
+    secondary_outline: SecondaryOutline | None = None,
+    after_secondary_outline: SecondaryOutline | None = None,
+    transitions: TransitionPreset | None = None,
+    select: SourceFilter | None = None,
+    bpm: float | None = None,
+    fonts: tuple[int, ...] | None = None,
+    ruby_fonts: tuple[int, ...] = (),
+    include_targets: bool = False,
+    cues: Mapping[str, Mapping[str, object]] | None = None,
+    particles: Mapping[str, object] | None = None,
+)
 ```
 
 ### Methods
@@ -62,20 +63,21 @@ class Track:
 Continuous karaoke wipe highlight with optional feather, tilt, scanline, and pulse.
 
 ```python
-class WipeHighlight:
-    color: Color
-    ruby_color: Union
-    outline_color: Union
-    ruby_outline_color: Union
-    feather: Union
-    ruby_feather: Union
-    angle: Union
-    reverse: Union
-    reading_units: bool
-    edge_duration: float
-    pulse: Union
-    curve_level: int
-    scanline: Union
+WipeHighlight(
+    color: Color,
+    ruby_color: Color | None = None,
+    outline_color: Color | None = None,
+    ruby_outline_color: Color | None = None,
+    feather: float | LengthExpr = 0.0,
+    ruby_feather: float | LengthExpr | None = None,
+    angle: float | None = None,
+    reverse: bool | None = None,
+    reading_units: bool = False,
+    edge_duration: float = 0.02,
+    pulse: Literal['utopia', 'zoom'] | None = None,
+    curve_level: int = 1,
+    scanline: Scanline | None = None,
+)
 ```
 
 ### Methods
@@ -87,11 +89,12 @@ class WipeHighlight:
 Instant color-switch karaoke highlight on syllable onset.
 
 ```python
-class SwitchHighlight:
-    color: Color
-    ruby_color: Union
-    outline_color: Union
-    ruby_outline_color: Union
+SwitchHighlight(
+    color: Color,
+    ruby_color: Color | None = None,
+    outline_color: Color | None = None,
+    ruby_outline_color: Color | None = None,
+)
 ```
 
 ### Methods
@@ -100,12 +103,8 @@ class SwitchHighlight:
 
 ## `Highlight`
 
-Represent a union type
-
-E.g. for int | str
-
 ```python
-Highlight = kara_templater.track.SwitchHighlight | kara_templater.track.WipeHighlight
+Highlight = SwitchHighlight | WipeHighlight
 ```
 
 ## `Scanline`
@@ -113,12 +112,13 @@ Highlight = kara_templater.track.SwitchHighlight | kara_templater.track.WipeHigh
 Glowing scanline sweep attached to a WipeHighlight.
 
 ```python
-class Scanline:
-    color: Color
-    width: Union
-    softness: Union
-    strength: float
-    reading_only: bool
+Scanline(
+    color: Color = Color(r=255, g=255, b=255, a=255),
+    width: float | LengthExpr | None = None,
+    softness: float | LengthExpr | None = None,
+    strength: float = 1.0,
+    reading_only: bool = False,
+)
 ```
 
 ### Methods

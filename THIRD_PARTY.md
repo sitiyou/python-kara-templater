@@ -1,6 +1,7 @@
 # Third-party sources
 
-The Python effects pipeline and Rust scene core are independently written. Karaoke timing and ruby notation were studied in Aegisub; effects requirements were studied in local PyonFX and karaoke-studio references. No reference-project implementation, Lua scripts or Lua runtime is included.
+Karaoke timing and ruby notation were studied in Aegisub. PyonFX and
+Karaoke Studio informed effects requirements.
 
 The CPython wrapper uses [orjson](https://github.com/ijl/orjson) to encode authored scene descriptions.
 
@@ -30,11 +31,3 @@ fixed Chinese, kana, and Hangul example. It uses the same included SIL Open Font
 License and generator as the other Sarasa subsets.
 The regular DejaVu Sans fixture SHA-256 is
 `6038a160b491e121c1f12c7bccb4a9c8730296e3adc1086a059404ed84b7451c`.
-It is included in source distributions for reproducible tests, not in the runtime
-Python package. Explicit font registration validates bytes in the Rust font
-registry and keeps a private copy for the text engine; rendering applications
-must load the same font separately.
-
-Source builds on Linux, Windows, and macOS use Cargo and Rust 1.87+. See [release builds](docs/contributing/releasing.md).
-
-The CPU ASS preview uses aggdraw and Pillow. Hook playback uses the host libplacebo installation.

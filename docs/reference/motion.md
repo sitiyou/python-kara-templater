@@ -5,12 +5,13 @@
 Declarative keyframe or shader-driven motion for a draw or group.
 
 ```python
-class Motion:
-    keyframes: tuple
-    program: Union
-    start: Union
-    duration: Union
-    parameters: tuple
+Motion(
+    keyframes: tuple[Keyframe, ...] = (),
+    program: str | None = None,
+    start: float | None = None,
+    duration: float | None = None,
+    parameters: tuple[float, ...] = (),
+)
 ```
 
 ### Methods
@@ -23,15 +24,16 @@ class Motion:
 Pose keyframe on a draw's local or scene clock (seconds).
 
 ```python
-class Keyframe:
-    time: float
-    x: float
-    y: float
-    scale_x: float
-    scale_y: float
-    rotation: float
-    opacity: float
-    easing: Union
+Keyframe(
+    time: float,
+    x: float = 0.0,
+    y: float = 0.0,
+    scale_x: float = 1.0,
+    scale_y: float = 1.0,
+    rotation: float = 0.0,
+    opacity: float = 1.0,
+    easing: Curve = 'linear',
+)
 ```
 
 ## `ShaderMotion`
@@ -43,11 +45,12 @@ The WGSL function must have signature:
 returning a parent-space offset in script pixels for normalized progress `p` in [0, 1].
 
 ```python
-class ShaderMotion:
-    name: str
-    wgsl: str
-    entry: str
-    arity: int
+ShaderMotion(
+    name: str,
+    wgsl: str,
+    entry: str = 'offset',
+    arity: int = 0,
+)
 ```
 
 ### Methods
@@ -59,15 +62,16 @@ class ShaderMotion:
 Built-in enter/exit transition preset for a lyric Track.
 
 ```python
-class TransitionPreset:
-    enter: Literal
-    exit: Literal
-    enter_duration: float
-    exit_duration: float
-    stagger: float
-    enter_unit: Literal
-    exit_unit: Literal
-    seed: int
+TransitionPreset(
+    enter: TransitionKind = 'fade',
+    exit: TransitionKind = 'fade',
+    enter_duration: float = 0.25,
+    exit_duration: float = 0.25,
+    stagger: float = 0.5833333333333334,
+    enter_unit: TransitionUnit = 'preset',
+    exit_unit: TransitionUnit = 'preset',
+    seed: int = 0,
+)
 ```
 
 ### Methods
@@ -77,13 +81,13 @@ class TransitionPreset:
 ## `TransitionKind`
 
 ```python
-def TransitionKind(*args, **kwargs)
+TransitionKind = Literal['none', 'fade', 'rise', 'slide_in', 'slide_out', 'wave_in', 'tracking_in', 'stretch_in', 'stretch_out', 'glow_in', 'glow_out', 'utopia', 'char_fade', 'char_drip', 'tilt_pop', 'spin_flip', 'scatter_out', 'converge_out']
 ```
 
 ## `TransitionUnit`
 
 ```python
-def TransitionUnit(*args, **kwargs)
+TransitionUnit = Literal['preset', 'character']
 ```
 
 ## `sample_keyframes`

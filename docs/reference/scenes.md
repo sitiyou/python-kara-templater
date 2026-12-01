@@ -4,6 +4,19 @@
 
 Single-path declarative scene compiled directly by Rust portable_scene.
 
+```python
+Scene(
+    *,
+    width: int = 1920,
+    height: int = 1080,
+    start: float = 0.0,
+    end: float | None = None,
+    fps: float = 60.0,
+    overlay: bool = False,
+    reconcile_tracks: bool = True,
+)
+```
+
 ### Methods
 
 - `Scene.add(self, *items: 'SceneItem') -> 'Self'` — Append tracks, text draws, path draws, or groups in painter order.
@@ -23,6 +36,8 @@ Single-path declarative scene compiled directly by Rust portable_scene.
 
 Retained native scene for fast multi-window Hook or resource exports.
 
+Create one with `Scene.prepare()` and close it or use it as a context manager.
+
 ### Methods
 
 - `PreparedScene.close(self) -> 'None'` — Release retained native resources.
@@ -34,25 +49,26 @@ Retained native scene for fast multi-window Hook or resource exports.
 Standalone declarative text draw compiled on the single Rust pipeline.
 
 ```python
-class TextDraw:
-    text: str
-    start: float
-    end: float
-    position: Vec2
-    size: float
-    font: Union
-    fonts: Union
-    bold: bool
-    italic: bool
-    palt: bool
-    alignment: int
-    spacing: float
-    scale: Vec2
-    rotation: float
-    brush: Brush
-    gradient: Union
-    motion: Union
-    materials: tuple
+TextDraw(
+    text: str,
+    start: float,
+    end: float,
+    position: Vec2 = Vec2(x=0.0, y=0.0),
+    size: float = 48.0,
+    font: str | None = None,
+    fonts: tuple[int, ...] | None = None,
+    bold: bool = False,
+    italic: bool = False,
+    palt: bool = False,
+    alignment: int = 5,
+    spacing: float = 0.0,
+    scale: Vec2 = Vec2(x=1.0, y=1.0),
+    rotation: float = 0.0,
+    brush: Brush = Brush(color=Color(r=255, g=255, b=255, a=255), outline_color=Color(r=0, g=0, b=0, a=255), border=0.0, blur=0.0, shadow=Vec2(x=0.0, y=0.0), shadow_color=Color(r=0, g=0, b=0, a=128), opacity=1.0, filled=True, scale_border=False, extrusion=None),
+    gradient: DrawGradient | None = None,
+    motion: Motion | None = None,
+    materials: tuple[MaterialClip, ...] = (),
+)
 ```
 
 ### Methods
@@ -64,17 +80,18 @@ class TextDraw:
 Standalone declarative vector path draw (referencing a named VectorPath or inline one).
 
 ```python
-class PathDraw:
-    shape: Union
-    start: float
-    end: float
-    position: Vec2
-    scale: Vec2
-    rotation: float
-    brush: Brush
-    gradient: Union
-    motion: Union
-    materials: tuple
+PathDraw(
+    shape: str | VectorPath,
+    start: float,
+    end: float,
+    position: Vec2 = Vec2(x=0.0, y=0.0),
+    scale: Vec2 = Vec2(x=1.0, y=1.0),
+    rotation: float = 0.0,
+    brush: Brush = Brush(color=Color(r=255, g=255, b=255, a=255), outline_color=Color(r=0, g=0, b=0, a=255), border=0.0, blur=0.0, shadow=Vec2(x=0.0, y=0.0), shadow_color=Color(r=0, g=0, b=0, a=128), opacity=1.0, filled=True, scale_border=False, extrusion=None),
+    gradient: DrawGradient | None = None,
+    motion: Motion | None = None,
+    materials: tuple[MaterialClip, ...] = (),
+)
 ```
 
 ### Methods
@@ -86,15 +103,16 @@ class PathDraw:
 Painter-order group applying a shared transform, opacity, or motion to child draws.
 
 ```python
-class Group:
-    draws: tuple
-    position: Vec2
-    scale: Vec2
-    rotation: float
-    opacity: float
-    start: Union
-    end: Union
-    motion: Union
+Group(
+    draws: tuple[SceneItem, ...],
+    position: Vec2 = Vec2(x=0.0, y=0.0),
+    scale: Vec2 = Vec2(x=1.0, y=1.0),
+    rotation: float = 0.0,
+    opacity: float = 1.0,
+    start: float | None = None,
+    end: float | None = None,
+    motion: Motion | None = None,
+)
 ```
 
 ## `compile_hook`

@@ -67,8 +67,6 @@ def build(document: Document) -> Scene:
                     materials=(
                         MaterialClip(
                             program="shimmer",
-                            start=display[0],
-                            end=display[1],
                             arguments=(
                                 PaintInput("tint", Color.hex("#f472b6")),
                                 0.6,

@@ -5,11 +5,12 @@
 sRGB color with alpha in 0..255.
 
 ```python
-class Color:
-    r: int
-    g: int
-    b: int
-    a: int
+Color(
+    r: int,
+    g: int,
+    b: int,
+    a: int = 255,
+)
 ```
 
 ### Methods
@@ -26,9 +27,10 @@ class Color:
 Portable length expression in script pixels or em units.
 
 ```python
-class LengthExpr:
-    value: float
-    unit: Literal
+LengthExpr(
+    value: float,
+    unit: Literal['px', 'em'] = 'px',
+)
 ```
 
 ### Methods
@@ -40,9 +42,10 @@ class LengthExpr:
 Portable duration expression in seconds or musical beats.
 
 ```python
-class TimeExpr:
-    value: float
-    unit: Literal
+TimeExpr(
+    value: float,
+    unit: Literal['s', 'beats'] = 's',
+)
 ```
 
 ### Methods
@@ -52,17 +55,13 @@ class TimeExpr:
 ## `EasingName`
 
 ```python
-def EasingName(*args, **kwargs)
+EasingName = Literal['linear', 'smooth', 'smoother', 'ease_in', 'ease_out', 'ease_in_out', 'jump']
 ```
 
 ## `Curve`
 
-Represent a union type
-
-E.g. for int | str
-
 ```python
-Curve = typing.Literal['linear', 'smooth', 'smoother', 'ease_in', 'ease_out', 'ease_in_out', 'jump'] | collections.abc.Sequence[tuple[float, float]]
+Curve = Literal['linear', 'smooth', 'smoother', 'ease_in', 'ease_out', 'ease_in_out', 'jump'] | Sequence[tuple[float, float]]
 ```
 
 ## `px`

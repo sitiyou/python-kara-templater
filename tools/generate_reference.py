@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import inspect
-from dataclasses import fields, is_dataclass
 from pathlib import Path
-from typing import get_type_hints
+from types import UnionType
+from typing import Union, get_args, get_origin
 
 import kara_templater as kt
 
@@ -121,23 +121,41 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
 ]
 
 
+def _format_alias(obj: object) -> str:
+    if get_origin(obj) in (UnionType, Union):
+        return " | ".join(_format_alias(arg) for arg in get_args(obj))
+    if inspect.isclass(obj):
+        return obj.__name__
+    return str(obj).replace("typing.", "").replace("collections.abc.", "")
+
+
 def _format_obj(name: str, obj: object) -> list[str]:
     lines = [f"## `{name}`", ""]
+    if get_origin(obj) is not None:
+        return [*lines, "```python", f"{name} = {_format_alias(obj)}", "```", ""]
+
     doc = inspect.getdoc(obj)
     if doc:
         lines.append(doc)
         lines.append("")
     if inspect.isclass(obj):
-        if is_dataclass(obj):
-            lines.append("```python")
-            hints = get_type_hints(obj)
-            lines.append(f"class {name}:")
-            for f in fields(obj):
-                hint = hints.get(f.name, f.type)
-                type_name = getattr(hint, "__name__", str(hint))
-                lines.append(f"    {f.name}: {type_name}")
-            lines.append("```")
-            lines.append("")
+        if obj is not kt.PreparedScene:
+            sig = inspect.signature(obj)
+            lines.extend(["```python", f"{name}("])
+            keyword_only = False
+            for param in sig.parameters.values():
+                if param.kind is inspect.Parameter.KEYWORD_ONLY and not keyword_only:
+                    lines.append("    *,")
+                    keyword_only = True
+                if isinstance(param.annotation, str):
+                    # Use the source spelling, including parameterized types and aliases.
+                    declaration = f"{param.name}: {param.annotation}"
+                    if param.default is not inspect.Parameter.empty:
+                        declaration += f" = {param.default!r}"
+                else:
+                    declaration = str(param)
+                lines.append(f"    {declaration},")
+            lines.extend([")", "```", ""])
         methods = [
             (mname, member)
             for mname, member in inspect.getmembers(obj)

@@ -1,54 +1,74 @@
 # Getting started
 
-## Build and install
+## Install
 
-Build the pure-Rust native library (`libkara_core.so` / `kara_core.dll` / `libkara_core.dylib`) into your environment:
+Use Python 3.12 or later. A prebuilt wheel for your platform includes the
+desktop library and WebAssembly assets. To build from a checkout, install the
+toolchain in [development setup](contributing/setup.md), then run this command
+from the repository root:
 
 ```sh
 python -m pip install .
 ```
 
-For editable development builds:
+The commands below use files from the checkout. Use your own timed ASS file
+in place of `examples/karaoke.ass` when compiling a song.
+
+## Compile a Hook
 
 ```sh
-python setup.py build_ext --inplace
+python -m kara_templater examples/karaoke.ass build/out.hook
 ```
 
-See [development setup](contributing/setup.md) for Rust toolchain prerequisites.
+Use `--help` to see the preset options, or pass `--effect examples/basic_wipe.py`
+to use a Python template. Effect scripts expose `build(document) -> Scene`.
+Use `--resources` with an output directory to export unpacked renderer
+resources. ASS provides lyric input in v2.0. Output is a Hook or renderer resources.
 
-## Compile your first Hook
+The equivalent building blocks in Python are `Document`, `Track`, and `Scene`:
 
 ```python
 from kara_templater import Color, Document, Scene, Track, WipeHighlight
 
 doc = Document.load("examples/karaoke.ass")
 Scene(width=doc.width, height=doc.height).add(
-    Track(
-        source=doc,
-        font="sans-serif",
-        highlight=WipeHighlight(color=Color.hex("#ff5c8a")),
-    )
+    Track(source=doc, highlight=WipeHighlight(color=Color.hex("#ff5c8a")))
 ).export("build/out.hook")
 ```
 
-Play the generated Hook in `mpv`:
+For in-memory lyrics, use [`Document.from_lyrics` and `LyricSource`](reference/documents.md).
+See the [fonts reference](reference/fonts.md) for choosing or registering faces
+that cover both the lyric and ruby scripts.
+
+## Play or render a Hook
 
 ```sh
-mpv --glsl-shader=build/out.hook video.mkv
+mpv --vo=gpu-next --glsl-shader=build/out.hook video.mkv
 ```
 
-Or composite it with FFmpeg `libplacebo` (works out of the box thanks to `Scene`'s default `fps=60.0`):
+For FFmpeg, use a build with the `libplacebo` filter and a working Vulkan driver.
+This example assumes the input video has a constant rate of 24 fps:
 
 ```sh
+python -m kara_templater examples/karaoke.ass build/out.hook --fps 24
 ffmpeg -init_hw_device vulkan=vk -filter_hw_device vk -i video.mkv \
   -vf "format=rgba,hwupload,libplacebo=custom_shader_path=build/out.hook,hwdownload,format=rgba" \
   out.mp4
 ```
 
-## Runnable examples
+Hooks use presentation timestamps when the renderer supplies them. For a
+renderer that supplies only frame numbers, set `--fps` or `Scene(fps=...)`
+to the actual constant frame rate. The fallback defaults to 60 fps.
 
-- [basic_wipe.py](../examples/basic_wipe.py) — wipe highlight, scanline, glow, double outline, and gradient.
-- [bilingual_tracks.py](../examples/bilingual_tracks.py) — two coordinated vocal tracks in top/bottom regions.
-- [wgsl_material.py](../examples/wgsl_material.py) — layout-driven ornaments using custom WGSL `ShaderPaint` + `ShaderMotion`.
-- [vertical_and_extrusion.py](../examples/vertical_and_extrusion.py) — vertical track, 3D `Extrusion`, `DrawGradient`, and `sample_keyframes`.
-- [prepared_preview.py](../examples/prepared_preview.py) — snapshot once with `PreparedScene` and export multiple time windows.
+## Run the examples
+
+Run `python examples/basic_wipe.py` from the checkout root after installing the
+package. All scripts below write under `build/`.
+
+| Script | Demonstrates |
+| --- | --- |
+| [basic_wipe.py](../examples/basic_wipe.py) | Sweep, scanline, glow, double outline, gradient, and transitions |
+| [bilingual_tracks.py](../examples/bilingual_tracks.py) | Two tracks sharing one lyric source in top and bottom regions |
+| [wgsl_material.py](../examples/wgsl_material.py) | Layout-driven ornaments with WGSL paint and motion |
+| [vertical_and_extrusion.py](../examples/vertical_and_extrusion.py) | Vertical lyrics, an extruded title, and sampled keyframes |
+| [prepared_preview.py](../examples/prepared_preview.py) | Export multiple Hook windows from a single prepared scene |

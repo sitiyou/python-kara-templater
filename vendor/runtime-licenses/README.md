@@ -1,15 +1,17 @@
-# Fixed native dependency notices
+# Native dependency notices
 
-These are version-controlled license-text snapshots for the native runtime DLLs
-in the reviewed Windows bundle. Builds include these files directly; they do not
-scan the host or collect licenses automatically. Linux host-linked libraries are supplied by
-the operating system.
+The [Rust scene core](core/LICENSES.txt) and [WGSL translator](wgsl/LICENSES.txt)
+notices cover locked dependencies for the desktop and WebAssembly builds.
+Builds use these version-controlled files. Update the notices when the
+corresponding dependencies in [`native/Cargo.lock`](../../native/Cargo.lock) change.
 
-The Fontconfig and Expat COPYING files accompany the Windows font provider and XML parser.
+## Historical Windows runtime bundle
 
-Update this collection manually when changing dependency versions or bundled
-DLLs. The source texts were copied verbatim from the following MSYS2 UCRT64
-package archives; GCC runtime texts are shared by libgcc and libstdc++.
+The remaining snapshots record the MSYS2 DLLs shipped by past Windows builds.
+They are retained for attribution. The Fontconfig and Expat COPYING files
+accompanied the font provider and XML parser. The source texts came from
+MSYS2 UCRT64 package archives. GCC runtime texts are shared by libgcc and
+libstdc++.
 
 | Directory | MSYS2 component | Package version |
 | --- | --- | --- |
@@ -38,8 +40,3 @@ These notices preserve upstream license texts. Dependency redistribution must
 also follow the applicable upstream terms, including corresponding-source and
 runtime-exception provisions where relevant.
 
-The bundled WGSL translator's locked Rust dependencies are documented in
-[wgsl/LICENSES.txt](wgsl/LICENSES.txt). Update the notices when the dependency
-lockfile changes.
-
-Additional native and WebAssembly scene core dependency notices are in [core/LICENSES.txt](core/LICENSES.txt).

@@ -5,9 +5,10 @@
 Explicit OpenType font bytes (plus optional TTC collection index).
 
 ```python
-class FontSource:
-    data: bytes
-    index: int
+FontSource(
+    data: bytes,
+    index: int = 0,
+)
 ```
 
 ### Methods
@@ -19,10 +20,11 @@ class FontSource:
 Desktop font family selector resolved by the built-in Rust fontdb registry.
 
 ```python
-class FontSpec:
-    family: str
-    bold: Union
-    italic: Union
+FontSpec(
+    family: str,
+    bold: bool | None = None,
+    italic: bool | None = None,
+)
 ```
 
 ### Methods
