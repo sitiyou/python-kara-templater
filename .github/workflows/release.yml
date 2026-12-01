@@ -47,7 +47,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install build tools
-        run: python -m pip install build twine
+        run: python -m pip install --upgrade pip build twine
       - name: Check release version
         if: startsWith(github.ref, 'refs/tags/')
         run: |

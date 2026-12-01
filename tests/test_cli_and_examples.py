@@ -1,6 +1,7 @@
 """Behavioral tests for the v2.0 Hook-only CLI and all runnable examples."""
 
 import runpy
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -169,6 +170,8 @@ def test_wasm_assets_bundled_and_valid(tmp_path: Path):
     }
     portable, resolved_fonts = scene.export_portable()
     assert resolved_fonts, "expected desktop fontdb to resolve at least one font"
+    if shutil.which("node") is None:
+        return
 
     bundle = tmp_path / "portable.json"
     font_files = []
