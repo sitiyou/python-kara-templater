@@ -470,3 +470,22 @@ def compile_hook(
     if max_bytes is not None:
         payload["maxBytes"] = max_bytes
     return _core.export_draws(_pack_scene_json(payload), _encode_faces(fonts), resources=False)
+
+
+def wasm_assets_dir() -> Path:
+    """Return the directory containing the bundled `kara_core.wasm` and `wrapper.mjs`.
+
+    Prefers the packaged `kara_templater/wasm/` directory installed with the wheel,
+    falling back to `build/wasm/` in a source checkout built with `tools.build_wasm`.
+    """
+    pkg_wasm = Path(__file__).resolve().parent / "wasm"
+    if (pkg_wasm / "kara_core.wasm").is_file() and (pkg_wasm / "wrapper.mjs").is_file():
+        return pkg_wasm
+    repo_wasm = Path(__file__).resolve().parent.parent / "build" / "wasm"
+    if (repo_wasm / "kara_core.wasm").is_file() and (repo_wasm / "wrapper.mjs").is_file():
+        return repo_wasm
+    raise FileNotFoundError(
+        "Bundled WebAssembly assets (kara_core.wasm, wrapper.mjs) not found in "
+        f"{pkg_wasm}. Rebuild with `python setup.py build_ext --inplace` or "
+        "`python -m tools.build_wasm`."
+    )

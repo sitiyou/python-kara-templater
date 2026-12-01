@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
-from kara_templater import Document, Scene
+from kara_templater import Document, Scene, wasm_assets_dir
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
@@ -100,3 +100,13 @@ def test_all_v2_examples_run_cleanly(tmp_path: Path):
     written = export_windows(EXAMPLES / "karaoke.ass", tmp_path / "prep")
     assert len(written) == 2
     assert all(p.is_file() and b"//!HOOK MAIN" in p.read_bytes() for p in written)
+
+
+def test_wasm_assets_bundled_and_valid():
+    wasm_dir = wasm_assets_dir()
+    wasm_bin = wasm_dir / "kara_core.wasm"
+    wrapper = wasm_dir / "wrapper.mjs"
+    assert wasm_bin.is_file()
+    assert wasm_bin.read_bytes()[:4] == b"\x00asm"
+    assert wrapper.is_file()
+    assert "export async function loadCore" in wrapper.read_text(encoding="utf-8")

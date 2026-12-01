@@ -110,3 +110,14 @@ Measure and lay out one or more lyric tracks together in Rust.
 ```python
 def layout_tracks(tracks: 'Sequence[Track | Mapping[str, object]]', *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'dict[str, object]'
 ```
+
+## `wasm_assets_dir`
+
+Return the directory containing the bundled `kara_core.wasm` and `wrapper.mjs`.
+
+Prefers the packaged `kara_templater/wasm/` directory installed with the wheel,
+falling back to `build/wasm/` in a source checkout built with `tools.build_wasm`.
+
+```python
+def wasm_assets_dir() -> 'Path'
+```

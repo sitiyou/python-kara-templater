@@ -24,6 +24,7 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
             "Group",
             "compile_hook",
             "layout_tracks",
+            "wasm_assets_dir",
         ],
     ),
     (

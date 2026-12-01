@@ -21,7 +21,7 @@ jobs:
       - name: Install pinned checkers and typing dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --group checks aggdraw orjson
+          python -m pip install --group checks orjson
       - name: Lint and type-check library, examples, tests, and tools
         run: |
           ruff check .
@@ -46,7 +46,6 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@v7
       - name: Install build tools
         run: python -m pip install build twine
       - name: Check release version
@@ -61,20 +60,18 @@ jobs:
           if tag != f"v{version}":
               raise SystemExit(f"Tag {tag!r} does not match package version {version!r}")
           PY
-      - name: Install native and preview build dependencies
+      - name: Install native build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             fonts-dejavu-core fonts-dejavu-extra fonts-noto-cjk \
             ffmpeg mesa-vulkan-drivers
           rustup default 1.87.0
-      - name: Build component previews and source distribution
+          rustup target add wasm32-unknown-unknown
+      - name: Build source distribution
         run: |
-          uv sync --locked --python 3.12
           mkdir -p build/release-source
           git archive HEAD | tar -x -C build/release-source
-          uv run --no-sync python -m tools.build_component_library --editable \
-            --output build/release-source/kara_templater/_component_previews
           python -m build --sdist --outdir dist build/release-source
       - name: Check metadata
         run: python -m twine check --strict dist/*
@@ -103,11 +100,10 @@ jobs:
                   shutil.copy2(package / name, check / name)
               # No kara_templater source directory is copied into the test cwd.
               subprocess.run([sys.executable, "-I", "-c",
-                  "from kara_templater import component_catalog, component_preview_resource; "
-                  "catalog = component_catalog(); "
-                  "card = catalog['cards'][catalog['preferred_cards']['entry-fade']]; "
-                  "assert all(component_preview_resource(card[name]).read_bytes() "
-                  "for name in ('poster', 'video'))"], cwd=check, check=True)
+                  "from kara_templater import wasm_assets_dir; "
+                  "d = wasm_assets_dir(); "
+                  "assert (d / 'kara_core.wasm').stat().st_size > 100_000; "
+                  "assert (d / 'wrapper.mjs').is_file()"], cwd=check, check=True)
               subprocess.run([sys.executable, "-m", "pytest", "tests", "-v"], cwd=check, check=True)
               subprocess.run(["kara-templater", "examples/karaoke.ass", "output.hook"], cwd=check, check=True)
           PY
@@ -139,7 +135,9 @@ jobs:
         run: python -m pip install cibuildwheel==4.3.5 twine
       - name: Install Rust for Windows wheels
         if: runner.os == 'Windows'
-        run: rustup default 1.87.0
+        run: |
+          rustup default 1.87.0
+          rustup target add wasm32-unknown-unknown
       - name: Build and test Linux wheels
         if: runner.os == 'Linux'
         env:
@@ -169,24 +167,24 @@ jobs:
         shell: bash
         env:
           CIBW_BUILD: ${{ matrix.abi }}-win_amd64
-          # aggdraw only rasterizes paths here. Avoid picking up the runner's JDK FreeType DLL.
-          CIBW_TEST_ENVIRONMENT: 'AGGDRAW_FREETYPE_ROOT=""'
           CIBW_TEST_COMMAND: >-
-            python -m pytest tests/test_wgsl_material.py -q &&
+            python -m pytest tests/test_scene_and_effects.py tests/test_ass_input.py -q &&
             python -m kara_templater examples/karaoke.ass output.hook
         run: python -m cibuildwheel --output-dir wheelhouse dist/*.tar.gz
-      - name: Inspect Windows wheel contents
-        if: runner.os == 'Windows'
+      - name: Inspect wheel contents
         shell: bash
         run: |
           python - <<'PY'
+          import sys
           from pathlib import Path
           from zipfile import ZipFile
-          wheel, = sorted(Path('wheelhouse').glob('*-py3-none-win_amd64.whl'))
+          wheel, = sorted(Path('wheelhouse').glob('*-py3-none-*.whl'))
+          expected_lib = 'kara_templater/kara_core.dll' if sys.platform == 'win32' else 'kara_templater/libkara_core.so'
           with ZipFile(wheel) as archive:
               files = archive.namelist()
-              assert 'kara_templater/kara_core.dll' in files, wheel
-              assert 'kara_templater/_component_previews/components.json' in files, wheel
+              assert expected_lib in files, wheel
+              assert 'kara_templater/wasm/kara_core.wasm' in files, wheel
+              assert 'kara_templater/wasm/wrapper.mjs' in files, wheel
               assert not any(f.endswith(('.pyd', '_kara_wgsl.exe')) for f in files), wheel
           PY
       - name: Check wheel metadata

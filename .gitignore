@@ -17,4 +17,5 @@ __pycache__/
 /native/core/target/
 /kara_templater/kara_core.dll
 /kara_templater/libkara_core.dylib
+/kara_templater/wasm/
 /native/target/

@@ -43,6 +43,7 @@ from .scene import (
     TextDraw,
     compile_hook,
     layout_tracks,
+    wasm_assets_dir,
 )
 from .track import Highlight, Scanline, SwitchHighlight, Track, WipeHighlight
 from .types import (
@@ -119,4 +120,5 @@ __all__ = [
     "resolve_font",
     "sample_keyframes",
     "seconds",
+    "wasm_assets_dir",
 ]
