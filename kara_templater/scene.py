@@ -8,16 +8,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from struct import pack
-from typing import Self
+from typing import Self, cast
 
 from . import _core
 from .fonts import FontSource
 from .motion import Motion, ShaderMotion
 from .output.hook.resources import write_packed_resources
-from .paint import Brush, DrawGradient, MaterialClip, ShaderPaint
+from .paint import Brush, DrawGradient, MaterialClip, PaintInput, ShaderPaint
 from .path import VectorPath
 from .track import Track
-from .types import LengthExpr, TimeExpr, Vec2
+from .types import Color, LengthExpr, TimeExpr, Vec2
 
 try:
     import orjson
@@ -389,6 +389,256 @@ class Scene:
                 name: mot.to_portable() for name, mot in self._motions.items()
             }
         return payload
+
+    def material_inputs(
+        self,
+    ) -> dict[str, float | Color | tuple[float, float] | tuple[float, float, float]]:
+        """Collect all declared live `PaintInput` defaults referenced in this Scene."""
+        inputs: dict[
+            str, float | Color | tuple[float, float] | tuple[float, float, float]
+        ] = {}
+
+        def scan_clips(clips: Sequence[MaterialClip]) -> None:
+            for clip in clips:
+                for arg in clip.arguments:
+                    if isinstance(arg, PaintInput):
+                        inputs.setdefault(arg.name, arg.value)
+
+        def scan_item(item: SceneItem) -> None:
+            if isinstance(item, (TextDraw, PathDraw)):
+                scan_clips(item.materials)
+            elif isinstance(item, Group):
+                for child in item.draws:
+                    scan_item(child)
+
+        for item in self._items:
+            scan_item(item)
+        return inputs
+
+    def export_portable(
+        self,
+        *,
+        fonts: Sequence[FontSource | bytes | tuple[bytes, int]] = (),
+        max_bytes: int | None = None,
+    ) -> tuple[dict[str, object], list[FontSource]]:
+        """Serialize this Scene and resolve all desktop fonts into portable `FontSource`s.
+
+        The returned `(portable_scene, font_sources)` pair has explicit integer font
+        indices and can be passed directly to the WebAssembly `kara_core.wasm` compiler
+        without system font access.
+        """
+        raw_payload = self.to_portable(max_bytes=max_bytes)
+        payload = cast(
+            dict[str, object],
+            json.loads(
+                json.dumps(
+                    raw_payload,
+                    ensure_ascii=False,
+                    allow_nan=False,
+                    default=_json_default,
+                )
+            ),
+        )
+        caller_fonts: list[FontSource] = []
+        for item in fonts:
+            if isinstance(item, FontSource):
+                caller_fonts.append(item)
+            elif isinstance(item, bytes):
+                caller_fonts.append(FontSource(item, 0))
+            else:
+                caller_fonts.append(FontSource(item[0], item[1]))
+        caller_count = len(caller_fonts)
+        resolved: list[FontSource] = list(caller_fonts)
+        dedup: dict[tuple[str | bytes, int], int] = {}
+
+        def add_face(family: str, bold: bool, italic: bool, cp: int) -> int:
+            data, index, path_str = _core.system_face_bytes(
+                family, bold=bold, italic=italic, codepoint=cp
+            )
+            key: tuple[str | bytes, int] = (
+                path_str if path_str is not None else data[:64] + bytes([len(data) & 0xFF]),
+                index,
+            )
+            if path_str is None:
+                key = (data, index)
+            existing = dedup.get(key)
+            if existing is not None:
+                return existing
+            idx = len(resolved)
+            resolved.append(FontSource(data, index))
+            dedup[key] = idx
+            return idx
+
+        def resolve_stack(family: str, bold: bool, italic: bool, text: str) -> list[int]:
+            indices = [add_face(family, bold, italic, 0)]
+            cps = sorted({ord(ch) for ch in text if ord(ch) >= 0x20})
+            if cps:
+                selectors = _core.system_fallbacks(family, cps, bold=bold, italic=italic)
+                seen_sel: set[int] = {0}
+                for sel in selectors:
+                    if sel not in seen_sel:
+                        seen_sel.add(sel)
+                        idx = add_face(family, bold, italic, sel)
+                        if idx not in indices:
+                            indices.append(idx)
+            return indices
+
+        def extract_source_text_and_family(source: object) -> tuple[str, str]:
+            chars: list[str] = []
+            ass_family = ""
+
+            def scan_ass(ass: str) -> None:
+                nonlocal ass_family
+                in_styles = False
+                in_events = False
+                font_col = 1
+                text_col = 9
+                for raw_line in ass.splitlines():
+                    line = raw_line.strip()
+                    if line.startswith("[") and line.endswith("]"):
+                        low = line.lower()
+                        in_styles = low in {"[v4+ styles]", "[v4 styles]"}
+                        in_events = low == "[events]"
+                        continue
+                    if in_styles:
+                        if line.startswith("Format:"):
+                            cols = [c.strip().lower() for c in line[7:].split(",")]
+                            if "fontname" in cols:
+                                font_col = cols.index("fontname")
+                        elif not ass_family and line.startswith("Style:"):
+                            parts = line[6:].split(",")
+                            if font_col < len(parts):
+                                ass_family = parts[font_col].strip()
+                    elif in_events:
+                        if line.startswith("Format:"):
+                            cols = [c.strip().lower() for c in line[7:].split(",")]
+                            if "text" in cols:
+                                text_col = cols.index("text")
+                        elif line.startswith(("Dialogue:", "Comment:")):
+                            body = line.split(":", 1)[1]
+                            parts = body.split(",", text_col)
+                            if len(parts) > text_col:
+                                chars.append(parts[text_col])
+
+            if isinstance(source, str):
+                scan_ass(source)
+            elif isinstance(source, dict):
+                if isinstance(source.get("ass"), str):
+                    scan_ass(source["ass"])
+                lines = source.get("lines")
+                if isinstance(lines, list):
+                    for line in lines:
+                        if not isinstance(line, dict):
+                            continue
+                        if isinstance(line.get("text"), str):
+                            chars.append(line["text"])
+                        units = line.get("units")
+                        if isinstance(units, list):
+                            for unit in units:
+                                if not isinstance(unit, dict):
+                                    continue
+                                segs = unit.get("segments")
+                                if isinstance(segs, list):
+                                    for seg in segs:
+                                        if isinstance(seg, dict) and isinstance(
+                                            seg.get("reading"), str
+                                        ):
+                                            chars.append(seg["reading"])
+            return "".join(chars), ass_family or "sans-serif"
+
+        def font_spec_parts(spec: object) -> tuple[str, bool | None, bool | None]:
+            if isinstance(spec, str):
+                return spec, None, None
+            if isinstance(spec, dict):
+                fam = spec.get("family")
+                bold = spec.get("bold")
+                italic = spec.get("italic")
+                return (
+                    fam if isinstance(fam, str) else "",
+                    bold if isinstance(bold, bool) else None,
+                    italic if isinstance(italic, bool) else None,
+                )
+            return "", None, None
+
+        def walk_draws(entries: object) -> None:
+            if not isinstance(entries, list):
+                return
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                if isinstance(entry.get("track"), dict):
+                    track = entry["track"]
+                    need_body = "fonts" not in track and (
+                        "font" in track or caller_count == 0
+                    )
+                    need_ruby = not track.get("rubyFonts") and "rubyFont" in track
+                    if need_body or need_ruby:
+                        text, ass_fam = extract_source_text_and_family(track.get("source"))
+                        layout = track.get("layout")
+                        layout_bold = (
+                            bool(layout.get("bold", False))
+                            if isinstance(layout, dict)
+                            else False
+                        )
+                        layout_italic = (
+                            bool(layout.get("italic", False))
+                            if isinstance(layout, dict)
+                            else False
+                        )
+                        if need_body:
+                            fam, b, it = font_spec_parts(track.get("font"))
+                            track["fonts"] = resolve_stack(
+                                fam or ass_fam,
+                                layout_bold if b is None else b,
+                                layout_italic if it is None else it,
+                                text,
+                            )
+                        if need_ruby:
+                            fam, b, it = font_spec_parts(track.get("rubyFont"))
+                            ruby_style = (
+                                layout.get("rubyStyle")
+                                if isinstance(layout, dict)
+                                else None
+                            )
+                            rb = (
+                                b
+                                if b is not None
+                                else (
+                                    bool(ruby_style.get("bold", layout_bold))
+                                    if isinstance(ruby_style, dict)
+                                    else layout_bold
+                                )
+                            )
+                            ri = (
+                                it
+                                if it is not None
+                                else (
+                                    bool(ruby_style.get("italic", layout_italic))
+                                    if isinstance(ruby_style, dict)
+                                    else layout_italic
+                                )
+                            )
+                            track["rubyFonts"] = resolve_stack(
+                                fam or ass_fam, rb, ri, text
+                            )
+                elif isinstance(entry.get("group"), dict):
+                    walk_draws(entry["group"].get("draws"))
+                elif isinstance(entry.get("text"), dict):
+                    text_obj = entry["text"]
+                    if "fonts" not in text_obj and (
+                        "font" in text_obj or caller_count == 0
+                    ):
+                        fam = text_obj.get("font")
+                        val = text_obj.get("value")
+                        text_obj["fonts"] = resolve_stack(
+                            fam if isinstance(fam, str) and fam else "sans-serif",
+                            bool(text_obj.get("bold", False)),
+                            bool(text_obj.get("italic", False)),
+                            val if isinstance(val, str) else "",
+                        )
+
+        walk_draws(payload.get("draws"))
+        return payload, resolved
 
     def compile_hook(
         self,

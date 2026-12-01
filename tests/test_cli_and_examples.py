@@ -102,7 +102,21 @@ def test_all_v2_examples_run_cleanly(tmp_path: Path):
     assert all(p.is_file() and b"//!HOOK MAIN" in p.read_bytes() for p in written)
 
 
-def test_wasm_assets_bundled_and_valid():
+def test_wasm_assets_bundled_and_valid(tmp_path: Path):
+    import json
+
+    from kara_templater import (
+        Brush,
+        Color,
+        MaterialClip,
+        PaintInput,
+        ShaderPaint,
+        TextDraw,
+        Track,
+        Vec2,
+        WipeHighlight,
+    )
+
     wasm_dir = wasm_assets_dir()
     wasm_bin = wasm_dir / "kara_core.wasm"
     wrapper = wasm_dir / "wrapper.mjs"
@@ -110,3 +124,85 @@ def test_wasm_assets_bundled_and_valid():
     assert wasm_bin.read_bytes()[:4] == b"\x00asm"
     assert wrapper.is_file()
     assert "export async function loadCore" in wrapper.read_text(encoding="utf-8")
+
+    # End-to-end: Python Scene -> export_portable() -> kara_core.wasm PreparedScene
+    doc = Document.load(EXAMPLES / "karaoke.ass")
+    wgsl = (
+        "fn tint(m: vec4<f32>, c: KaraPaintContext, col: vec3<f32>, amt: f32) -> vec4<f32> {\n"
+        "  return vec4<f32>(mix(m.rgb, col, amt), m.a);\n"
+        "}\n"
+    )
+    scene = Scene(width=1280, height=720, start=0.0, end=4.0)
+    scene.register_material(ShaderPaint("tint", wgsl, entry="tint"))
+    scene.add(
+        Track(
+            source=doc,
+            font="sans-serif",
+            color=Color.hex("#ffffff"),
+            highlight=WipeHighlight(color=Color.hex("#ff88aa")),
+        )
+    )
+    scene.add(
+        TextDraw(
+            text="Title",
+            start=0.0,
+            end=4.0,
+            font="sans-serif",
+            position=Vec2(640.0, 100.0),
+            brush=Brush(color=Color.hex("#ffffff")),
+            materials=(
+                MaterialClip(
+                    "tint",
+                    start=0.0,
+                    end=4.0,
+                    arguments=(
+                        PaintInput("accent", Color.hex("#44ddff")),
+                        PaintInput("strength", 0.5),
+                    ),
+                ),
+            ),
+        )
+    )
+    assert scene.material_inputs() == {
+        "accent": Color.hex("#44ddff"),
+        "strength": 0.5,
+    }
+    portable, resolved_fonts = scene.export_portable()
+    assert resolved_fonts, "expected desktop fontdb to resolve at least one font"
+
+    bundle = tmp_path / "portable.json"
+    font_files = []
+    for i, src in enumerate(resolved_fonts):
+        fp = tmp_path / f"font_{i}.bin"
+        fp.write_bytes(src.data)
+        font_files.append({"path": str(fp), "index": src.index})
+    bundle.write_text(
+        json.dumps({"scene": portable, "fonts": font_files}), encoding="utf-8"
+    )
+
+    script = tmp_path / "check_wasm.mjs"
+    script.write_text(
+        f"""
+import {{ readFileSync }} from 'node:fs';
+import {{ loadCore }} from {json.dumps(wrapper.as_uri())};
+const core = await loadCore(readFileSync({json.dumps(str(wasm_bin))}));
+const payload = JSON.parse(readFileSync({json.dumps(str(bundle))}, 'utf8'));
+const faces = payload.fonts.map(f => new core.FontFace(readFileSync(f.path), f.index));
+const prepared = new core.PreparedScene(payload.scene, faces);
+const packed = prepared.compile({{ start: 0.0, end: 2.0, sourceFps: 60.0 }}, true);
+const view = new DataView(packed.buffer, packed.byteOffset, packed.byteLength);
+const metaLen = view.getUint32(0, true);
+const fragLen = view.getUint32(4, true);
+const maskLen = view.getUint32(8, true);
+const meta = JSON.parse(new TextDecoder().decode(packed.subarray(12, 12 + metaLen)));
+if (!meta.KARAMASK || !meta.KARADATA || !meta.parameters || !meta.parameters.accent) {{
+  throw new Error('missing expected metadata keys: ' + JSON.stringify(meta));
+}}
+if (fragLen < 100 || maskLen < 1) throw new Error('empty shader or mask');
+prepared.close();
+faces.forEach(f => f.close());
+""",
+        encoding="utf-8",
+    )
+    proc = subprocess.run(["node", str(script)], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr

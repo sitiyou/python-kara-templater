@@ -63,6 +63,17 @@ _lib.kara_system_primary_face.argtypes = [
 ]
 _lib.kara_system_primary_face.restype = _ptr
 
+_lib.kara_system_fallbacks.argtypes = [
+    ctypes.c_char_p,
+    _size,
+    _u32,
+    _u32,
+    ctypes.POINTER(_u32),
+    _size,
+    _size_p,
+]
+_lib.kara_system_fallbacks.restype = _ptr
+
 _lib.kara_document.argtypes = [ctypes.c_char_p, _size, _size_p]
 _lib.kara_document.restype = _ptr
 
@@ -225,6 +236,51 @@ def system_primary_face(
         "index": int(index),
         "path": src_bytes.decode("utf-8"),
     }
+
+
+def system_face_bytes(
+    family: str, *, bold: bool = False, italic: bool = False, codepoint: int = 0
+) -> tuple[bytes, int, str | None]:
+    """Resolve raw OpenType bytes and TTC face index for a desktop font face."""
+    raw = family.encode("utf-8")
+    out = _size(0)
+    ptr = _lib.kara_system_primary_face(
+        raw, len(raw), int(bold), int(italic), codepoint, ctypes.byref(out)
+    )
+    buf = _take_bytes(ptr, out.value)
+    kind = buf[0]
+    index, fam_len = unpack_from("<II", buf, 1)
+    pos = 9 + fam_len
+    (style_len,) = unpack_from("<I", buf, pos)
+    pos += 4 + style_len
+    (src_len,) = unpack_from("<I", buf, pos)
+    pos += 4
+    src_bytes = buf[pos : pos + src_len]
+    if kind == 1:
+        return src_bytes, int(index), None
+    path_str = src_bytes.decode("utf-8")
+    return Path(path_str).read_bytes(), int(index), path_str
+
+
+def system_fallbacks(
+    family: str,
+    codepoints: Sequence[int],
+    *,
+    bold: bool = False,
+    italic: bool = False,
+) -> list[int]:
+    """Return per-codepoint selector codepoints (0 = covered by primary face)."""
+    if not codepoints:
+        return []
+    raw = family.encode("utf-8")
+    arr = (_u32 * len(codepoints))(*codepoints)
+    out = _size(0)
+    ptr = _lib.kara_system_fallbacks(
+        raw, len(raw), int(bold), int(italic), arr, len(codepoints), ctypes.byref(out)
+    )
+    buf = _take_bytes(ptr, out.value)
+    count = len(codepoints)
+    return list(unpack_from(f"<{count}I", buf, 0))
 
 
 def parse_ass_document(text: str) -> dict[str, object]:
