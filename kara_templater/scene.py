@@ -338,7 +338,7 @@ class Scene:
         def encode_item(item: SceneItem) -> dict[str, object]:
             nonlocal auto_id
             if isinstance(item, Track):
-                return {"track": item.to_portable()}
+                return {"track": item.to_portable(width=self.width, height=self.height)}
             if isinstance(item, TextDraw):
                 return item.to_portable()
             if isinstance(item, PathDraw):

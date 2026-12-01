@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from .ass import Document, SourceFilter
+from .ass import Document, LyricSource, SourceFilter
 from .motion import TransitionPreset
 from .paint import Glow, Gradient, SecondaryOutline
 from .types import Color, FontSpec, LengthExpr, Rect, Vec2
@@ -127,7 +127,7 @@ Highlight = SwitchHighlight | WipeHighlight
 class Track:
     """Declarative vocal lyric track compiled natively by Rust portable_scene."""
 
-    source: Document | str | Mapping[str, object]
+    source: Document | Sequence[LyricSource] | str | Mapping[str, object]
     size: float = 48.0
     font: str | FontSpec | None = None
     ruby_font: str | FontSpec | None = None
@@ -173,13 +173,26 @@ class Track:
     cues: Mapping[str, Mapping[str, object]] | None = None
     particles: Mapping[str, object] | None = None
 
-    def to_portable(self) -> dict[str, object]:
+    def to_portable(
+        self, *, width: int = 1920, height: int = 1080
+    ) -> dict[str, object]:
         """Serialize to the native Rust portable_scene wire format."""
-        src = (
-            self.source.to_portable()
-            if isinstance(self.source, Document)
-            else (self.source if isinstance(self.source, str) else dict(self.source))
-        )
+        src: object
+        if isinstance(self.source, Document):
+            src = self.source.to_portable()
+        elif isinstance(self.source, str):
+            src = self.source
+        elif isinstance(self.source, Mapping):
+            src = dict(self.source)
+        else:
+            src_dict: dict[str, object] = {
+                "width": width,
+                "height": height,
+                "lines": [line.to_portable() for line in self.source],
+            }
+            if self.bpm is not None:
+                src_dict["bpm"] = self.bpm
+            src = src_dict
         layout: dict[str, object] = {
             "size": self.size,
             "border": self.border,

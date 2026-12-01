@@ -55,7 +55,7 @@ class Track:
 
 ### Methods
 
-- `Track.to_portable(self) -> 'dict[str, object]'` — Serialize to the native Rust portable_scene wire format.
+- `Track.to_portable(self, *, width: 'int' = 1920, height: 'int' = 1080) -> 'dict[str, object]'` — Serialize to the native Rust portable_scene wire format.
 
 ## `WipeHighlight`
 

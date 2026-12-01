@@ -326,6 +326,7 @@ class PreparedDraws:
     """Retained expanded native scene for fast multi-window Hook compilation."""
 
     def __init__(self, payload: bytes, faces: Sequence[FontFace] = ()) -> None:
+        self._handle: int | None = None
         arr, count = _face_array(faces)
         out = _size(0)
         handle = _ptr(0)
@@ -335,7 +336,7 @@ class PreparedDraws:
         _take_bytes(ptr, out.value)
         if not handle.value:
             raise RuntimeError("kara_prepare_draws succeeded without returning a scene handle")
-        self._handle: int | None = int(handle.value)
+        self._handle = int(handle.value)
 
     def compile(self, options: dict[str, object], *, resources: bool = False) -> bytes:
         if self._handle is None:
