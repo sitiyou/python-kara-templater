@@ -21,9 +21,3 @@ pub(super) fn travel(seed: u32, em: f64) -> [f64; 3] {
     ]
 }
 
-/// # Safety
-/// out holds three writable doubles for horizontal and vertical travel and rotation.
-#[no_mangle]
-pub unsafe extern "C" fn kara_scatter_travel(out: *mut [f64; 3], seed: u32, em: f64) {
-    *out = travel(seed, em);
-}

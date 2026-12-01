@@ -1,6 +1,6 @@
 //! Body transition copies in painter order, on the placed character's clock.
 use super::{scanline::Bands, Brush, Draw, Error, Font, Role, TrackLine};
-use crate::portable_scene::{shapes::Source, MotionProgram, Plane, ShaderPaint};
+use crate::portable_scene::{shapes::Source, GlslProgram, Plane, ShaderPaint};
 use crate::{
     timeline::Rate,
     transitions::{ornament::Kind, preset::Playback},
@@ -8,7 +8,7 @@ use crate::{
 use std::rc::Rc;
 
 pub(super) fn shine(color: u32) -> u32 {
-    crate::gradient::ramp::kara_mix_rgb(color >> 8, 0xffffff, 0.8) << 8
+    crate::gradient::ramp::mix_rgb(color >> 8, 0xffffff, 0.8) << 8
 }
 
 struct Stroke {
@@ -50,9 +50,8 @@ impl Stroke {
         draw.shape = None;
         draw.planes.push(self.plane);
         draw.paint = Some(ShaderPaint {
-            program: MotionProgram {
-                source: include_str!("../../../../../kara_templater/lyrics/contour_stroke.glsl")
-                    .into(),
+            program: GlslProgram {
+                source: include_str!("../../../shaders/contour_stroke.glsl").into(),
                 functions: String::new(),
             },
             parameters: self.grid.clone(),

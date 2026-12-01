@@ -5,8 +5,7 @@
 //! is granted provided this copyright notice appears in all copies.
 //! This software is provided "as is" without express or implied warranty,
 //! and with no claim as to its suitability for any purpose.
-use super::{read_path, Contour, Point, Result, Segment};
-use std::slice;
+use super::{Contour, Point, Result, Segment};
 
 impl Point {
     fn distance(self, other: Self) -> f64 {
@@ -242,27 +241,3 @@ pub(super) fn raster(
     Ok(bytes)
 }
 
-/// # Safety
-/// ptr spans len bytes encoded as kara_path contours. out receives the length
-/// of the owned status-prefixed coverage image, released with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_raster_fill(
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-    left: f64,
-    top: f64,
-    w: u32,
-    h: u32,
-    budget: u32,
-) -> *mut u8 {
-    let data = read_path(slice::from_raw_parts(ptr, len))
-        .and_then(|path| raster(&path, left, top, w as usize, h as usize, budget as usize))
-        .unwrap_or_else(|e| {
-            let mut data = vec![1];
-            data.extend(e.as_bytes());
-            data
-        });
-    *out = data.len();
-    Box::into_raw(data.into_boxed_slice()) as *mut u8
-}

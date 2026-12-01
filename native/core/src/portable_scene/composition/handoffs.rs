@@ -85,17 +85,26 @@ pub unsafe extern "C" fn kara_layout_tracks(
     count: usize,
 ) -> *mut u8 {
     let result = (|| {
-        let layers: Vec<super::TrackLayer> =
+        let mut layers: Vec<super::TrackLayer> =
             serde_json::from_slice(std::slice::from_raw_parts(ptr, len))
                 .map_err(|e| super::Error::Message(e.to_string()))?;
-        let fonts = if count == 0 {
+        let caller_fonts = if count == 0 {
             &[][..]
         } else {
             std::slice::from_raw_parts(faces, count)
         };
+        let mut pool = super::super::fonts::ResolvedPool::new(caller_fonts.len());
+        for layer in &mut layers {
+            pool.resolve_track_layer(layer)?;
+        }
+        let resolved_owned = pool.parse_fonts()?;
+        let mut all_fonts: Vec<&super::Font> =
+            Vec::with_capacity(caller_fonts.len() + resolved_owned.len());
+        all_fonts.extend_from_slice(caller_fonts);
+        all_fonts.extend(resolved_owned.iter());
         let mut tracks = layers
             .into_iter()
-            .map(|l| l.prepare(fonts).map(|t| t.plan))
+            .map(|l| l.prepare(&all_fonts).map(|t| t.plan))
             .collect::<Result<Vec<_>, _>>()?;
         let conflicts = coordinate(&mut tracks.iter_mut().collect::<Vec<_>>())?;
         #[derive(Serialize)]

@@ -1,6 +1,5 @@
 //! Evaluate relative lengths and durations at the target's actual font, canvas and clock.
 use serde::Deserialize;
-use std::slice;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -84,43 +83,4 @@ impl Parameter {
         })
     }
 }
-/// # Safety
-/// ptr holds len JSON bytes. Free the result with kara_free_bytes using size.
-#[no_mangle]
-pub unsafe extern "C" fn kara_parameter(ptr: *const u8, len: usize, size: *mut usize) -> *mut u8 {
-    #[derive(Deserialize)]
-    struct Request {
-        value: Parameter,
-        context: Context,
-    }
-    let result = serde_json::from_slice::<Request>(slice::from_raw_parts(ptr, len))
-        .map_err(|e| e.to_string())
-        .and_then(|r| r.value.resolve(&r.context));
-    crate::ass::response(result, &mut *size)
-}
 
-/// # Safety
-/// bytes spans complete little-endian (operation, operand, clamp maximum) records.
-#[no_mangle]
-pub unsafe extern "C" fn kara_parameter_steps(mut value: f64, bytes: *const u8, len: usize) -> f64 {
-    let mut reader = crate::hook_index::Reader(slice::from_raw_parts(bytes, len));
-    while !reader.0.is_empty() {
-        let (Ok(op), Ok(a), Ok(b)) = (reader.u32(), reader.time(), reader.time()) else {
-            return f64::NAN;
-        };
-        let Some(operation) = [
-            Operation::Add,
-            Operation::Multiply,
-            Operation::Divide,
-            Operation::Clamp,
-        ]
-        .get(op as usize) else {
-            return f64::NAN;
-        };
-        let Ok(next) = operation.apply(value, a, Some(b)) else {
-            return f64::NAN;
-        };
-        value = next;
-    }
-    value
-}

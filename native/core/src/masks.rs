@@ -1,7 +1,6 @@
 //! Compose grayscale glyph planes in painter order, including antialiased
 //! extrusion and fractional box blurs. Filtering follows Pillow's 8-bit
 //! arithmetic (MIT-CMU; see vendor/runtime-licenses/core/LICENSES.txt).
-use std::slice;
 
 #[derive(Clone, Copy)]
 pub(super) struct Size {
@@ -327,41 +326,3 @@ pub(super) fn compose(
     Ok(planes.data)
 }
 
-/// # Safety
-/// fill spans len bytes. stroke is null or spans len bytes. out receives the
-/// allocation length, including the status prefix. Release with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_mask_planes(
-    fill: *const u8,
-    stroke: *const u8,
-    len: usize,
-    w: u32,
-    h: u32,
-    sigma: f64,
-    flags: u32,
-    dx: f64,
-    dy: f64,
-    out: *mut usize,
-) -> *mut u8 {
-    let fill = slice::from_raw_parts(fill, len);
-    let stroke = (!stroke.is_null()).then(|| slice::from_raw_parts(stroke, len));
-    let data = compose(
-        Size {
-            w: w as usize,
-            h: h as usize,
-        },
-        fill,
-        stroke,
-        sigma,
-        flags,
-        [dx, dy],
-    )
-    .map(encode)
-    .unwrap_or_else(|e| {
-        let mut data = vec![1];
-        data.extend(e.as_bytes());
-        data
-    });
-    *out = data.len();
-    Box::into_raw(data.into_boxed_slice()) as *mut u8
-}

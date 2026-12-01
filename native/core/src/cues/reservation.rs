@@ -67,33 +67,3 @@ impl Row {
     }
 }
 
-pub(crate) fn releases(lifetime: Point, reservations: &[[f64; 3]]) -> Result<Vec<[f64; 4]>> {
-    let [start, stop] = lifetime;
-    if start < 0. || stop <= start {
-        return Err("lifetime requires 0 <= start < end");
-    }
-    let mut active: Vec<_> = reservations
-        .iter()
-        .filter(|r| r[0] < stop)
-        .map(|&[end, x, y]| [(end - start).max(0.), x, y])
-        .collect();
-    active.sort_by(|a, b| a[0].total_cmp(&b[0]));
-    let mut merged: Vec<[f64; 3]> = Vec::new();
-    for [time, x, y] in active {
-        match merged.last_mut() {
-            Some(prev) if prev[0] == time => {
-                prev[1] += x;
-                prev[2] += y;
-            }
-            _ => merged.push([time, x, y]),
-        }
-    }
-    Ok(merged
-        .iter()
-        .enumerate()
-        .map(|(i, &[time, x, y])| {
-            let end = merged.get(i + 1).map_or(stop - start, |p| p[0]);
-            [time, 0.01f64.min(end - time), 0. - x, 0. - y]
-        })
-        .collect())
-}

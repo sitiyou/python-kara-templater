@@ -1,12 +1,8 @@
 //! Decode editable lyric sources without shaping or interpreting template code.
-use super::{marker, owner_key, GENERATED, SOURCE};
+use super::{owner_key, GENERATED, SOURCE};
 use crate::{ass, event_text};
-use serde::Deserialize;
 use serde_json::Value;
-use std::{
-    collections::{HashMap, HashSet},
-    slice,
-};
+use std::collections::{HashMap, HashSet};
 
 pub(crate) struct Owner(String);
 impl Owner {
@@ -68,55 +64,6 @@ impl Identities {
             }
         }
     }
-}
-#[derive(Deserialize)]
-struct Request {
-    owner: String,
-    styles: Vec<String>,
-    soft_break: String,
-    lyrics_only: bool,
-    events: Vec<(usize, bool, String, String, String)>,
-}
-type Row = (usize, Option<String>, String, Value);
-fn bind(input: &[u8]) -> Result<Vec<Row>, String> {
-    let req: Request = serde_json::from_slice(input).map_err(|e| e.to_string())?;
-    let owner = Owner::new(&req.owner);
-    let mut result = Vec::new();
-    for (index, comment, effect, style, text) in req.events {
-        let Some(mark) = owner.source(comment, &effect) else {
-            continue;
-        };
-        let default = if req.lyrics_only { "Default" } else { &style };
-        if !req.styles.iter().any(|s| s == default) {
-            return Err(format!("record {index}: unknown style '{style}'"));
-        }
-        let event = event_text::read(
-            &text,
-            &req.soft_break,
-            index as isize,
-            default,
-            &req.styles,
-            req.lyrics_only,
-        )?;
-        if eligible(&event, req.lyrics_only) {
-            let (id, effect) = match mark {
-                Some(raw) => {
-                    let (id, label) = marker(raw)
-                        .ok_or_else(|| format!("record {index}: damaged lyric source marker"))?;
-                    (Some(id), label)
-                }
-                None => (None, effect),
-            };
-            result.push((index, id, effect, event));
-        }
-    }
-    Ok(result)
-}
-/// # Safety
-/// ptr spans len UTF-8 JSON bytes and out is writable. Free the response with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_bind_sources(ptr: *const u8, len: usize, out: *mut usize) -> *mut u8 {
-    ass::response(bind(slice::from_raw_parts(ptr, len)), &mut *out)
 }
 
 #[derive(serde::Serialize)]
@@ -245,40 +192,3 @@ pub(crate) fn scan(
     Ok(marked_ids)
 }
 
-/// # Safety
-/// ptr spans len UTF-8 JSON bytes and out is writable.
-#[no_mangle]
-pub unsafe extern "C" fn kara_lyric_sources(
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-) -> *mut u8 {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Query {
-        ass: String,
-        owner: Option<String>,
-        soft_break: Option<String>,
-        records: Option<HashSet<usize>>,
-        select: Option<super::select::Selector>,
-    }
-    let run = || -> Result<Vec<Bound>, String> {
-        let q: Query =
-            serde_json::from_slice(slice::from_raw_parts(ptr, len)).map_err(|e| e.to_string())?;
-        let doc = crate::document::read(&q.ass)?;
-        let mut rows = Vec::new();
-        scan(
-            doc["records"].as_array().unwrap(),
-            q.owner.as_deref().unwrap_or("karaoke"),
-            q.soft_break.as_deref().unwrap_or(" "),
-            q.records.as_ref(),
-            q.select.as_ref(),
-            |bound| {
-                rows.push(bound);
-                Ok(())
-            },
-        )?;
-        Ok(rows)
-    };
-    ass::response(run(), &mut *out)
-}

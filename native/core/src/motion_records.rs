@@ -186,28 +186,3 @@ pub(super) fn encode(table: &mut Table, bytes: &[u8], local: u8) -> Result<Motio
     })
 }
 
-/// # Safety
-/// table is live and uniquely borrowed, and ptr spans len bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_motion_record(
-    table: *mut Table,
-    ptr: *const u8,
-    len: usize,
-    local: u32,
-) -> i32 {
-    encode(
-        &mut *table,
-        std::slice::from_raw_parts(ptr, len),
-        u8::from(local != 0),
-    )
-    .map_or_else(
-        |e| {
-            if e.starts_with("hook data texture") {
-                -1
-            } else {
-                -2
-            }
-        },
-        |m| m.address as i32,
-    )
-}

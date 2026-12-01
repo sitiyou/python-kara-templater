@@ -1,6 +1,6 @@
 //! Create validated WGSL paint functions and link their dispatch cases in the scene shader.
 mod lyric;
-use super::{hook_index::Reader, shader};
+use super::hook_index::Reader;
 use std::{
     collections::HashMap,
     fmt::Write,
@@ -70,8 +70,8 @@ pub(super) fn compile(
         entry.to_owned(),
         types.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>(),
     );
-    static COMPILED: OnceLock<Mutex<HashMap<(String, String, String, Vec<String>), String>>> =
-        OnceLock::new();
+    type CacheKey = (String, String, String, Vec<String>);
+    static COMPILED: OnceLock<Mutex<HashMap<CacheKey, String>>> = OnceLock::new();
     let cache = COMPILED.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(hit) = cache.lock().unwrap().get(&key) {
         return Ok(hit.clone());
@@ -109,41 +109,6 @@ pub(super) fn dispatch(functions: &[&str], cases: &[&str], tracks: bool) -> Stri
         .chain([if tracks { TRACK } else { "" }, &dispatch])
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-fn read_parts(bytes: &[u8]) -> Result<Vec<&str>, String> {
-    let mut input = Reader(bytes);
-    let mut parts = Vec::new();
-    while !input.0.is_empty() {
-        let len = input.u32()? as usize;
-        parts.push(str::from_utf8(input.take(len)?).map_err(|_| "invalid material text")?);
-    }
-    Ok(parts)
-}
-
-/// # Safety
-/// The length-prefixed UTF-8 inputs contain a WGSL program and argument types (op=0)
-/// or functions and dispatch cases (op=1). Free the result with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_material_shader(
-    ptr: *const u8,
-    len: usize,
-    size: *mut usize,
-    op: u32,
-    n: u32,
-    flags: u32,
-) -> *mut u8 {
-    let result =
-        read_parts(slice::from_raw_parts(ptr, len)).and_then(|parts| match (op, &parts[..]) {
-            (0, [source, ns, entry, types @ ..]) => compile(source, ns, entry, types),
-            (1, _) if n as usize <= parts.len() => Ok(dispatch(
-                &parts[..n as usize],
-                &parts[n as usize..],
-                flags != 0,
-            )),
-            _ => Err("invalid material shader inputs".into()),
-        });
-    shader::text_response(result, &mut *size)
 }
 
 /// Store track keys, the bound argument array, and the invocation in the same
@@ -197,22 +162,6 @@ pub(super) fn invocation(
     )
 }
 
-/// # Safety
-/// The table is uniquely borrowed. ptr spans len bytes of packed call parameters.
-#[no_mangle]
-pub unsafe extern "C" fn kara_material_call(
-    table: *mut super::records::Table,
-    ptr: *const u8,
-    len: usize,
-    local: u32,
-) -> i32 {
-    let mut input = Reader(slice::from_raw_parts(ptr, len));
-    match invocation(&mut *table, &mut input, u8::from(local != 0)) {
-        Ok(id) if input.0.is_empty() => id as i32,
-        Err(e) if e.starts_with("hook data texture") => -1,
-        _ => -2,
-    }
-}
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -317,7 +266,7 @@ pub(super) const GLOW_MIX: &str = "glow_mix";
 
 pub(crate) fn sweep_shader() -> Result<String, String> {
     let mut program = compile(
-        include_str!("../../../kara_templater/lyrics/sweep_blend.wgsl"),
+        include_str!("../shaders/sweep_blend.wgsl"),
         "kara_effect_sweep",
         "shade",
         &["vec3<f32>", "f32", "vec3<f32>", "f32"],
@@ -334,13 +283,13 @@ vec3 paintSweep(vec3 ink,vec3 waiting,float phase,int core) {
 impl Definition {
     pub fn scanline() -> Self {
         Self {
-            wgsl: include_str!("../../../kara_templater/lyrics/scanline.wgsl").into(),
+            wgsl: include_str!("../shaders/scanline.wgsl").into(),
             entry: default_entry(),
         }
     }
     pub fn glow_mix() -> Self {
         Self {
-            wgsl: include_str!("../../../kara_templater/lyrics/glow_mix.wgsl").into(),
+            wgsl: include_str!("../shaders/glow_mix.wgsl").into(),
             entry: default_entry(),
         }
     }
@@ -348,14 +297,6 @@ impl Definition {
 impl Clip {
     pub fn program(&self) -> &str {
         &self.program
-    }
-
-    pub fn set_clock(&mut self, program: Option<&str>, start: f64, duration: Option<f64>) {
-        if let Some(name) = program {
-            self.program = name.to_owned();
-        }
-        self.start = start;
-        self.duration = duration;
     }
 
     pub fn scanline(
@@ -676,15 +617,15 @@ impl<'a> Library<'a> {
                 Some(def) => (def.wgsl.as_str(), def.entry.as_str()),
                 None => match program {
                     SCANLINE => (
-                        include_str!("../../../kara_templater/lyrics/scanline.wgsl"),
+                        include_str!("../shaders/scanline.wgsl"),
                         "shade",
                     ),
                     GLOW_MIX => (
-                        include_str!("../../../kara_templater/lyrics/glow_mix.wgsl"),
+                        include_str!("../shaders/glow_mix.wgsl"),
                         "shade",
                     ),
                     "wipe_tint" => (
-                        include_str!("../../../kara_templater/lyrics/wipe_tint.wgsl"),
+                        include_str!("../shaders/wipe_tint.wgsl"),
                         "shade",
                     ),
                     _ => return Err("unknown material program".into()),

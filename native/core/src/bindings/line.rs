@@ -1,7 +1,7 @@
 //! Bind shaped body and ruby cells to their semantic identities before painting.
 pub(crate) mod source;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, slice};
+use std::collections::HashMap;
 type Rect = [f64; 4];
 type Span = [f64; 2];
 
@@ -229,13 +229,4 @@ impl Line {
                 .collect(),
         })
     }
-}
-/// # Safety
-/// ptr spans len JSON bytes; free the response with kara_free_bytes using size.
-#[no_mangle]
-pub unsafe extern "C" fn kara_lyric_line(ptr: *const u8, len: usize, size: *mut usize) -> *mut u8 {
-    let input =
-        serde_json::from_slice::<Line>(slice::from_raw_parts(ptr, len)).map_err(|e| e.to_string());
-    let result = input.as_ref().map_err(Clone::clone).and_then(Line::plan);
-    crate::ass::response(result, &mut *size)
 }

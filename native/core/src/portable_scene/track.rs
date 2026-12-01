@@ -232,6 +232,7 @@ impl Role {
                         || {
                             Source::Text(Text {
                                 fonts: Some(self.fonts.clone()),
+                                font: None,
                                 value: cell.text.clone(),
                                 size: style.size,
                                 alignment: 7,
@@ -591,7 +592,7 @@ impl Output {
             width: plan.width,
             height: plan.height,
             start: self.start,
-            end: self.end.unwrap_or(stop),
+            end: Some(self.end.unwrap_or(stop)),
             source_fps: self.source_fps,
             max_bytes: self.max_bytes,
             overlay: self.overlay,

@@ -120,11 +120,6 @@ impl WipePath {
         })
     }
 
-    pub(crate) fn records(&self, waiting: bool) -> Vec<[f64; 5]> {
-        self.keys(waiting, self.padding, self.feather)
-            .map(|(t, [l, top, r, b])| [t, l, top, r, b])
-            .collect()
-    }
 
     pub(crate) fn clip(&self, waiting: bool, projection: Option<[f64; 2]>) -> Clip {
         Clip {
@@ -160,90 +155,7 @@ impl WipePath {
         path.front(path.padding, path.feather)
     }
 
-    fn write(
-        &self,
-        out: &mut Vec<u8>,
-        waiting: bool,
-        validate: bool,
-    ) -> std::result::Result<(), usize> {
-        let mut order = KeyOrder::default();
-        for (t, bounds) in self.keys(waiting, self.padding, self.feather) {
-            if validate {
-                let status = order.check(t, bounds);
-                if status != 0 {
-                    return Err(status as usize);
-                }
-            }
-            out.extend(t.to_le_bytes());
-            out.extend(bounds.into_iter().flat_map(f64::to_le_bytes));
-        }
-        Ok(())
-    }
 }
 
-fn bytes(result: std::result::Result<Vec<u8>, usize>, out: &mut usize) -> *mut u8 {
-    match result {
-        Ok(data) => {
-            *out = data.len();
-            Box::into_raw(data.into_boxed_slice()).cast()
-        }
-        Err(status) => {
-            *out = status;
-            std::ptr::null_mut()
-        }
-    }
-}
 
-/// # Safety
-/// ptr spans count aligned doubles. Free the returned rectangle records with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_lyric_wipe(
-    ptr: *const f64,
-    count: usize,
-    flags: u32,
-    out: &mut usize,
-) -> *mut u8 {
-    bytes(
-        WipePath::new(std::slice::from_raw_parts(ptr, count), flags)
-            .map_err(|_| 0usize)
-            .and_then(|path| {
-                let mut data = Vec::with_capacity(40 * path.knots.len());
-                path.write(&mut data, flags & 2 != 0, false)?;
-                Ok(data)
-            }),
-        out,
-    )
-}
 
-/// # Safety
-/// ptr spans count aligned doubles. Free the waiting and sung rectangle tables
-/// and optional signed halo-front table (all sharing the same key count) with kara_free_bytes.
-/// On failure, out receives a rectangle validation status or zero for invalid wipe geometry.
-#[no_mangle]
-pub unsafe extern "C" fn kara_lyric_wipe_layers(
-    ptr: *const f64,
-    count: usize,
-    flags: u32,
-    halo_padding: f64,
-    out: &mut usize,
-) -> *mut u8 {
-    bytes(
-        WipePath::new(std::slice::from_raw_parts(ptr, count), flags)
-            .map_err(|_| 0usize)
-            .and_then(|path| {
-                let halo = flags & 8 != 0;
-                let mut data = Vec::with_capacity((if halo { 96 } else { 80 }) * path.knots.len());
-                path.write(&mut data, true, true)?;
-                path.write(&mut data, false, true)?;
-                if halo {
-                    if !halo_padding.is_finite() {
-                        return Err(0);
-                    }
-                    let front = path.front(halo_padding, 0.).map_err(|_| 0usize)?;
-                    data.extend(front.into_iter().flatten().flat_map(f64::to_le_bytes));
-                }
-                Ok(data)
-            }),
-        out,
-    )
-}

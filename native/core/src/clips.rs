@@ -1,7 +1,4 @@
 //! Continuous rectangle tracks, hard resets and conservative visibility windows.
-pub(crate) mod edit;
-mod glyph_paint;
-use crate::packed;
 mod wipe;
 use super::{hook_index::Reader, records::Table, timeline::seconds};
 use serde::Deserialize;
@@ -25,25 +22,6 @@ fn read_keys(bytes: &[u8]) -> Result<Vec<Key>> {
     Ok(keys)
 }
 
-// Distinct consecutive keys interpolate. At a reset, left and right queries
-// select the two authored values at that instant.
-fn bounds_at(keys: &[[f64; 5]], mut t: f64, before: bool) -> [f64; 4] {
-    let nearest = keys.partition_point(|k| k[0] < t);
-    for k in &keys[nearest.saturating_sub(1)..(nearest + 1).min(keys.len())] {
-        if t == seconds(k[0]) {
-            t = k[0];
-            break;
-        }
-    }
-    let i = keys.partition_point(|k| if before { k[0] < t } else { k[0] <= t });
-    if i == 0 || i == keys.len() {
-        return keys[i.saturating_sub(1)][1..].try_into().unwrap();
-    }
-    let a = keys[i - 1];
-    let b = keys[i];
-    let p = (t - a[0]) / (b[0] - a[0]);
-    std::array::from_fn(|j| a[j + 1] + (b[j + 1] - a[j + 1]) * p)
-}
 
 #[derive(Default)]
 struct KeyOrder {
@@ -71,47 +49,8 @@ impl KeyOrder {
     }
 }
 
-/// # Safety
-/// keys spans n little-endian records of five doubles.
-#[no_mangle]
-pub unsafe extern "C" fn kara_validate_rectangles(keys: *const u8, n: usize) -> i32 {
-    if n == 0 {
-        return 1;
-    }
-    validate_rectangles(&packed::records(std::slice::from_raw_parts(keys, n * 40)))
-}
 
-pub(crate) fn validate_rectangles(keys: &[[f64; 5]]) -> i32 {
-    if keys.is_empty() {
-        return 1;
-    }
-    let mut order = KeyOrder::default();
-    for &[t, l, top, r, b] in keys {
-        let status = order.check(t, [l, top, r, b]);
-        if status != 0 {
-            return status;
-        }
-    }
-    0
-}
 
-/// # Safety
-/// keys spans n validated little-endian records of five doubles and out holds four doubles.
-#[no_mangle]
-pub unsafe extern "C" fn kara_rectangle_at(
-    keys: *const u8,
-    n: usize,
-    t: f64,
-    before: u32,
-    out: *mut [f64; 4],
-) -> i32 {
-    if n == 0 || !t.is_finite() {
-        return -1;
-    }
-    let keys = packed::records(std::slice::from_raw_parts(keys, n * 40));
-    *out = bounds_at(&keys, t, before != 0);
-    0
-}
 
 fn vertical_extent(edges: impl Iterator<Item = [f64; 2]>) -> [f64; 2] {
     edges.fold(
@@ -120,13 +59,6 @@ fn vertical_extent(edges: impl Iterator<Item = [f64; 2]>) -> [f64; 2] {
     )
 }
 
-/// # Safety
-/// keys spans n validated little-endian rectangle records and out holds two doubles.
-#[no_mangle]
-pub unsafe extern "C" fn kara_rectangle_rows(keys: *const u8, n: usize, out: &mut [f64; 2]) {
-    let keys = packed::records::<5>(std::slice::from_raw_parts(keys, n * 40));
-    *out = vertical_extent(keys.iter().map(|k| [k[2], k[4]]));
-}
 
 fn track(
     table: &mut Table,
@@ -151,38 +83,7 @@ fn track(
     table.add(&data, &tags, false)
 }
 
-pub(crate) fn wipe_partition(a: &[[f64; 5]], b: &[[f64; 5]]) -> i32 {
-    if a.is_empty() || a.len() != b.len() {
-        return -1;
-    }
-    let full = [-65536., -65536., 65536., 65536.];
-    for edge in 0..4 {
-        let opposite = (edge + 2) % 4;
-        if a.iter().zip(b.iter()).all(|(a, b)| {
-            a[0] == b[0]
-                && a[1 + opposite] == b[1 + edge]
-                && (0..4).all(|j| {
-                    (j == opposite || a[1 + j] == full[j]) && (j == edge || b[1 + j] == full[j])
-                })
-        }) {
-            return edge as i32;
-        }
-    }
-    -1
-}
 
-/// Return the shared directed edge when two local rectangle tracks partition a glyph.
-/// # Safety
-/// Both buffers span count little-endian rectangle records.
-#[no_mangle]
-pub unsafe extern "C" fn kara_wipe_partition(a: *const u8, b: *const u8, count: usize) -> i32 {
-    if count == 0 {
-        return -1;
-    }
-    let a = packed::records::<5>(std::slice::from_raw_parts(a, count * 40));
-    let b = packed::records::<5>(std::slice::from_raw_parts(b, count * 40));
-    wipe_partition(&a, &b)
-}
 
 fn visible(keys: &[Key], origin: f64, first: f64, last: f64) -> Vec<[f64; 2]> {
     let mut windows = Vec::<[f64; 2]>::new();
@@ -269,21 +170,6 @@ impl Clip {
         self.validate()
     }
 
-    pub(crate) fn from_records_with_bounds(
-        bounds: [f64; 4],
-        records: &[[f64; 5]],
-        projection: Option<[f64; 2]>,
-    ) -> Self {
-        Self {
-            bounds,
-            space: Space::Local,
-            keys: records
-                .iter()
-                .map(|&[t, l, top, r, b]| (t, [l, top, r, b]))
-                .collect(),
-            projection,
-        }
-    }
 
     pub(crate) fn local_keys(keys: Vec<Key>) -> Result<Self> {
         let clip = Self {
@@ -510,81 +396,5 @@ pub(super) fn ancestors(table: &mut Table, r: &mut Reader, local: u8) -> Result<
     Ok(table.add(&masks, &tags, false)? as i32)
 }
 
-/// # Safety
-/// table is uniquely borrowed. ptr spans len bytes of f64 time and rectangle keys.
-#[no_mangle]
-pub unsafe extern "C" fn kara_clip_track(
-    table: *mut Table,
-    ptr: *const u8,
-    len: usize,
-    origin: f64,
-    edge: i32,
-    local: u32,
-) -> i32 {
-    read_keys(std::slice::from_raw_parts(ptr, len))
-        .and_then(|keys| {
-            track(
-                &mut *table,
-                &keys,
-                origin,
-                usize::try_from(edge).ok(),
-                u8::from(local != 0),
-            )
-        })
-        .map_or_else(
-            |e| {
-                if e.starts_with("hook data texture") {
-                    -1
-                } else {
-                    -2
-                }
-            },
-            |id| id as i32,
-        )
-}
 
-/// # Safety
-/// ptr spans len bytes of f64 keys; out receives the result byte length.
-/// Free returned half-open windows with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_clip_windows(
-    ptr: *const u8,
-    len: usize,
-    origin: f64,
-    first: f64,
-    last: f64,
-    out: *mut usize,
-) -> *mut u8 {
-    *out = 0;
-    if !origin.is_finite() || !first.is_finite() || !last.is_finite() || first > last {
-        return std::ptr::null_mut();
-    }
-    let Ok(keys) = read_keys(std::slice::from_raw_parts(ptr, len)) else {
-        return std::ptr::null_mut();
-    };
-    let mut bytes = Vec::new();
-    for window in visible(&keys, origin, first, last) {
-        for v in window {
-            bytes.extend(v.to_le_bytes());
-        }
-    }
-    *out = bytes.len();
-    Box::into_raw(bytes.into_boxed_slice()) as *mut u8
-}
 
-/// # Safety
-/// ptr spans count aligned doubles and out receives the size of an owned
-/// little-endian (local time, signed front) table. Free it with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_lyric_wipe_front(
-    ptr: *const f64,
-    count: usize,
-    flags: u32,
-    out: &mut usize,
-) -> *mut u8 {
-    let input = std::slice::from_raw_parts(ptr, count);
-    crate::scanline::encoded(
-        WipePath::paint_front(input, flags).map(|v| v.into_iter().flatten()),
-        out,
-    )
-}

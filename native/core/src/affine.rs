@@ -204,30 +204,6 @@ impl State {
     }
 }
 
-/// # Safety
-/// Input and output identify disjoint arrays of count records of 16 and
-/// 8 native doubles respectively. Input bytes need not be aligned.
-#[no_mangle]
-pub unsafe extern "C" fn kara_affine_samples(
-    op: u32,
-    input: *const u8,
-    out: *mut [f64; 8],
-    count: usize,
-) -> i32 {
-    if op > 5 {
-        return -1;
-    }
-    for i in 0..count {
-        let fields = input.cast::<[f64; 16]>().add(i).read_unaligned();
-        let base = State::from(fields[..8].try_into().unwrap());
-        let result = base.sample(op, fields[8..].try_into().unwrap()).values();
-        if !result.iter().all(|v| v.is_finite()) {
-            return -1;
-        }
-        *out.add(i) = result;
-    }
-    0
-}
 
 // Enclose the full animated glyph basis before per-plane tile projection.
 // The host supplies its selected base matrix so custom VisualState bases can
@@ -376,23 +352,6 @@ fn envelope(op: u32, input: &[f64]) -> Option<Vec<Pose>> {
     )
 }
 
-/// # Safety
-/// ptr provides len aligned doubles. The result is a packed bounded-pose
-/// record for kara_plane_coverage, freed with kara_free_bytes and *out.
-#[no_mangle]
-pub unsafe extern "C" fn kara_glyph_envelope(
-    op: u32,
-    ptr: *const f64,
-    len: usize,
-    out: *mut usize,
-) -> *mut u8 {
-    let Some(bytes) = envelope_bytes(op, std::slice::from_raw_parts(ptr, len)) else {
-        *out = 0;
-        return std::ptr::null_mut();
-    };
-    *out = bytes.len();
-    Box::into_raw(bytes.into_boxed_slice()) as *mut u8
-}
 
 pub(super) fn envelope_bytes(op: u32, input: &[f64]) -> Option<Vec<u8>> {
     let poses = envelope(op, input)?;

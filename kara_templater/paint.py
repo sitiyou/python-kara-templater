@@ -1,0 +1,246 @@
+"""Declarative brush, gradient, glow, extrusion, and WGSL material definitions."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+from .types import Color, Vec2
+
+
+@dataclass(frozen=True, slots=True)
+class Extrusion:
+    """3D extruded side face for text and vector draws."""
+
+    offset: Vec2
+    color: Color
+    back_color: Color | None = None
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust portable_scene wire format."""
+        out: dict[str, object] = {
+            "offset": self.offset.to_list(),
+            "color": self.color.to_u32(),
+        }
+        if self.back_color is not None:
+            out["backColor"] = self.back_color.to_u32()
+        return out
+
+
+@dataclass(frozen=True, slots=True)
+class Brush:
+    """Appearance for standalone text and vector shapes."""
+
+    color: Color = Color(255, 255, 255)
+    outline_color: Color = Color(0, 0, 0)
+    border: float = 0.0
+    blur: float = 0.0
+    shadow: Vec2 = Vec2()
+    shadow_color: Color = Color(0, 0, 0, 128)
+    opacity: float = 1.0
+    filled: bool = True
+    scale_border: bool = False
+    extrusion: Extrusion | None = None
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust portable_scene wire format."""
+        out: dict[str, object] = {
+            "color": self.color.to_u32(),
+            "outlineColor": self.outline_color.to_u32(),
+            "border": self.border,
+            "blur": self.blur,
+            "shadow": self.shadow.to_list(),
+            "shadowColor": self.shadow_color.to_u32(),
+            "filled": self.filled,
+            "scaleBorder": self.scale_border,
+        }
+        if self.extrusion is not None:
+            out["side"] = self.extrusion.to_portable()
+        return out
+
+
+@dataclass(frozen=True, slots=True)
+class Gradient:
+    """Normalized [0, 1] multi-stop linear gradient for lyric Tracks."""
+
+    stops: tuple[tuple[float, Color], ...]
+    axis: Literal["vertical", "horizontal"] = "vertical"
+    target: Literal["fill", "outline", "both"] = "fill"
+
+    def __post_init__(self) -> None:
+        if len(self.stops) < 2:
+            raise ValueError("gradient requires at least 2 color stops")
+        positions = [pos for pos, _ in self.stops]
+        if any(not (0.0 <= p <= 1.0) for p in positions) or any(
+            a >= b for a, b in zip(positions, positions[1:], strict=False)
+        ):
+            raise ValueError("track gradient stops must be strictly increasing within [0, 1]")
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust Track gradient wire format."""
+        return {
+            "colors": [[c.r, c.g, c.b] for _, c in self.stops],
+            "positions": [pos for pos, _ in self.stops],
+            "axis": "x" if self.axis == "horizontal" else "y",
+            "channel": self.target,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class DrawGradient:
+    """Script-pixel linear gradient for standalone TextDraw and PathDraw objects."""
+
+    fill: tuple[tuple[float, Color], ...] = ()
+    outline: tuple[tuple[float, Color], ...] = ()
+    axis: Literal["vertical", "horizontal"] = "vertical"
+    space: Literal["screen", "local"] = "local"
+
+    def __post_init__(self) -> None:
+        if not self.fill and not self.outline:
+            raise ValueError("draw gradient requires at least one fill or outline ramp")
+        for ramp in (self.fill, self.outline):
+            if ramp and (
+                len(ramp) < 2
+                or any(a[0] >= b[0] for a, b in zip(ramp, ramp[1:], strict=False))
+            ):
+                raise ValueError("draw gradient ramp needs at least 2 strictly increasing stops")
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust Draw gradient wire format."""
+        out: dict[str, object] = {
+            "axis": "x" if self.axis == "horizontal" else "y",
+            "space": self.space,
+        }
+        if self.fill:
+            out["fill"] = [[pos, [c.r, c.g, c.b]] for pos, c in self.fill]
+        if self.outline:
+            out["outline"] = [[pos, [c.r, c.g, c.b]] for pos, c in self.outline]
+        return out
+
+
+@dataclass(frozen=True, slots=True)
+class Glow:
+    """Soft halo glow layered behind lyric glyphs."""
+
+    color: Color
+    border: float = 4.0
+    blur: float = 8.0
+    opacity: float = 0.8
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust portable_scene wire format."""
+        return {
+            "color": self.color.to_u32(),
+            "border": self.border,
+            "blur": self.blur,
+            "opacity": self.opacity,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SecondaryOutline:
+    """Outer secondary rim stroke around the primary outline."""
+
+    width: float
+    color: Color
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust portable_scene wire format."""
+        return {
+            "width": self.width,
+            "color": self.color.to_u32(),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class PaintInput:
+    """Live adjustable uniform input passed as a positional argument to a ShaderPaint."""
+
+    name: str
+    value: float | Color | tuple[float, float] | tuple[float, float, float]
+    uniform: str | None = None
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust material::NamedInput wire format."""
+        encoded: float | list[float]
+        if isinstance(self.value, Color):
+            encoded = self.value.to_rgb_f32()
+        elif isinstance(self.value, tuple):
+            encoded = [float(x) for x in self.value]
+        else:
+            encoded = float(self.value)
+        out: dict[str, object] = {"input": self.name, "value": encoded}
+        if self.uniform is not None:
+            out["uniform"] = self.uniform
+        return out
+
+
+MaterialArg = float | Color | Sequence[float] | PaintInput
+
+
+def _encode_material_arg(arg: MaterialArg) -> object:
+    if isinstance(arg, PaintInput):
+        return arg.to_portable()
+    if isinstance(arg, Color):
+        return arg.to_rgb_f32()
+    if isinstance(arg, Sequence) and not isinstance(arg, (str, bytes)):
+        return [float(x) for x in arg]
+    return float(arg)
+
+
+@dataclass(frozen=True, slots=True)
+class ShaderPaint:
+    """Custom WGSL fragment paint compiled natively by Naga inside libkara_core.
+
+    The WGSL function must have signature:
+    `fn <entry>(material: vec4<f32>, context: KaraPaintContext, ...args) -> vec4<f32>`
+    where each extra argument is `f32`, `vec2<f32>`, or `vec3<f32>`.
+    """
+
+    name: str
+    wgsl: str
+    entry: str = "shade"
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust material::Definition wire format."""
+        return {
+            "wgsl": self.wgsl,
+            "entry": self.entry,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class MaterialClip:
+    """Time-bounded application of a registered ShaderPaint onto a draw."""
+
+    program: str
+    start: float = 0.0
+    duration: float | None = None
+    end: float | None = None
+    arguments: tuple[MaterialArg, ...] = ()
+    target: Literal["fill", "outline", "shadow", "all"] = "fill"
+
+    def __post_init__(self) -> None:
+        if self.duration is not None and self.end is not None:
+            raise ValueError("specify either duration or end on MaterialClip, not both")
+        if self.end is not None and self.end <= self.start:
+            raise ValueError("MaterialClip end must be greater than start")
+        if self.duration is not None and self.duration <= 0.0:
+            raise ValueError("MaterialClip duration must be positive")
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust material::Clip wire format."""
+        out: dict[str, object] = {
+            "program": self.program,
+            "start": self.start,
+            "target": self.target,
+        }
+        dur = self.duration if self.duration is not None else (
+            self.end - self.start if self.end is not None else None
+        )
+        if dur is not None:
+            out["duration"] = dur
+        if self.arguments:
+            out["arguments"] = [_encode_material_arg(arg) for arg in self.arguments]
+        return out

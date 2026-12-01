@@ -99,21 +99,6 @@ fn position(input: &[u8], alignment: u32, limit: usize) -> Result<Vec<u8>, &'sta
     Ok(result)
 }
 
-/// # Safety
-/// Input spans len bytes of native metrics and glyph outlines. Release the result with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_positioned_path(
-    input: *const u8,
-    len: usize,
-    alignment: u32,
-    limit: u32,
-    out: *mut usize,
-) -> *mut u8 {
-    let data = position(slice::from_raw_parts(input, len), alignment, limit as usize)
-        .unwrap_or_else(|e| [b"\x01".as_slice(), e.as_bytes()].concat());
-    *out = data.len();
-    Box::into_raw(data.into_boxed_slice()) as *mut u8
-}
 
 /// # Safety
 /// The host retains count font handles, UTF-8 input and six options until the call returns.

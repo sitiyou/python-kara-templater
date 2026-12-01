@@ -350,35 +350,3 @@ impl SpanBuilder {
         Ok(())
     }
 }
-
-pub(super) fn resolved(
-    table: &mut Table,
-    input: &[u8],
-    flags: u32,
-    strokes: &[FixedStroke],
-) -> Result<Vec<u8>> {
-    let mut r = Reader(input);
-    let mut builder = SpanBuilder::new(flags, r.take(12)?.try_into().unwrap());
-    while !r.0.is_empty() {
-        let window = [real(&mut r)?, real(&mut r)?];
-        let header = builder.header(table, &mut r)?;
-        let n = r.u32()? as usize;
-        let motion = r.take(n)?;
-        let n = r.u32()? as usize;
-        let envelope = r.take(n)?;
-        let mut matrix = [0.; 6];
-        for v in &mut matrix {
-            *v = real(&mut r)?;
-        }
-        let span = Span {
-            window,
-            matrix,
-            opacity: real(&mut r)?,
-            face: real(&mut r)?,
-            motion,
-            envelope,
-        };
-        builder.push(table, &header, span, &mut r, &mut None, strokes)?;
-    }
-    Ok(builder.spans)
-}

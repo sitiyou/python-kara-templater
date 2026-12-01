@@ -6,7 +6,6 @@ pub(crate) mod source;
 mod text;
 mod wipe;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 
 type Point = [f64; 2];
 type Rect = [f64; 4];
@@ -234,47 +233,4 @@ impl Layout {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "operation", rename_all = "lowercase")]
-enum Request {
-    Front(crate::front::Query),
-    Clock(Clock),
-    Bars(columns::Bars),
-    Volume(columns::Volume),
-    Signal(signal::Signal),
-    Wipe(wipe::Wipe),
-    Text(text::Input),
-    Layout(Layout),
-    Row(reservation::Row),
-    Releases {
-        lifetime: Point,
-        reservations: Vec<[f64; 3]>,
-    },
-}
 
-/// # Safety
-/// The input spans len UTF-8 bytes. Free the status-prefixed result with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_cue_plan(ptr: *const u8, len: usize, out: *mut usize) -> *mut u8 {
-    let result = serde_json::from_slice(std::slice::from_raw_parts(ptr, len))
-        .map_err(|e| e.to_string())
-        .and_then(|req| {
-            match req {
-                Request::Front(f) => f.evaluate(),
-                Request::Clock(c) => c.plan().map(|p| json!(p)),
-                Request::Bars(b) => b.plan().map(|p| json!(p)),
-                Request::Volume(v) => v.plan().map(|p| json!(p)),
-                Request::Signal(s) => s.plan().map(|p| json!(p)),
-                Request::Wipe(w) => w.plan().map(|p| json!(p)),
-                Request::Text(t) => t.plan().map(|p| json!(p)),
-                Request::Layout(l) => l.plan().map(|p| json!(p)),
-                Request::Row(row) => row.place().map(|p| json!(p)),
-                Request::Releases {
-                    lifetime,
-                    reservations,
-                } => reservation::releases(lifetime, &reservations).map(|p| json!(p)),
-            }
-            .map_err(str::to_owned)
-        });
-    crate::ass::response(result, &mut *out)
-}

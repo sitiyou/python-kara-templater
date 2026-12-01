@@ -1,6 +1,6 @@
 //! Match source identity and authored metadata before shaping a track.
 use serde::Deserialize;
-use std::{collections::HashSet, slice};
+use std::collections::HashSet;
 
 #[derive(Deserialize)]
 #[serde(untagged)]
@@ -48,35 +48,4 @@ impl Selector {
                 .is_none_or(|f| value.is_some_and(|v| f.contains(v)))
         })
     }
-}
-/// # Safety
-/// ptr spans len UTF-8 JSON bytes and out is writable. Return matching input indices in order.
-#[no_mangle]
-pub unsafe extern "C" fn kara_select_sources(
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-) -> *mut u8 {
-    type Metadata = (String, String, String, String, Option<String>);
-    #[derive(Deserialize)]
-    struct Request {
-        select: Selector,
-        sources: Vec<Metadata>,
-    }
-    let result = serde_json::from_slice::<Request>(slice::from_raw_parts(ptr, len))
-        .map_err(|e| e.to_string())
-        .map(|request| {
-            request
-                .sources
-                .iter()
-                .enumerate()
-                .filter_map(|(i, (id, style, actor, effect, chapter))| {
-                    request
-                        .select
-                        .matches(id, style, actor, effect, chapter.as_deref())
-                        .then_some(i)
-                })
-                .collect::<Vec<_>>()
-        });
-    crate::ass::response(result, &mut *out)
 }

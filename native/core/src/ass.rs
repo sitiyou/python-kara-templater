@@ -162,20 +162,3 @@ pub unsafe extern "C" fn kara_ass_document(ptr: *const u8, len: usize, out: *mut
     )
 }
 
-/// # Safety
-/// ptr spans two length-prefixed UTF-8 strings; ownership matches kara_ass_document.
-#[no_mangle]
-pub unsafe extern "C" fn kara_ass_tokens(
-    record: isize,
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-) -> *mut u8 {
-    response(
-        super::shader::strings(slice::from_raw_parts(ptr, len))
-            .ok_or_else(|| "invalid event input".to_owned())
-            .and_then(|[text, soft_break]| tokens(text, soft_break, record))
-            .map(|tokens| json!(tokens)),
-        &mut *out,
-    )
-}

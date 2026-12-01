@@ -2,7 +2,6 @@
 use super::{Geometry, PageLine, PagePlacement, Placed, Region};
 use crate::{lane_distances, schedule, Assignment, Occupant};
 use serde::Deserialize;
-use std::slice;
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -52,28 +51,6 @@ pub(super) struct Settings {
 }
 fn origin([x, y]: [f64; 2], width: f64, [l, t, w, f, dx, dy]: [f64; 6]) -> [f64; 2] {
     [x + (width - w) * f - l + dx, y - t + dy]
-}
-/// # Safety
-/// Input spans n (left, top, width, alignment fraction, dx, dy) records. Out
-/// receives their script-space origins, before custom or measured vertical spacing.
-#[no_mangle]
-pub unsafe extern "C" fn kara_line_origins(
-    input: *const [f64; 6],
-    n: usize,
-    x: f64,
-    y: f64,
-    width: f64,
-    out: *mut [f64; 2],
-) {
-    if n == 0 {
-        return;
-    }
-    for (&item, dest) in slice::from_raw_parts(input, n)
-        .iter()
-        .zip(slice::from_raw_parts_mut(out, n))
-    {
-        *dest = origin([x, y], width, item);
-    }
 }
 
 impl Settings {

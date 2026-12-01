@@ -224,26 +224,3 @@ impl Settings {
         Ok(out)
     }
 }
-
-#[derive(Deserialize)]
-struct Request {
-    #[serde(flatten)]
-    settings: Settings,
-    glyphs: Vec<Glyph>,
-}
-/// # Safety
-/// ptr spans len bytes. Free the returned status-prefixed JSON with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_particle_schedule(
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-) -> *mut u8 {
-    let result = serde_json::from_slice::<Request>(std::slice::from_raw_parts(ptr, len))
-        .map_err(|e| e.to_string())
-        .and_then(|r| {
-            serde_json::to_value(r.settings.schedule(&r.glyphs).map_err(str::to_owned)?)
-                .map_err(|e| e.to_string())
-        });
-    crate::ass::response(result, &mut *out)
-}

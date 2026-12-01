@@ -45,12 +45,6 @@ fn candidates(text: &str) -> Result<Vec<Candidate>, String> {
     Ok(out)
 }
 
-pub(super) fn ends(text: &str) -> Result<Value, String> {
-    Ok(json!(candidates(text)?
-        .iter()
-        .map(|c| c.end)
-        .collect::<Vec<_>>()))
-}
 
 pub(super) struct Run {
     pub(super) metrics: [f64; 4],

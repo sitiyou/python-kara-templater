@@ -1,5 +1,5 @@
 //! Skyline-packed coverage texture shared by WebGL and standalone Hook exports.
-use std::{collections::HashMap, slice};
+use std::collections::HashMap;
 
 const WIDTH: usize = 2048;
 const HEIGHT: usize = 8192;
@@ -82,40 +82,9 @@ impl Atlas {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn kara_atlas_new() -> *mut Atlas {
-    Box::into_raw(Box::default())
-}
 
-/// # Safety
-/// atlas must be a unique live atlas handle, and ptr readable for len bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_atlas_add(
-    atlas: *mut Atlas,
-    w: u32,
-    h: u32,
-    ptr: *const u8,
-    len: usize,
-) -> i32 {
-    (&mut *atlas).add(w as usize, h as usize, slice::from_raw_parts(ptr, len))
-}
 
-/// # Safety
-/// atlas must be live. The returned bytes are borrowed until the next
-/// insertion or release. len points to a writable usize.
-#[no_mangle]
-pub unsafe extern "C" fn kara_atlas_pixels(atlas: *const Atlas, len: *mut usize) -> *const u8 {
-    let atlas = &*atlas;
-    *len = atlas.pixels.len();
-    atlas.pixels.as_ptr()
-}
 
-/// # Safety
-/// Release the unique handle once after all borrows have ended.
-#[no_mangle]
-pub unsafe extern "C" fn kara_atlas_free(atlas: *mut Atlas) {
-    drop(Box::from_raw(atlas));
-}
 
 #[cfg(test)]
 mod tests {

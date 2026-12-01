@@ -1,7 +1,9 @@
 //! Borrow little-endian geometry records when their storage is suitably aligned.
+#[cfg(test)]
 use std::borrow::Cow;
 
-pub(crate) fn records<const N: usize>(bytes: &[u8]) -> Cow<'_, [[f64; N]]> {
+#[cfg(test)]
+fn records<const N: usize>(bytes: &[u8]) -> Cow<'_, [[f64; N]]> {
     // Callers supply complete records. Every f64 bit pattern is valid, so a
     // suitably aligned little-endian input can be borrowed for this call.
     debug_assert_eq!(bytes.len() % (N * 8), 0);

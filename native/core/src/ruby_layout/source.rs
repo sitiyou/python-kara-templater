@@ -5,13 +5,13 @@ pub(crate) mod structured;
 use super::{Cell, Layout, Options, Reading, Rect, Row, Unit};
 use crate::path::Contour;
 use crate::{
-    cells, event_text,
+    cells,
     font::{lyric_clusters, Font},
     lyrics, unit_timing,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{rc::Rc, slice};
+use std::rc::Rc;
 
 fn percent() -> f64 {
     100.
@@ -48,6 +48,7 @@ impl Style {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Request {
     #[serde(default)]
+    #[allow(dead_code)]
     text: String,
     #[serde(default)]
     start: f64,
@@ -541,21 +542,6 @@ fn column(
     .unwrap())
 }
 
-fn layout(
-    mut request: Request,
-    fonts: &[&Font],
-    ruby_fonts: &[&Font],
-) -> Result<EventLayout, String> {
-    let bound = event_text::bind((
-        std::mem::take(&mut request.text),
-        std::mem::take(&mut request.soft_break),
-        request.record,
-        "Default".into(),
-        Vec::new(),
-        true,
-    ))?;
-    project(request, bound, fonts, ruby_fonts)
-}
 
 fn project(
     request: Request,
@@ -845,26 +831,3 @@ pub(crate) fn bound_event(
     project(request, event, body, reading)
 }
 
-/// # Safety
-/// Input spans len JSON bytes. fonts contains count live font handles, split by body_count.
-/// Free the status-prefixed return with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_layout_ass_event(
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-    fonts: *const &Font,
-    count: usize,
-    body_count: usize,
-) -> *mut u8 {
-    let result = serde_json::from_slice::<Request>(slice::from_raw_parts(ptr, len))
-        .map_err(|e| e.to_string())
-        .and_then(|r| {
-            if body_count == 0 || body_count > count {
-                return Err("invalid source font stack".into());
-            }
-            let (body, reading) = slice::from_raw_parts(fonts, count).split_at(body_count);
-            layout(r, body, if reading.is_empty() { body } else { reading })
-        });
-    crate::ass::response(result, &mut *out)
-}

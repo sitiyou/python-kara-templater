@@ -1,11 +1,10 @@
 //! Resolve overlapping paint contributions and project their strips into glyph coordinates.
 pub(crate) mod paint;
 mod replacement;
-mod row;
 pub(crate) mod timed;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::BTreeSet, slice};
+use std::collections::BTreeSet;
 
 type Region = [f64; 2];
 #[derive(Deserialize)]
@@ -182,17 +181,4 @@ impl Query {
         }
         Ok(coverage)
     }
-}
-/// # Safety
-/// Input spans len bytes of JSON. Free the returned status and payload with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_highlight_regions(
-    ptr: *const u8,
-    len: usize,
-    size: *mut usize,
-) -> *mut u8 {
-    let result = serde_json::from_slice::<Query>(slice::from_raw_parts(ptr, len))
-        .map_err(|e| e.to_string())
-        .and_then(|q| q.evaluate().map_err(String::from));
-    crate::ass::response(result, &mut *size)
 }

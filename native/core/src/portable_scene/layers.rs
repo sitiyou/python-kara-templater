@@ -295,23 +295,6 @@ pub(super) fn definitions(
 }
 
 impl Layer {
-    pub(super) fn static_pose(base: Pose) -> Rc<Self> {
-        Rc::new(Self {
-            base,
-            calls: Rc::default(),
-        })
-    }
-
-    pub(super) fn from_timeline(
-        base: Pose,
-        timeline: authored::Timeline,
-        programs: &[Animation],
-    ) -> Result<Rc<Self>> {
-        let raw = timeline.calls(programs)?;
-        let calls = capture::resolve(&base, raw)?;
-        Ok(Rc::new(Self { base, calls }))
-    }
-
     pub(super) fn writes_colors(&self) -> bool {
         self.calls
             .iter()
@@ -640,7 +623,7 @@ impl Call {
         time: f64,
         base: &Pose,
         out: &mut Vec<u8>,
-    ) -> Result<()> {
+    ) -> std::result::Result<(), super::Error> {
         let channels = self.channels;
         let opts = if self.effect == "Tween" {
             channels
@@ -667,13 +650,16 @@ impl Call {
                 .filter(|(i, _)| channels & (1 << i) != 0)
                 .map(|(_, n)| *n)
                 .sum(),
-            other if programs.modules.contains_key(other) => self.parameters.len(),
-            other => super::glyph_args(other)?,
+            other => match programs.modules.get(other) {
+                Some(super::MotionProgram::Wgsl { arity, .. }) => *arity,
+                Some(super::MotionProgram::Glsl { .. }) => self.parameters.len(),
+                None => super::glyph_args(other)?,
+            },
         };
         if self.parameters.len() != expected
             || self.parameters.iter().any(|&v| !(v as f32).is_finite())
         {
-            return Err("invalid layer motion parameters");
+            return Err("invalid layer motion parameters".into());
         }
         let id = programs.id(&self.effect, opts)?;
         let captured = self.capture_at(time, base);
@@ -694,13 +680,19 @@ impl Call {
         if let Some(p) = captured {
             p.write(out)?;
         }
-        self.curve.write(out)
+        self.curve.write(out)?;
+        Ok(())
     }
 }
 
 // Catalog geometry can bound a composed draw when one local basis moves
 // over the current interval. Unsupported compositions retain full-canvas coverage.
-pub(super) fn envelope(layers: &[Rc<Layer>], draw: &Draw, time: f64) -> Result<Vec<u8>> {
+pub(super) fn envelope(
+    layers: &[Rc<Layer>],
+    draw: &Draw,
+    time: f64,
+    modules: &std::collections::BTreeMap<String, super::MotionProgram>,
+) -> std::result::Result<Vec<u8>, super::Error> {
     use crate::affine::{Pose as Matrix, State};
     let mut outer = Matrix::from(draw.transform);
     let mut inner = Matrix::from(super::identity());
@@ -851,6 +843,7 @@ pub(super) fn envelope(layers: &[Rc<Layer>], draw: &Draw, time: f64) -> Result<V
             base,
             outer.values(),
             inner.values(),
+            modules,
         );
     }
     let mut out = 1u32.to_le_bytes().repeat(2);
@@ -982,7 +975,7 @@ pub(super) fn encode(
     draw: &Draw,
     time: f64,
     programs: &mut Programs,
-) -> Result<Vec<u8>> {
+) -> std::result::Result<Vec<u8>, super::Error> {
     let outer = draw.transform != super::identity() || draw.opacity != 1.;
     let mut out = 3u32.to_le_bytes().to_vec();
     out.extend(((layers.len() + usize::from(outer)) as u32).to_le_bytes());

@@ -1,11 +1,10 @@
 //! Compile declarative local coverage planes and continuous motions to a standalone Hook.
 mod band;
 mod composition;
-mod fragments;
+mod fonts;
 mod groups;
 mod layers;
 mod particle;
-mod planned_row;
 mod prepared;
 mod raster_cache;
 mod shape_draws;
@@ -19,8 +18,10 @@ use serde::Deserialize;
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap},
+    fmt::Write as _,
     rc::Rc,
     slice,
+    sync::{Mutex, OnceLock},
 };
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -42,7 +43,8 @@ struct Scene<T = Draw> {
     height: u32,
     #[serde(default)]
     start: f64,
-    end: f64,
+    #[serde(default)]
+    end: Option<f64>,
     #[serde(default)]
     source_fps: f64,
     max_bytes: Option<usize>,
@@ -142,10 +144,17 @@ struct Draw {
     planes: Vec<Plane>,
 }
 
+#[derive(PartialEq, Deserialize)]
+struct GlslProgram {
+    source: String,
+    #[serde(default)]
+    functions: String,
+}
+
 #[derive(Deserialize)]
 struct ShaderPaint {
     #[serde(flatten)]
-    program: MotionProgram,
+    program: GlslProgram,
     #[serde(default)]
     parameters: std::rc::Rc<[f32]>,
     #[serde(default)]
@@ -312,12 +321,155 @@ fn clock(
     Ok(())
 }
 
-#[derive(PartialEq, Deserialize)]
-struct MotionProgram {
-    source: String,
-    #[serde(default)]
-    functions: String,
+fn default_motion_entry() -> String {
+    "offset".into()
 }
+
+#[derive(PartialEq, Deserialize)]
+#[serde(untagged)]
+enum MotionProgram {
+    Glsl {
+        source: String,
+        #[serde(default)]
+        functions: String,
+    },
+    Wgsl {
+        wgsl: String,
+        #[serde(default = "default_motion_entry")]
+        entry: String,
+        #[serde(default)]
+        arity: usize,
+    },
+}
+
+fn compile_wgsl_motion(wgsl: &str, entry: &str, arity: usize) -> std::result::Result<(String, String), String> {
+    let mut chars = entry.bytes();
+    if !chars
+        .next()
+        .is_some_and(|b| b == b'_' || b.is_ascii_alphabetic())
+        || !chars.all(|b| b == b'_' || b.is_ascii_alphanumeric())
+    {
+        return Err("motion entry point requires an ASCII identifier".into());
+    }
+    let key = (wgsl.to_owned(), entry.to_owned(), arity);
+    #[allow(clippy::type_complexity)]
+    static CACHE: OnceLock<Mutex<HashMap<(String, String, usize), (String, String)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(hit) = cache.lock().unwrap().get(&key) {
+        return Ok(hit.clone());
+    }
+    let ir = kara_wgsl::translate(wgsl, "--offset-ir", entry)?;
+    let expected_header = format!("args {}", arity + 1);
+    if ir.lines().next() != Some(expected_header.as_str()) {
+        return Err(format!(
+            "{entry} needs progress followed by {arity} scalar parameter(s)"
+        ));
+    }
+    let (mut sig, mut args, mut dummy, mut call_args) =
+        (String::new(), String::new(), String::new(), String::new());
+    for i in 0..arity {
+        write!(&mut sig, ", a{i}: f32").unwrap();
+        write!(&mut args, ", a{i}").unwrap();
+        dummy.push_str(", 0.0");
+        write!(&mut call_args, ",item(data+{i})").unwrap();
+    }
+    let module = format!(
+        "{wgsl}\nfn kara_compile_offset(p: f32{sig}) -> vec2<f32> {{\n    return {entry}(p{args});\n}}\n@fragment fn kara_compile_fragment() -> @location(0) vec4<f32> {{\n    return vec4<f32>(kara_compile_offset(0.0{dummy}), 0.0, 1.0);\n}}\n"
+    );
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(module.as_bytes());
+    let mut ns = String::from("kara_effect_");
+    for byte in &hash[..12] {
+        write!(&mut ns, "{byte:02x}").unwrap();
+    }
+    let functions = kara_wgsl::translate(&module, &ns, "kara_compile_offset")?;
+    let body = format!("pos += {ns}_kara_compile_offset(p{call_args});");
+    let mut guard = cache.lock().unwrap();
+    if guard.len() >= 128 {
+        guard.clear();
+    }
+    guard.insert(key, (functions.clone(), body.clone()));
+    Ok((functions, body))
+}
+
+fn eval_wgsl_motion_bounds(
+    wgsl: &str,
+    entry: &str,
+    parameters: &[f64],
+) -> std::result::Result<[[f64; 2]; 2], String> {
+    let ir = kara_wgsl::translate(wgsl, "--offset-ir", entry)?;
+    let mut lines = ir.lines();
+    let expected = format!("args {}", parameters.len() + 1);
+    if lines.next() != Some(expected.as_str()) {
+        return Err("WGSL motion argument count mismatch".into());
+    }
+    let ops: Vec<&str> = lines.collect();
+    let eval = |p: f32| -> std::result::Result<[f64; 2], String> {
+        let mut regs: Vec<f32> = Vec::with_capacity(ops.len());
+        let mut inputs: Vec<f32> = Vec::with_capacity(parameters.len() + 1);
+        inputs.push(p);
+        inputs.extend(parameters.iter().map(|&v| v as f32));
+        for line in &ops {
+            let mut parts = line.split_whitespace();
+            let op = parts.next().ok_or("empty offset IR instruction")?;
+            let idx = |s: Option<&str>| -> std::result::Result<usize, String> {
+                s.ok_or("missing offset IR operand")?
+                    .parse::<usize>()
+                    .map_err(|_| "invalid offset IR operand".into())
+            };
+            if op == "return" {
+                let x = regs[idx(parts.next())?];
+                let y = regs[idx(parts.next())?];
+                if !x.is_finite() || !y.is_finite() {
+                    return Err("WGSL motion produced non-finite offset".into());
+                }
+                return Ok([f64::from(x), f64::from(y)]);
+            }
+            let val = match op {
+                "literal" => parts
+                    .next()
+                    .ok_or("missing literal")?
+                    .parse::<f32>()
+                    .map_err(|_| "invalid literal")?,
+                "arg" => inputs[idx(parts.next())?],
+                "neg" => -regs[idx(parts.next())?],
+                "sin" => regs[idx(parts.next())?].sin(),
+                "cos" => regs[idx(parts.next())?].cos(),
+                "floor" => regs[idx(parts.next())?].floor(),
+                "ceil" => regs[idx(parts.next())?].ceil(),
+                "abs" => regs[idx(parts.next())?].abs(),
+                "sqrt" => regs[idx(parts.next())?].sqrt(),
+                "add" => regs[idx(parts.next())?] + regs[idx(parts.next())?],
+                "sub" => regs[idx(parts.next())?] - regs[idx(parts.next())?],
+                "mul" => regs[idx(parts.next())?] * regs[idx(parts.next())?],
+                "div" => regs[idx(parts.next())?] / regs[idx(parts.next())?],
+                "min" => regs[idx(parts.next())?].min(regs[idx(parts.next())?]),
+                "max" => regs[idx(parts.next())?].max(regs[idx(parts.next())?]),
+                "pow" => regs[idx(parts.next())?].powf(regs[idx(parts.next())?]),
+                "clamp" => {
+                    let a = regs[idx(parts.next())?];
+                    let lo = regs[idx(parts.next())?];
+                    let hi = regs[idx(parts.next())?];
+                    a.clamp(lo, hi)
+                }
+                _ => return Err(format!("unsupported offset IR op: {op}")),
+            };
+            regs.push(val);
+        }
+        Err("missing return in WGSL motion IR".into())
+    };
+    let mut bounds = [[f64::INFINITY, f64::NEG_INFINITY], [f64::INFINITY, f64::NEG_INFINITY]];
+    const SAMPLES: usize = 32;
+    for i in 0..=SAMPLES {
+        let [x, y] = eval(i as f32 / SAMPLES as f32)?;
+        bounds[0][0] = bounds[0][0].min(x);
+        bounds[0][1] = bounds[0][1].max(x);
+        bounds[1][0] = bounds[1][0].min(y);
+        bounds[1][1] = bounds[1][1].max(y);
+    }
+    Ok(bounds)
+}
+
 struct Programs<'a> {
     modules: &'a BTreeMap<String, MotionProgram>,
     functions: Vec<String>,
@@ -330,24 +482,38 @@ fn glyph_args(effect: &str) -> Result<usize> {
 }
 
 impl Programs<'_> {
-    fn id(&mut self, name: &str, options: u32) -> Result<u32> {
+    fn id(&mut self, name: &str, options: u32) -> std::result::Result<u32, Error> {
         let key = (name.to_owned(), options);
         if let Some(&id) = self.ids.get(&key) {
             return Ok(id);
         }
         let id = self.cases.len() as u32;
         let body = if let Some(module) = self.modules.get(name) {
-            if options != 0
-                || module.source.trim().is_empty()
-                || module.source.contains("//!")
-                || module.functions.contains("//!")
-            {
-                return Err("invalid custom motion program");
+            if options != 0 {
+                return Err("invalid custom motion program".into());
             }
-            if !module.functions.is_empty() && !self.functions.contains(&module.functions) {
-                self.functions.push(module.functions.clone());
+            match module {
+                MotionProgram::Glsl { source, functions } => {
+                    if source.trim().is_empty()
+                        || source.contains("//!")
+                        || functions.contains("//!")
+                    {
+                        return Err("invalid custom motion program".into());
+                    }
+                    if !functions.is_empty() && !self.functions.contains(functions) {
+                        self.functions.push(functions.clone());
+                    }
+                    source.clone()
+                }
+                MotionProgram::Wgsl { wgsl, entry, arity } => {
+                    let (functions, body) =
+                        compile_wgsl_motion(wgsl, entry, *arity).map_err(Error::Message)?;
+                    if !functions.is_empty() && !self.functions.contains(&functions) {
+                        self.functions.push(functions);
+                    }
+                    body
+                }
             }
-            module.source.clone()
         } else {
             motion_shader::program(name, options).ok_or("unknown motion or program options")?
         };
@@ -363,9 +529,29 @@ fn glyph_envelope(
     base: [f64; 8],
     outer: [f64; 6],
     inner: [f64; 6],
-) -> Result<Vec<u8>> {
+    modules: &BTreeMap<String, MotionProgram>,
+) -> std::result::Result<Vec<u8>, Error> {
+    if let Some(module) = modules.get(effect) {
+        return match module {
+            MotionProgram::Glsl { .. } => Ok(Vec::new()),
+            MotionProgram::Wgsl { wgsl, entry, arity } => {
+                if parameters.len() != *arity {
+                    return Err("invalid glyph motion parameters".into());
+                }
+                let bounds = eval_wgsl_motion_bounds(wgsl, entry, parameters)
+                    .map_err(Error::Message)?;
+                Ok(crate::coverage::particle(
+                    outer,
+                    crate::affine::State::from(base).matrix().values(),
+                    inner,
+                    bounds,
+                    0.,
+                ))
+            }
+        };
+    }
     if parameters.len() != glyph_args(effect)? {
-        return Err("invalid glyph motion parameters");
+        return Err("invalid glyph motion parameters".into());
     }
     if let Some((bounds, peak)) = crate::particles::bounds(effect, parameters) {
         return Ok(crate::coverage::particle(
@@ -404,10 +590,15 @@ fn glyph_envelope(
     state.extend(outer);
     state.extend(inner);
     state.extend(args);
-    super::affine::envelope_bytes(op | 256, &state).ok_or("invalid glyph motion envelope")
+    Ok(super::affine::envelope_bytes(op | 256, &state).ok_or("invalid glyph motion envelope")?)
 }
 impl Motion {
-    fn envelope(&self, draw: &Draw, time: f64) -> Result<Vec<u8>> {
+    fn envelope(
+        &self,
+        draw: &Draw,
+        time: f64,
+        modules: &BTreeMap<String, MotionProgram>,
+    ) -> std::result::Result<Vec<u8>, Error> {
         match self {
             Self::Glyph {
                 effect, parameters, ..
@@ -417,15 +608,16 @@ impl Motion {
                 [0., 0., 1., 1., 0., 0., 0., draw.opacity],
                 draw.transform,
                 identity(),
+                modules,
             ),
-            Self::Layers { layers } => layers::envelope(layers, draw, time),
+            Self::Layers { layers } => layers::envelope(layers, draw, time, modules),
             _ => Ok(Vec::new()),
         }
     }
-    fn encode(&self, draw: &Draw, time: f64, programs: &mut Programs) -> Result<Vec<u8>> {
+    fn encode(&self, draw: &Draw, time: f64, programs: &mut Programs) -> std::result::Result<Vec<u8>, Error> {
         let mut out = Vec::new();
         match self {
-            Self::DeclaredLayers { .. } => return Err("unresolved motion layer definitions"),
+            Self::DeclaredLayers { .. } => return Err("unresolved motion layer definitions".into()),
             Self::Layers { layers } => return layers::encode(layers, draw, time, programs),
             Self::Tween {
                 start,
@@ -439,7 +631,7 @@ impl Motion {
                 clock(&mut out, 1, *start, *duration, draw)?;
                 let opacity = opacity.unwrap_or(draw.opacity);
                 if !(0. ..1.).contains(peak) || !(0. ..=1.).contains(&opacity) {
-                    return Err("invalid tween peak or opacity");
+                    return Err("invalid tween peak or opacity".into());
                 }
                 out.extend(peak.to_le_bytes());
                 out.extend(u32::from(*fast_reveal).to_le_bytes());
@@ -456,9 +648,13 @@ impl Motion {
                 parameters,
             } => {
                 clock(&mut out, 2, *start, *duration, draw)?;
-                let expected = glyph_args(effect)?;
+                let expected = match programs.modules.get(effect) {
+                    Some(MotionProgram::Wgsl { arity, .. }) => *arity,
+                    Some(MotionProgram::Glsl { .. }) => parameters.len(),
+                    None => glyph_args(effect)?,
+                };
                 if parameters.len() != expected || !parameters.iter().all(|v| v.is_finite()) {
-                    return Err("invalid glyph motion parameters");
+                    return Err("invalid glyph motion parameters".into());
                 }
                 let kind = programs.id(effect, 0)?;
                 out.extend(kind.to_le_bytes());
@@ -482,6 +678,7 @@ impl Motion {
     }
 }
 
+#[derive(Debug)]
 enum Error {
     ByteLimit,
     Message(String),
@@ -614,7 +811,18 @@ fn compile(
 ) -> std::result::Result<Vec<u8>, Error> {
     let (width, height) = (scene.width, scene.height);
     let start = options.start.unwrap_or(scene.start);
-    let end = options.end.unwrap_or(scene.end);
+    let end = options.end.or(scene.end).unwrap_or_else(|| {
+        let latest = scene
+            .draws
+            .iter()
+            .map(|d| d.stop)
+            .fold(start, f64::max);
+        if latest > start {
+            latest
+        } else {
+            start + 1.0
+        }
+    });
     let source_fps = options.source_fps.unwrap_or(scene.source_fps);
     let max_bytes = options.max_bytes.or(scene.max_bytes);
     let overlay = options.overlay.unwrap_or(scene.overlay);
@@ -1031,7 +1239,7 @@ fn compile(
                 Vec::new()
             };
             let envelope = span_motion
-                .map(|m| m.envelope(draw, lo))
+                .map(|m| m.envelope(draw, lo, &scene.motions))
                 .transpose()?
                 .unwrap_or_default();
             let header = match &header {
@@ -1190,37 +1398,28 @@ pub unsafe extern "C" fn kara_export_draws_file(
     }
 }
 
-unsafe fn export(
-    ptr: *const u8,
-    len: usize,
-    size: *mut usize,
-    faces: *const &Font,
-    count: usize,
-    output: Output,
-) -> *mut u8 {
-    let fonts = if count == 0 {
-        &[][..]
-    } else {
-        slice::from_raw_parts(faces, count)
-    };
-    let result =
-        fragments::read(slice::from_raw_parts(ptr, len), fonts).and_then(|(scene, pixels)| {
-            compile(
-                &scene,
-                &pixels,
-                fonts,
-                output,
-                &ExportOptions::default(),
-                None,
-            )
+fn finalize_window(scene: &mut Scene) {
+    if scene.end.is_none() {
+        let latest = scene
+            .draws
+            .iter()
+            .map(|d| d.stop)
+            .fold(scene.start, f64::max);
+        scene.end = Some(if latest > scene.start {
+            latest
+        } else {
+            scene.start + 1.0
         });
-    response(result, &mut *size)
+    }
 }
 
-fn read_scene<'a>(
-    bytes: &'a [u8],
-    fonts: &[&Font],
-) -> std::result::Result<(Scene, &'a [u8]), Error> {
+struct ParsedScene<'a> {
+    source: Scene<composition::Input>,
+    shape_draws: &'a [u8],
+    pixels: &'a [u8],
+}
+
+fn parse_scene(bytes: &[u8]) -> std::result::Result<ParsedScene<'_>, Error> {
     let mut input = hook_index::Reader(bytes);
     let length = input.u32()? as usize;
     let mut source: Scene<composition::Input> =
@@ -1267,7 +1466,47 @@ fn read_scene<'a>(
             &mut source.definitions.shapes,
         )?;
     }
-    Ok((composition::expand(source, fonts, shape_draws)?, input.0))
+    Ok(ParsedScene {
+        source,
+        shape_draws,
+        pixels: input.0,
+    })
+}
+
+unsafe fn export(
+    ptr: *const u8,
+    len: usize,
+    size: *mut usize,
+    faces: *const &Font,
+    count: usize,
+    output: Output,
+) -> *mut u8 {
+    let caller_fonts = if count == 0 {
+        &[][..]
+    } else {
+        slice::from_raw_parts(faces, count)
+    };
+    let result = (|| {
+        let mut parsed = parse_scene(slice::from_raw_parts(ptr, len))?;
+        let mut pool = fonts::ResolvedPool::new(caller_fonts.len());
+        pool.resolve_scene(&mut parsed.source)?;
+        let resolved_owned = pool.parse_fonts()?;
+        let mut all_fonts: Vec<&Font> =
+            Vec::with_capacity(caller_fonts.len() + resolved_owned.len());
+        all_fonts.extend_from_slice(caller_fonts);
+        all_fonts.extend(resolved_owned.iter());
+        let mut scene = composition::expand(parsed.source, &all_fonts, parsed.shape_draws)?;
+        finalize_window(&mut scene);
+        compile(
+            &scene,
+            parsed.pixels,
+            &all_fonts,
+            output,
+            &ExportOptions::default(),
+            None,
+        )
+    })();
+    response(result, &mut *size)
 }
 
 fn response(result: std::result::Result<Vec<u8>, Error>, size: &mut usize) -> *mut u8 {

@@ -115,45 +115,9 @@ impl Program {
         }
     }
 
-    pub(in crate::portable_scene) fn is_zoom(&self) -> bool {
-        self.effect == "Transform" && (self.options & 2) != 0 && self.parameters.len() == 11
-    }
 
-    pub(in crate::portable_scene) fn is_shader_motion(&self) -> bool {
-        !matches!(
-            self.effect.as_str(),
-            "Tween"
-                | "Transform"
-                | "Translation"
-                | "FadeIn"
-                | "FadeOut"
-                | "Jump"
-                | "Slide"
-                | "ScalePulse"
-                | "DriftOut"
-                | "CurveIn"
-        )
-    }
 
-    pub(in crate::portable_scene) fn allows_wipe_merge(&self) -> bool {
-        if self.is_shader_motion() || self.is_zoom() {
-            return true;
-        }
-        match self.effect.as_str() {
-            "Jump" | "FadeIn" | "FadeOut" | "Slide" | "ScalePulse" => true,
-            "DriftOut" => (self.options & 1) == 0,
-            "Tween" => (self.channels & !(POSITION | SCALE | OPACITY)) == 0,
-            _ => false,
-        }
-    }
 
-    pub(in crate::portable_scene) fn with_zoom_prefix(&self, prefix: f64) -> Self {
-        let mut copy = self.clone();
-        if copy.is_zoom() {
-            copy.parameters[9] *= prefix;
-        }
-        copy
-    }
 }
 
 impl TryFrom<Motion> for Program {
@@ -366,29 +330,6 @@ pub(in crate::portable_scene) struct Clip {
 }
 
 impl Clip {
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::portable_scene) fn by_ref(
-        motion_ref: usize,
-        at: f64,
-        duration: f64,
-        compose: bool,
-        hold: bool,
-        curve: Option<Curve>,
-        progress_scale: f64,
-        progress_offset: f64,
-    ) -> Self {
-        Self {
-            motion: None,
-            motion_ref: Some(motion_ref),
-            at,
-            duration,
-            compose,
-            hold,
-            curve,
-            progress_scale,
-            progress_offset,
-        }
-    }
 }
 
 fn is_true(v: &bool) -> bool {

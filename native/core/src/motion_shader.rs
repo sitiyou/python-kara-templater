@@ -1,6 +1,6 @@
 //! Generate playback programs for built-in animations. Parameter offsets are
 //! scalar indices in the shared KARADATA texture.
-use std::{slice, str};
+use std::str;
 
 fn transition(body: &str) -> String {
     [
@@ -276,27 +276,3 @@ pub(super) fn program(kind: &str, options: u32) -> Option<String> {
     Some(source.to_owned())
 }
 
-/// # Safety
-/// ptr points to len UTF-8 bytes; out is writable. The caller frees the
-/// resulting source with kara_free_bytes. Unknown programs return null.
-#[no_mangle]
-pub unsafe extern "C" fn kara_motion_shader(
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-    options: u32,
-) -> *mut u8 {
-    let result = str::from_utf8(slice::from_raw_parts(ptr, len))
-        .ok()
-        .and_then(|name| program(name, options));
-    match result {
-        Some(source) => {
-            *out = source.len();
-            Box::into_raw(source.into_bytes().into_boxed_slice()) as *mut u8
-        }
-        None => {
-            *out = 0;
-            std::ptr::null_mut()
-        }
-    }
-}

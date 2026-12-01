@@ -1,6 +1,5 @@
 //! Copies and clocks for the horizontal glow echo and stretch contour bands.
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 
 const HALO: [[f64; 2]; 5] = [
     [0.10, 0.42],
@@ -138,75 +137,7 @@ pub(crate) fn phases<'a>(
         })
 }
 
-/// Plan decorations after row allocation. Reading glyphs may be interleaved
-/// with body glyphs. Each reading names its body host, including silent cells.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Row {
-    display: [f64; 2],
-    entry: (String, f64),
-    exit: (String, f64),
-    stagger: f64,
-    individual_exit: bool,
-    glyphs: Vec<(bool, usize)>,
-}
-impl Row {
-    pub fn plan(&self) -> Result<Value, &'static str> {
-        let entry = (self.entry.0.as_str(), self.entry.1);
-        let exit = (self.exit.0.as_str(), self.exit.1);
-        super::window(entry.0, entry.1, true)?;
-        super::window(exit.0, exit.1, false)?;
-        if self.display[1] < self.display[0] || !(0. ..1.).contains(&self.stagger) {
-            return Err("invalid ornament row clock");
-        }
-        let body = self.glyphs.iter().filter(|g| !g.0).count();
-        let release = Underpaint::new(exit, self.individual_exit, self.glyphs.iter().copied())?;
-        let releases = release.map(|p| p.times(self.display[1], exit.1, self.stagger));
-        let passes: Vec<_> = phases(entry, exit)
-            .map(|p| {
-                let clocks: Vec<_> = (0..body)
-                    .map(|i| p.kind.clock(self.display, p.entering, p.total, self.stagger, i, body))
-                    .collect();
-                json!({"kind": p.kind, "entering": p.entering, "clocks": clocks, "copies": p.copies})
-            })
-            .collect();
-        let scale_border = scales_border(entry, exit);
-        Ok(json!({
-            "scaleBorder": scale_border,
-            "releases": releases,
-            "passes": passes,
-        }))
-    }
-}
 
-#[derive(Deserialize)]
-pub(super) struct Request {
-    ornament: Kind,
-    clock: Option<([f64; 2], bool, f64, f64, usize, usize)>,
-}
-impl Request {
-    pub fn resolve(self) -> Result<Value, &'static str> {
-        match self.clock {
-            Some((display, enter, total, stagger, index, count)) => {
-                if display[1] < display[0]
-                    || total < 0.
-                    || !(0. ..1.).contains(&stagger)
-                    || index >= count
-                {
-                    return Err("invalid transition ornament clock");
-                }
-                Ok(json!(self
-                    .ornament
-                    .clock(display, enter, total, stagger, index, count)))
-            }
-            None => Ok(json!(self.ornament.copies())),
-        }
-    }
-}
-#[no_mangle]
-pub extern "C" fn kara_stretch_pen(entering: u32, p: f64, width: f64) -> f64 {
-    stretch_pen(entering != 0, p, width)
-}
 
 pub(crate) fn stretch_pen(entering: bool, p: f64, width: f64) -> f64 {
     let q = p * p * (3. - 2. * p);
@@ -225,14 +156,3 @@ pub(crate) fn flash_ink(width: f64, window: f64, p: f64) -> [f64; 2] {
     [0.85 * level, width * (0.5 + 0.3 * level)]
 }
 
-/// # Safety
-/// out refers to space for two doubles (opacity and contour pen).
-#[no_mangle]
-pub unsafe extern "C" fn kara_flash_ink(
-    width: f64,
-    window: f64,
-    progress: f64,
-    out: *mut [f64; 2],
-) {
-    *out = flash_ink(width, window, progress);
-}

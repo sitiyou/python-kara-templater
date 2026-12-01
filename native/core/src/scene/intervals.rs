@@ -51,52 +51,12 @@ impl Index {
         }
         Some(self.matching(|[a, b]| a < end && start < b))
     }
+    #[cfg(test)]
     fn at(&self, time: f64) -> Vec<usize> {
         self.matching(|[a, b]| a <= time && time < b)
     }
 }
 
-/// # Safety
-/// times contains count aligned pairs. Release the returned handle with kara_free_intervals.
-#[no_mangle]
-pub unsafe extern "C" fn kara_intervals(times: *const [f64; 2], count: usize) -> *mut Index {
-    let times = if count == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(times, count)
-    };
-    Index::new(times).map_or(std::ptr::null_mut(), |index| Box::into_raw(Box::new(index)))
-}
-/// # Safety
-/// index is a live handle, count is writable. Release returned u32 indices with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_interval_query(
-    index: &Index,
-    start: f64,
-    end: f64,
-    window: u32,
-    count: *mut usize,
-) -> *mut u8 {
-    let selected = if window != 0 {
-        index
-            .window(start, end)
-            .unwrap_or_else(|| (0..index.order.len()).collect())
-    } else {
-        index.at(start)
-    };
-    let bytes: Vec<_> = selected
-        .into_iter()
-        .flat_map(|i| (i as u32).to_ne_bytes())
-        .collect();
-    *count = bytes.len();
-    Box::into_raw(bytes.into_boxed_slice()) as *mut u8
-}
-/// # Safety
-/// index is owned and has no outstanding queries.
-#[no_mangle]
-pub unsafe extern "C" fn kara_free_intervals(index: *mut Index) {
-    drop(Box::from_raw(index));
-}
 
 #[cfg(test)]
 mod tests {

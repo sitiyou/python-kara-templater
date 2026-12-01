@@ -139,17 +139,3 @@ pub(super) fn wipe_paint(
     Ok(table.add(&words, &tags, false)? as i32)
 }
 
-/// # Safety
-/// table is live, ptr spans len bytes of f64 positions and four-byte colors.
-#[no_mangle]
-pub unsafe extern "C" fn kara_color_ramp(table: *mut Table, ptr: *const u8, len: usize) -> i32 {
-    if len % 12 != 0 || len / 12 > u32::MAX as usize {
-        return -1;
-    }
-    record(
-        &mut *table,
-        &mut Reader(std::slice::from_raw_parts(ptr, len)),
-        (len / 12) as u32,
-    )
-    .unwrap_or(-1)
-}

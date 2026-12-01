@@ -88,24 +88,3 @@ impl<'a> Records<'a> {
     }
 }
 
-/// Replace each authored shape occurrence with its canonical definition index.
-/// The material count determines where the next 48-byte draw header starts.
-pub(super) fn remap_shapes(mut stream: &mut [u8], indices: &[u32]) -> Result<()> {
-    while !stream.is_empty() {
-        let (header, tail) = stream
-            .split_at_mut_checked(48)
-            .ok_or("truncated shape draw")?;
-        let index = u32::from_le_bytes(header[4..8].try_into().unwrap()) as usize;
-        let shape = indices.get(index).ok_or("invalid authored shape index")?;
-        header[4..8].copy_from_slice(&shape.to_le_bytes());
-        let count = u32::from_le_bytes(header[20..24].try_into().unwrap()) as usize;
-        stream = tail
-            .get_mut(
-                count
-                    .checked_mul(4)
-                    .ok_or("invalid shape draw material count")?..,
-            )
-            .ok_or("truncated shape draw materials")?;
-    }
-    Ok(())
-}

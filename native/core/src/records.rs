@@ -3,7 +3,6 @@ use hashbrown::{hash_table::Entry, HashTable};
 use std::{
     collections::HashMap,
     hash::{BuildHasher, Hasher},
-    slice,
 };
 
 const FX_SEED: u64 = 0x517cc1b727220a95;
@@ -162,6 +161,7 @@ struct Pools {
 pub struct Table {
     base: usize,
     pub(super) values: Vec<u32>,
+    #[allow(dead_code)]
     pub(super) strokes: Vec<super::draws::FixedStroke>,
     pools: [Pools; 2],
     sites: [Vec<u32>; 6],
@@ -220,87 +220,10 @@ impl Table {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn kara_records_new(base: u32) -> *mut Table {
-    if base as usize > CAPACITY {
-        return std::ptr::null_mut();
-    }
-    Box::into_raw(Box::new(Table::new(base as usize)))
-}
 
-/// # Safety
-/// table is uniquely borrowed. words is a four-byte aligned float record,
-/// and if typed is nonzero, tags contains one relocation kind per word.
-#[no_mangle]
-pub unsafe extern "C" fn kara_records_add(
-    table: *mut Table,
-    words: *const u32,
-    n: usize,
-    tags: *const u8,
-    typed: u32,
-    material: u32,
-) -> i32 {
-    let record = if n == 0 {
-        &[]
-    } else {
-        slice::from_raw_parts(words, n)
-    };
-    let kinds = if typed == 0 || n == 0 {
-        &[][..]
-    } else {
-        slice::from_raw_parts(tags, n)
-    };
-    if kinds.iter().any(|&k| k > 5) {
-        return -2;
-    }
-    (&mut *table)
-        .add(record, kinds, material != 0)
-        .map_or(-1, |a| a as i32)
-}
 
-/// # Safety
-/// table is live. Returns a borrowed word array valid until the next add or
-/// release. Section zero contains float bits; sections 1..6 hold relocation sites.
-#[no_mangle]
-pub unsafe extern "C" fn kara_records_section(
-    table: *const Table,
-    section: u32,
-    n: *mut usize,
-) -> *const u32 {
-    let t = &*table;
-    let values = match section {
-        0 => &t.values,
-        1..=6 => &t.sites[section as usize - 1],
-        _ => {
-            *n = 0;
-            return std::ptr::null();
-        }
-    };
-    *n = values.len();
-    values.as_ptr()
-}
 
-/// # Safety
-/// Release a live table exactly once, after its borrows have ended.
-#[no_mangle]
-pub unsafe extern "C" fn kara_records_free(table: *mut Table) {
-    drop(Box::from_raw(table));
-}
 
-/// # Safety
-/// table is live and uniquely borrowed. references contains the four signed
-/// record addresses for stops, feather, custom paint and material invocations.
-#[no_mangle]
-pub unsafe extern "C" fn kara_plane_paint(
-    table: *mut Table,
-    color: u32,
-    kind: u32,
-    opacity: f64,
-    references: *const [i32; 4],
-    flags: u32,
-) -> i32 {
-    plane_paint(&mut *table, color, kind, opacity, *references, flags).map_or(-1, |n| n as i32)
-}
 
 pub(super) fn plane_paint(
     table: &mut Table,

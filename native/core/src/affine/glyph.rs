@@ -1,6 +1,6 @@
 //! Seekable CPU sampling of the glyph programs used by continuous Hook playback.
 use super::State;
-use std::{f64::consts::PI, slice, str};
+use std::{f64::consts::PI, str};
 
 pub(crate) fn arity(name: &str) -> Option<usize> {
     Some(match name {
@@ -43,30 +43,6 @@ impl Step {
         }
     }
 
-    // Custom host states can evaluate pivot corrections using an overridden affine basis.
-    fn encode(self) -> [f64; 9] {
-        let mut out = [0.; 9];
-        match self {
-            Self::Identity => (),
-            Self::Local(values) => {
-                out[0] = 1.;
-                out[1..].copy_from_slice(&values);
-            }
-            Self::ShearY(v, [x, y]) | Self::ChildRotation(v, [x, y]) => {
-                out[..4].copy_from_slice(&[
-                    if matches!(self, Self::ShearY(..)) {
-                        2.
-                    } else {
-                        3.
-                    },
-                    v,
-                    x,
-                    y,
-                ]);
-            }
-        }
-        out
-    }
 }
 
 fn smooth(p: f64) -> f64 {
@@ -221,57 +197,3 @@ pub(crate) fn sample(name: &str, state: State, p: f64, params: &[f64]) -> Option
     )
 }
 
-/// # Safety
-/// The name is UTF-8. Each input record holds eight pose doubles, progress and n parameters.
-/// Output holds eight doubles per sample, or 18 when the caller applies custom state operations.
-#[no_mangle]
-pub unsafe extern "C" fn kara_glyph_samples(
-    name: *const u8,
-    len: usize,
-    input: *const u8,
-    out: *mut f64,
-    count: usize,
-    n: usize,
-    custom: u32,
-) -> i32 {
-    let Ok(name) = str::from_utf8(slice::from_raw_parts(name, len)) else {
-        return -1;
-    };
-    if arity(name) != Some(n) {
-        return -1;
-    }
-    // Host records may be unaligned. Reuse scratch space for the full declared arity.
-    let mut params = vec![0.; n];
-    for i in 0..count {
-        let start = input.cast::<f64>().add(i * (9 + n));
-        let read = |j| start.add(j).read_unaligned();
-        let state = State::from(std::array::from_fn(read));
-        let p = read(8);
-        for (j, param) in params.iter_mut().enumerate() {
-            *param = read(9 + j);
-        }
-        if !p.is_finite() || params.iter().any(|v| !v.is_finite()) {
-            return -1;
-        }
-        if custom != 0 {
-            let Some(plan) = steps(name, p, &params) else {
-                return -1;
-            };
-            for (j, step) in plan.into_iter().enumerate() {
-                out.add(i * 18 + j * 9)
-                    .cast::<[f64; 9]>()
-                    .write(step.encode());
-            }
-        } else {
-            let Some(value) = sample(name, state, p, &params) else {
-                return -1;
-            };
-            let values = value.values();
-            if values.iter().any(|v| !v.is_finite()) {
-                return -1;
-            }
-            out.add(i * 8).cast::<[f64; 8]>().write(values);
-        }
-    }
-    0
-}

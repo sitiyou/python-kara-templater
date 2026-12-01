@@ -4,7 +4,7 @@ mod design;
 mod outlines;
 mod positioned;
 #[cfg(not(target_arch = "wasm32"))]
-mod system;
+pub(crate) mod system;
 #[cfg(not(target_arch = "wasm32"))]
 mod woff;
 pub(crate) use clusters::Cluster;
@@ -594,15 +594,3 @@ pub unsafe extern "C" fn kara_font_layout(
     Box::into_raw(data.into_boxed_slice()) as *mut u8
 }
 
-/// # Safety
-/// ptr spans len UTF-8 bytes. Free the status-prefixed array of verified
-/// candidate ends in code points using kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_cluster_ends(ptr: *const u8, len: usize, out: *mut usize) -> *mut u8 {
-    super::ass::response(
-        str::from_utf8(slice::from_raw_parts(ptr, len))
-            .map_err(|e| e.to_string())
-            .and_then(clusters::ends),
-        &mut *out,
-    )
-}

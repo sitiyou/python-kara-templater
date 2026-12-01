@@ -152,20 +152,3 @@ impl Layout {
     }
 }
 
-/// # Safety
-/// Input spans len JSON bytes and out is writable. Free the returned status-prefixed bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_vertical_layout(
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-) -> *mut u8 {
-    let result = serde_json::from_slice::<Layout>(std::slice::from_raw_parts(ptr, len))
-        .map_err(|e| e.to_string())
-        .and_then(|r| {
-            r.plan()
-                .map(|p| serde_json::json!(p))
-                .map_err(str::to_owned)
-        });
-    super::ass::response(result, &mut *out)
-}

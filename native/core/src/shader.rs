@@ -118,28 +118,6 @@ pub(super) fn text_response(result: Result<String, String>, out_len: &mut usize)
     Box::into_raw(bytes.into_boxed_slice()) as *mut u8
 }
 
-/// # Safety
-/// Payload contains five length-prefixed UTF-8 strings. On success, free
-/// the returned bytes using kara_free_bytes and the reported length.
-#[no_mangle]
-pub unsafe extern "C" fn kara_shader(
-    flags: u32,
-    fps: f64,
-    ptr: *const u8,
-    len: usize,
-    out_len: *mut usize,
-) -> *mut u8 {
-    *out_len = 0;
-    if !fps.is_finite() || fps < 0. {
-        return std::ptr::null_mut();
-    }
-    let Some(parts) = strings(slice::from_raw_parts(ptr, len)) else {
-        return std::ptr::null_mut();
-    };
-    let bytes = assemble(flags, parts, fps).into_bytes().into_boxed_slice();
-    *out_len = bytes.len();
-    Box::into_raw(bytes) as *mut u8
-}
 
 struct Texture {
     header: String,
@@ -258,80 +236,8 @@ pub(super) fn package_reply(
     Ok(out)
 }
 
-unsafe fn bytes<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
-    if len == 0 {
-        &[]
-    } else {
-        slice::from_raw_parts(ptr, len)
-    }
-}
 
-/// # Safety
-/// A null output queries the required byte count and does not access inputs.
-/// Otherwise mask, data, shader and output span their supplied lengths. Empty
-/// inputs may be null. Input buffers must not alias the output.
-#[no_mangle]
-pub unsafe extern "C" fn kara_encode_hook(
-    mask: *const u8,
-    m: usize,
-    data: *const u8,
-    d: usize,
-    shader: *const u8,
-    s: usize,
-    out: *mut u8,
-    capacity: usize,
-) -> usize {
-    let (Some(a), Some(b)) = (Texture::new(true, m), Texture::new(false, d)) else {
-        return 0;
-    };
-    let Some(required) = (a.size() + b.size()).checked_add(s) else {
-        return 0;
-    };
-    if out.is_null() {
-        return required;
-    }
-    if capacity < required {
-        return 0;
-    }
-    let pkg = Package {
-        mask: (a, bytes(mask, m)),
-        data: (b, bytes(data, d)),
-        shader: bytes(shader, s),
-    };
-    if pkg.write(slice::from_raw_parts_mut(out, required)).is_err() {
-        return 0;
-    }
-    required
-}
 
-/// # Safety
-/// handle identifies a live OS file descriptor (Unix) or HANDLE (Windows).
-/// Input buffers remain readable for the duration of the call. Returns a
-/// system error number on write failure. Ownership stays with the caller.
-#[cfg(not(target_arch = "wasm32"))]
-#[no_mangle]
-pub unsafe extern "C" fn kara_write_hook(
-    handle: usize,
-    mask: *const u8,
-    m: usize,
-    data: *const u8,
-    d: usize,
-    shader: *const u8,
-    s: usize,
-) -> i32 {
-    let file = duplicate_file(handle);
-    let (Some(a), Some(b)) = (Texture::new(true, m), Texture::new(false, d)) else {
-        return -1;
-    };
-    let pkg = Package {
-        mask: (a, bytes(mask, m)),
-        data: (b, bytes(data, d)),
-        shader: bytes(shader, s),
-    };
-    file.and_then(|owned| pkg.write(owned))
-        .err()
-        .map_or(0, |err| err.raw_os_error().unwrap_or(-1))
-}
 
 /// # Safety
 /// The borrowed OS descriptor must refer to an open file throughout this call.

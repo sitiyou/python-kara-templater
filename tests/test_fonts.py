@@ -1,35 +1,127 @@
+"""Behavioral tests for pure-Rust fontdb resolution, WOFF1, FONTCONFIG isolation, and zero C font libs."""
+
+import io
+import os
+import subprocess
+import sys
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 import pytest
 
-from kara_templater import Style, layout_characters
-from kara_templater.fonts import load_font
+from kara_templater import (
+    Document,
+    FontSource,
+    FontSpec,
+    Scene,
+    TextDraw,
+    Track,
+    Vec2,
+    load_font,
+    resolve_font,
+)
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "examples"
+FONTS = Path(__file__).resolve().parent / "fonts"
 
 
-def test_registered_font_identity_and_repeated_loading():
-    path = Path(__file__).parent / "fonts/DejaVuSans.ttf"
-    first = load_font(path)
-    assert first.family == "DejaVu Sans"
-    assert load_font(path) is first
+def _sfnt_to_woff1(sfnt: bytes) -> bytes:
+    from fontTools.ttLib import TTFont
+
+    font = TTFont(io.BytesIO(sfnt))
+    font.flavor = "woff"
+    buf = io.BytesIO()
+    font.save(buf)
+    return buf.getvalue()
 
 
-def test_invalid_font_reports_error_instead_of_silent_fallback(tmp_path):
-    path = tmp_path / "invalid.ttf"
-    path.write_bytes(b"not a font")
-    with pytest.raises(ValueError, match="font data"):
-        load_font(path)
-
-
-def test_registered_resources_leave_font_selection_to_each_style():
-    fonts = Path(__file__).parent / "fonts"
-    primary = load_font(fonts / "KaraTestPrimary.ttf")
-    dejavu = load_font(fonts / "DejaVuSans.ttf")
-    styles = (
-        Style(name="Body", fontname=primary.family, fontsize=40),
-        Style(name="Ruby", fontname=dejavu.family, fontsize=20),
+def test_desktop_auto_resolves_named_font_for_track_and_text():
+    doc = Document.load(EXAMPLES / "karaoke.ass")
+    scene = Scene(width=doc.width, height=doc.height).add(
+        Track(source=doc, font=FontSpec("sans-serif", bold=True), size=48.0),
+        TextDraw(text="Title", start=0.0, end=1.5, position=Vec2(640.0, 120.0), font="sans-serif"),
     )
-    for style in (*styles, styles[0]):
-        chars = layout_characters("A", style=style)
-        assert {face.family for char in chars for face in char.font_faces} == {
-            style.fontname
-        }
+    hook = scene.compile_hook()
+    assert b"//!HOOK MAIN" in hook
+
+
+def test_load_font_accepts_ttf_and_woff1_and_prioritizes_registered_face():
+    ttf_bytes = (FONTS / "KaraTestPrimary.ttf").read_bytes()
+    family_ttf = load_font(ttf_bytes)
+    assert family_ttf == "Kara Test Primary"
+
+    woff_bytes = _sfnt_to_woff1(ttf_bytes)
+    family_woff = load_font(woff_bytes)
+    assert family_woff == "Kara Test Primary"
+
+    info = resolve_font("Kara Test Primary")
+    assert info["registered"] is True
+    assert info["family"] == "Kara Test Primary"
+
+
+def test_explicit_font_source_stack_works():
+    src = FontSource.load(FONTS / "DejaVuSans.ttf")
+    doc = Document.load(EXAMPLES / "karaoke.ass")
+    scene = Scene(width=doc.width, height=doc.height).add(
+        Track(source=doc, size=48.0, fonts=(0,)),
+    )
+    hook = scene.compile_hook(fonts=[src])
+    assert b"//!HOOK MAIN" in hook
+
+
+def test_multiscript_bidi_and_cjk_fallback_compile():
+    load_font(FONTS / "DejaVuSans.ttf")
+    load_font(FONTS / "KaraTestCJK.ttf")
+    scene = Scene(width=640, height=360, start=0.0, end=2.0).add(
+        TextDraw(
+            text="אבג A 時々",
+            start=0.0,
+            end=2.0,
+            position=Vec2(320.0, 180.0),
+            font="DejaVu Sans",
+            size=40.0,
+        )
+    )
+    hook = scene.compile_hook()
+    assert b"//!HOOK MAIN" in hook
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="FONTCONFIG_FILE isolation test targets Linux")
+def test_fontconfig_file_isolation_bypasses_host_cache(tmp_path: Path):
+    config = tmp_path / "fonts.conf"
+    config.write_text(
+        '<?xml version="1.0"?><fontconfig><dir>'
+        + escape(str(FONTS.resolve()))
+        + "</dir></fontconfig>",
+        encoding="utf-8",
+    )
+    code = """
+from kara_templater import resolve_font
+primary = resolve_font("Kara Test Primary")
+assert primary["registered"] is False, primary
+assert primary["family"] == "Kara Test Primary", primary
+fallback = resolve_font("NonexistentFamilyXYZ")
+assert fallback["family"] == "DejaVu Sans", fallback
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            **os.environ,
+            "FONTCONFIG_FILE": str(config),
+            "FONTCONFIG_PATH": str(tmp_path),
+        },
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
+def test_linux_process_loads_zero_c_font_libraries():
+    if sys.platform != "linux":
+        return
+    resolve_font("sans-serif")
+    maps = Path("/proc/self/maps").read_text(encoding="utf-8", errors="ignore").lower()
+    for forbidden in ("libass", "libfreetype", "libharfbuzz", "libfribidi", "libfontconfig"):
+        assert forbidden not in maps, f"unexpected C library loaded: {forbidden}"

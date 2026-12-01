@@ -1,7 +1,7 @@
 //! Retain an expanded, font-independent scene for exports on multiple clocks.
 use super::{
-    compile, fragments, response, shapes, DrawFeatures, DrawIndex, Error, ExportOptions, Font,
-    Output, Scene,
+    compile, composition, fonts::ResolvedPool, parse_scene, response, shapes, DrawFeatures,
+    DrawIndex, Error, ExportOptions, Font, Output, Scene,
 };
 use std::slice;
 
@@ -24,26 +24,35 @@ pub unsafe extern "C" fn kara_prepare_draws(
     handle: *mut *mut Prepared,
 ) -> *mut u8 {
     *handle = std::ptr::null_mut();
-    let fonts = if count == 0 {
+    let caller_fonts = if count == 0 {
         &[][..]
     } else {
         slice::from_raw_parts(faces, count)
     };
-    let result =
-        fragments::read(slice::from_raw_parts(ptr, len), fonts).and_then(|(mut scene, pixels)| {
-            shapes::resolve_text(&mut scene.draws, fonts).map_err(Error::Message)?;
-            let times: Vec<_> = scene.draws.iter().map(|d| [d.first, d.stop]).collect();
-            let index = DrawIndex {
-                features: DrawFeatures::detect(&scene.draws),
-                lifetimes: crate::scene::intervals::Index::new(&times)?,
-            };
-            *handle = Box::into_raw(Box::new(Prepared {
-                scene,
-                index,
-                pixels: pixels.into_owned(),
-            }));
-            Ok(vec![0])
-        });
+    let result = (|| {
+        let mut parsed = parse_scene(slice::from_raw_parts(ptr, len))?;
+        let mut pool = ResolvedPool::new(caller_fonts.len());
+        pool.resolve_scene(&mut parsed.source)?;
+        let resolved_owned = pool.parse_fonts()?;
+        let mut all_fonts: Vec<&Font> =
+            Vec::with_capacity(caller_fonts.len() + resolved_owned.len());
+        all_fonts.extend_from_slice(caller_fonts);
+        all_fonts.extend(resolved_owned.iter());
+        let mut scene = composition::expand(parsed.source, &all_fonts, parsed.shape_draws)?;
+        super::finalize_window(&mut scene);
+        shapes::resolve_text(&mut scene.draws, &all_fonts).map_err(Error::Message)?;
+        let times: Vec<_> = scene.draws.iter().map(|d| [d.first, d.stop]).collect();
+        let index = DrawIndex {
+            features: DrawFeatures::detect(&scene.draws),
+            lifetimes: crate::scene::intervals::Index::new(&times)?,
+        };
+        *handle = Box::into_raw(Box::new(Prepared {
+            scene,
+            index,
+            pixels: parsed.pixels.to_vec(),
+        }));
+        Ok(vec![0])
+    })();
     response(result, &mut *size)
 }
 

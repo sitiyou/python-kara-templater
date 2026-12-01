@@ -151,21 +151,4 @@ impl Burst {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Request {
-    #[serde(flatten)]
-    burst: Burst,
-    palette_size: usize,
-}
 
-/// # Safety
-/// ptr is len readable JSON bytes. Free the returned status-prefixed bytes with their reported length.
-#[no_mangle]
-pub unsafe extern "C" fn kara_star_burst(ptr: *const u8, len: usize, out: *mut usize) -> *mut u8 {
-    let result = serde_json::from_slice::<Request>(std::slice::from_raw_parts(ptr, len))
-        .map_err(|e| e.to_string())
-        .and_then(|r| r.burst.stars(r.palette_size).map_err(str::to_owned))
-        .and_then(|p| serde_json::to_value(p).map_err(|e| e.to_string()));
-    crate::ass::response(result, &mut *out)
-}

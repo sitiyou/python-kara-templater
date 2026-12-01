@@ -1,7 +1,6 @@
 //! Compile measured lyric target geometry into a catalog motion on both authoring hosts.
 use crate::timeline::Rate;
 use serde::{Deserialize, Serialize};
-use std::slice;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -119,121 +118,5 @@ impl Target<'_> {
         }
     }
 }
-// Center and baseline pivot in glyph coordinates, selected font em, right cell edge,
-// displacement to the body center, and optional shared reading edges.
-#[derive(Deserialize)]
-struct Cell(
-    [f64; 2],
-    [f64; 2],
-    Option<f64>,
-    f64,
-    Option<f64>,
-    Option<[f64; 2]>,
-);
 
-#[derive(Deserialize)]
-pub(super) struct Line {
-    root: Cell,
-    cells: Vec<Cell>,
-    height: f64,
-    seed: u32,
-    zoom: bool,
-    #[serde(default)]
-    row: usize,
-}
-impl Line {
-    pub(super) fn motions(
-        &self,
-        plan: &super::Request,
-        rules: &[super::Binding],
-    ) -> Result<Vec<Motion>, &'static str> {
-        if self.cells.len() != plan.glyphs.len() {
-            return Err("transition geometry must match the selected glyphs");
-        }
-        let mut bodies = Vec::new();
-        let mut readings = 0;
-        let mut ordinals = Vec::new();
-        for (i, glyph) in plan.glyphs.iter().enumerate() {
-            if glyph.0 {
-                ordinals.push(readings);
-                readings += 1;
-            } else {
-                ordinals.push(bodies.len());
-                bodies.push(i);
-            }
-        }
-        rules
-            .iter()
-            .map(|binding| {
-                let super::Binding(id, entering, hide, _, _, _, host, individual, shared, _) =
-                    binding;
-                let slot = usize::try_from(*id).ok();
-                let cell = slot.map_or(&self.root, |i| &self.cells[i]);
-                let leader = match host {
-                    Some(i) => Some(
-                        *bodies
-                            .get(*i)
-                            .ok_or("unknown body host for lyric transition")?,
-                    ),
-                    None => slot,
-                };
-                let (leader, ordinal, count) = leader.map_or((&self.root, 0, 1), |i| {
-                    (
-                        &self.cells[i],
-                        ordinals[i],
-                        if plan.glyphs[i].0 {
-                            readings
-                        } else {
-                            bodies.len()
-                        },
-                    )
-                });
-                let edges = cell.5.filter(|_| *shared);
-                Ok(Target {
-                    kind: if *entering {
-                        &plan.entry.0
-                    } else {
-                        &plan.exit.0
-                    },
-                    entering: *entering,
-                    hide: *hide,
-                    center: cell.0,
-                    baseline: leader.1,
-                    centered: self.zoom || *individual,
-                    right: edges.map_or(leader.3, |[_, r]| r),
-                    shared_center: edges.map(|[l, r]| (l + r) / 2.),
-                    body_delta: cell.4,
-                    em: leader
-                        .2
-                        .filter(|&e| e != 0.)
-                        .unwrap_or((cell.0[1] * 2.).max(1.)),
-                    ordinal,
-                    count,
-                    height: self.height,
-                    seed: self.seed,
-                    row: self.row,
-                }
-                .motion())
-            })
-            .collect()
-    }
-}
 
-/// # Safety
-/// Input spans len bytes of JSON. Free the returned status and payload with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_transition_motions(
-    ptr: *const u8,
-    len: usize,
-    size: *mut usize,
-) -> *mut u8 {
-    #[derive(Deserialize)]
-    struct Batch<'a> {
-        #[serde(borrow)]
-        targets: Vec<Target<'a>>,
-    }
-    let result = serde_json::from_slice::<Batch>(slice::from_raw_parts(ptr, len))
-        .map_err(|e| e.to_string())
-        .map(|b| b.targets.iter().map(Target::motion).collect::<Vec<_>>());
-    crate::ass::response(result, &mut *size)
-}

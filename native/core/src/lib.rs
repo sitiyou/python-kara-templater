@@ -2,7 +2,6 @@
 //! The bridge uses contiguous arrays of doubles so that neither host has
 //! to recreate the Rust allocator's object graph.
 use std::collections::BTreeMap;
-use std::slice;
 mod affine;
 mod ass;
 mod atlas;
@@ -31,7 +30,6 @@ mod particles;
 mod path;
 mod portable_scene;
 mod records;
-mod relocate;
 mod ruby_layout;
 mod scanline;
 mod scene;
@@ -150,34 +148,6 @@ fn schedule(
     0
 }
 
-/// # Safety
-/// For nonempty batches, input and output must point to disjoint contiguous
-/// arrays of the declared length, readable and writable respectively.
-#[no_mangle]
-pub unsafe extern "C" fn kara_schedule(
-    input: *const Line,
-    output: *mut Assignment,
-    count: usize,
-    rows: u32,
-    available: u32,
-    reset_on_lead: u32,
-    reset_after: f64,
-) -> usize {
-    if count == 0 {
-        return 0;
-    }
-    if rows == 0 {
-        return usize::MAX;
-    }
-    schedule(
-        slice::from_raw_parts(input, count),
-        slice::from_raw_parts_mut(output, count),
-        rows as usize,
-        available != 0,
-        reset_on_lead != 0,
-        reset_after,
-    )
-}
 
 #[repr(C)]
 pub struct Occupant {
@@ -187,25 +157,6 @@ pub struct Occupant {
     extent: f64,
 }
 
-/// # Safety
-/// Input and output must contain count occupants and doubles respectively,
-/// with the same pointer requirements as kara_schedule. Slots start at zero
-/// at the anchor edge and occupants of a slot have disjoint display times.
-#[no_mangle]
-pub unsafe extern "C" fn kara_lane_distances(
-    input: *const Occupant,
-    output: *mut f64,
-    count: usize,
-    body: f64,
-    clearance: f64,
-) {
-    if count == 0 {
-        return;
-    }
-    let lines = slice::from_raw_parts(input, count);
-    let distances = slice::from_raw_parts_mut(output, count);
-    lane_distances(lines, distances, body, clearance);
-}
 
 fn lane_distances(lines: &[Occupant], distances: &mut [f64], body: f64, clearance: f64) {
     let mut lanes = BTreeMap::<usize, Vec<usize>>::new();

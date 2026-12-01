@@ -1,45 +1,38 @@
-"""Optional extra font resources for the native measurement renderer.
+"""Desktop font registration and explicit portable font sources."""
 
-Styles select their own font families; registration adds available resources
-without selecting a global font or changing any style.
-"""
+from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import _metrics
+from . import _core
 
 
-@dataclass(frozen=True)
-class LoadedFont:
-    """The registered metrics font family and SHA-256 digest of the loaded bytes.
+@dataclass(frozen=True, slots=True)
+class FontSource:
+    """Explicit OpenType font bytes (plus optional TTC collection index)."""
 
-    Registration does not configure a playback application or embed fonts into
-    output.
+    data: bytes
+    index: int = 0
+
+    @classmethod
+    def load(cls, path: str | Path, *, index: int = 0) -> FontSource:
+        """Read an OpenType font file from disk."""
+        return cls(Path(path).read_bytes(), index=index)
+
+
+def load_font(source: str | Path | bytes) -> str:
+    """Register a custom TTF/OTF/TTC/WOFF1 font in the desktop font registry.
+
+    Registered fonts take priority over system fonts whenever a Track or TextDraw
+    resolves a font by family name. Returns the registered family name.
     """
-
-    family: str
-    sha256: str
-
-
-_loaded: dict[str, LoadedFont] = {}
+    data = source if isinstance(source, bytes) else Path(source).read_bytes()
+    return _core.system_add_font(data)
 
 
-def load_font(path: str | Path) -> LoadedFont:
-    """Make an extra font file available to this interpreter's metrics renderer.
-
-    Each style still selects its font by family name via ``Style.fontname``.
-    This does not set a global font or bind a style to a specific font file.
-    Registration persists for this interpreter. Duplicate bytes are loaded once.
-    ASS playback/rendering must be configured with the same font separately.
-    """
-    data = Path(path).read_bytes()
-    digest = hashlib.sha256(data).hexdigest()
-    if digest not in _loaded:
-        family = _metrics.add_font(digest, data)
-        _loaded[digest] = LoadedFont(family, digest)
-        from .text.layout import _measure_run
-
-        _measure_run.cache_clear()
-    return _loaded[digest]
+def resolve_font(
+    family: str, *, bold: bool = False, italic: bool = False, codepoint: int = 0
+) -> dict[str, object]:
+    """Inspect the desktop font face selected by Rust fontdb for (family, bold, italic)."""
+    return _core.system_primary_face(family, bold=bold, italic=italic, codepoint=codepoint)

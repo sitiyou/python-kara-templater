@@ -12,6 +12,9 @@ use std::{
 #[serde(rename_all = "camelCase")]
 pub(super) struct Text {
     pub fonts: Option<Vec<usize>>,
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub font: Option<String>,
     pub value: String,
     pub size: f64,
     #[serde(default = "bottom_center")]

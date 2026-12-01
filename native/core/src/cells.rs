@@ -1,6 +1,5 @@
 //! Horizontal layout of shaped clusters. Shaping hosts provide typographic
 //! advances and ink boxes in script pixels; the algorithm retains pen offsets.
-use std::slice;
 
 #[repr(C)]
 pub struct Cell {
@@ -47,40 +46,6 @@ impl Clearance {
     }
 }
 
-/// # Safety
-/// input and output are disjoint contiguous arrays of count records.
-#[no_mangle]
-pub unsafe extern "C" fn kara_glyph_cells(
-    input: *const Cell,
-    output: *mut Positioned,
-    count: usize,
-    x: f64,
-    percent: u32,
-    allow_biting: u32,
-    gap: f64,
-    reserved: f64,
-    secondary: f64,
-    rtl: u32,
-) {
-    if count == 0 {
-        return;
-    }
-    let inputs = slice::from_raw_parts(input, count);
-    let output = slice::from_raw_parts_mut(output, count);
-    position(
-        inputs,
-        output,
-        x,
-        Spacing {
-            percent,
-            allow_biting: allow_biting != 0,
-            gap,
-            reserved,
-            secondary,
-            rtl: rtl != 0,
-        },
-    );
-}
 
 pub(crate) struct Spacing {
     pub percent: u32,

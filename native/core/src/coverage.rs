@@ -162,11 +162,6 @@ impl Motion {
     }
 }
 
-pub(super) fn rectangles(input: &[u8]) -> Result<Vec<u8>> {
-    let mut out = Vec::new();
-    rectangles_into(input, &mut out)?;
-    Ok(out)
-}
 
 pub(super) fn rectangles_into(input: &[u8], out: &mut Vec<u8>) -> Result<()> {
     let mut stream = Reader(input);
@@ -220,23 +215,3 @@ pub(super) fn rectangles_into(input: &[u8], out: &mut Vec<u8>) -> Result<()> {
     Ok(())
 }
 
-/// # Safety
-/// ptr points to len readable bytes and out is writable. The returned grid and
-/// half-open plane rectangles are released with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_plane_coverage(
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-) -> *mut u8 {
-    match rectangles(std::slice::from_raw_parts(ptr, len)) {
-        Ok(data) => {
-            *out = data.len();
-            Box::into_raw(data.into_boxed_slice()) as *mut u8
-        }
-        Err(_) => {
-            *out = 0;
-            std::ptr::null_mut()
-        }
-    }
-}

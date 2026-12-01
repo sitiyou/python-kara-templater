@@ -157,31 +157,3 @@ pub(crate) fn make(name: &str, width: f64, height: f64) -> Result<Vec<Contour>> 
     Ok(vec![path])
 }
 
-/// # Safety
-/// ptr spans len UTF-8 bytes naming a cue symbol. Free the returned packed path with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_cue_icon(
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-    width: f64,
-    height: f64,
-    sprite: u32,
-) -> *mut u8 {
-    let result = std::str::from_utf8(std::slice::from_raw_parts(ptr, len))
-        .map_err(|_| "unknown cue icon")
-        .and_then(|name| {
-            if sprite == 0 {
-                make(name, width, height)
-            } else {
-                sprites::make(name)
-            }
-        });
-    let mut bytes = vec![u8::from(result.is_err())];
-    match result {
-        Ok(path) => bytes.extend(edit::encode(&path)),
-        Err(e) => bytes.extend(e.bytes()),
-    }
-    *out = bytes.len();
-    Box::into_raw(bytes.into_boxed_slice()) as *mut u8
-}

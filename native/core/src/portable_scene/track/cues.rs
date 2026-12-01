@@ -76,6 +76,7 @@ pub(super) fn append(
                     value: text.clone(),
                     size: *size,
                     fonts: Some(stack),
+                    font: None,
                     alignment: 7,
                     scale_x: 100.,
                     scale_y: 100.,

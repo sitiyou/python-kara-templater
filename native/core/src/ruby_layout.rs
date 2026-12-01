@@ -1,9 +1,7 @@
 //! Arrange horizontal furigana above shaped body cells, retaining logical order.
-mod measured;
 pub(crate) mod source;
 use super::{cells::Clearance, text_bounds::union};
 use serde::Deserialize;
-use serde_json::{json, Value};
 use std::collections::HashSet;
 
 type Rect = [f64; 4];
@@ -101,9 +99,6 @@ impl Row {
             c.placement[4] = dx;
         }
         self.bounds[0] = 2. * axis - (self.bounds[0] + self.bounds[2]);
-    }
-    fn result(&self) -> Value {
-        json!({"bounds":self.bounds,"placements":self.cells.iter().map(|c|c.placement).collect::<Vec<_>>()})
     }
 }
 #[derive(Deserialize)]
@@ -433,38 +428,5 @@ impl Layout {
         )
     }
 
-    fn plan(mut self) -> Result<Value, &'static str> {
-        let bounds = self.arrange()?;
-        let source_units: Vec<_> = self
-            .body
-            .cells
-            .iter()
-            .map(|c| {
-                let units = crate::text_bounds::ranges::candidates(
-                    &self.units,
-                    [c.start, c.end],
-                    |u| [u.start, u.end],
-                    true,
-                );
-                [units.start, units.end]
-            })
-            .collect();
-        Ok(json!({
-            "body": self.body.result(),
-            "readings": self.readings.iter().map(|r| r.row.result()).collect::<Vec<_>>(),
-            "bounds": bounds,
-            "rowMetrics": self.metrics(bounds),
-            "sourceUnitRanges": source_units,
-        }))
-    }
 }
 
-/// # Safety
-/// Input spans len JSON bytes and out is writable. Free the returned status-prefixed bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_ruby_layout(ptr: *const u8, len: usize, out: *mut usize) -> *mut u8 {
-    let result = serde_json::from_slice::<Layout>(std::slice::from_raw_parts(ptr, len))
-        .map_err(|e| e.to_string())
-        .and_then(|r| r.plan().map_err(str::to_owned));
-    super::ass::response(result, &mut *out)
-}

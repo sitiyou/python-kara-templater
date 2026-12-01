@@ -1,6 +1,5 @@
 //! Choose the pen and local paint layers of a traveling karaoke band.
 use serde::{Deserialize, Serialize};
-use std::slice;
 
 fn opaque() -> f64 {
     1.
@@ -34,6 +33,7 @@ pub(crate) struct Paint {
     #[serde(default)]
     pub rims: [Option<[f64; 2]>; 2],
     /// A reading's host supplies its primary, sung and waiting pen widths.
+    #[allow(dead_code)]
     pub host: Option<[f64; 3]>,
     #[serde(default)]
     pub feather: f64,
@@ -83,35 +83,7 @@ pub(crate) struct Layer {
 }
 
 impl Paint {
-    pub(crate) fn validate(&self) -> bool {
-        [self.opacity, self.brightness]
-            .iter()
-            .all(|v| (0. ..=1.).contains(v))
-            && [self.border, self.softness, self.feather]
-                .iter()
-                .all(|v| *v >= 0.)
-            && self
-                .rims
-                .iter()
-                .flatten()
-                .all(|&[border, opacity]| border >= 0. && (0. ..=1.).contains(&opacity))
-            && self.host.iter().flatten().all(|v| *v >= 0.)
-    }
 
-    pub(crate) fn pen(&self) -> Pen {
-        let host = self.host.map(|[primary, sung, waiting]| {
-            let reading = self.rims.map(|rim| match rim {
-                Some([border, 1.]) => border,
-                _ => self.border,
-            });
-            (
-                primary,
-                (sung == waiting).then_some(waiting),
-                waiting + 1.5 <= reading[0].min(reading[1]),
-            )
-        });
-        self.resolve_pen(host)
-    }
 
     /// Source tracks use the same rim widths on body and reading. Compare the
     /// unexpanded primary pens to retain the clearance at fractional widths.
@@ -200,46 +172,8 @@ impl Paint {
     }
 }
 
-#[derive(Deserialize)]
-struct Request {
-    #[serde(flatten)]
-    paint: Paint,
-    #[serde(default)]
-    transformed: bool,
-}
 
-#[derive(Serialize)]
-struct Plan {
-    pen: Option<f64>,
-    padding: f64,
-    disjoint: Vec<Layer>,
-    overlapping: Vec<Layer>,
-}
 
-/// # Safety
-/// ptr spans len bytes of JSON. Release the returned status and plan with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_scanline_paint(
-    ptr: *const u8,
-    len: usize,
-    size: &mut usize,
-) -> *mut u8 {
-    let result = serde_json::from_slice::<Request>(slice::from_raw_parts(ptr, len))
-        .map_err(|e| e.to_string())
-        .and_then(|r| {
-            if !r.paint.validate() {
-                return Err("invalid scanline pen, opacity or width".into());
-            }
-            let pen = r.paint.pen();
-            Ok(Plan {
-                pen: pen.replacement,
-                padding: pen.padding,
-                disjoint: r.paint.layers(pen, r.transformed, true),
-                overlapping: r.paint.layers(pen, r.transformed, false),
-            })
-        });
-    crate::ass::response(result, size)
-}
 
 /// Ink geometry is in layout pixels. Row limits are in glyph-local pixels.
 pub(crate) struct InkGeometry {

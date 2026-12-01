@@ -1,8 +1,6 @@
 //! Interleave binary local poses and schedules with named (e.g. world) layers.
 use super::{authored::Timeline, Definition, Result};
 use crate::hook_index::Reader;
-use serde_json::{json, Value};
-use std::collections::HashMap;
 
 struct Record {
     pose: [f64; 9],
@@ -77,71 +75,3 @@ fn interleave<T>(
     Ok(output)
 }
 
-/// Expand the binary authoring table into independently editable named layers.
-/// Repeated base poses refer to their first occurrence, preserving all public indices.
-fn describe(input: &[u8]) -> Result<Vec<Value>> {
-    let mut data = Reader(input);
-    let len = data.u32()? as usize;
-    let named =
-        serde_json::from_slice(data.take(len)?).map_err(|_| "invalid named motion layers")?;
-    let mut bases = HashMap::new();
-    interleave(named, data.0, |i, record| {
-        let key = (record.pose.map(f64::to_bits), record.fill, record.outline);
-        let source = *bases.entry(key).or_insert(i);
-        let mut layer = if source == i {
-            let [x, y, sx, sy, kx, ky, rotation, opacity, border] = record.pose;
-            let mut base = json!({});
-            for (name, v, default) in [
-                ("position", [x, y], [0., 0.]),
-                ("scale", [sx, sy], [1., 1.]),
-                ("skew", [kx, ky], [0., 0.]),
-            ] {
-                if v != default {
-                    base[name] = json!(v);
-                }
-            }
-            for (name, v, default) in [
-                ("rotation", rotation, 0.),
-                ("opacity", opacity, 1.),
-                ("border", border, 0.),
-            ] {
-                if v != default {
-                    base[name] = json!(v);
-                }
-            }
-            for (name, rgb, default) in [
-                ("fill", record.fill, 0xffffff),
-                ("outline", record.outline, 0),
-            ] {
-                if rgb != default {
-                    base[name] = json!([16, 8, 0].map(|s: u32| f64::from((rgb >> s) & 255) / 255.));
-                }
-            }
-            json!({"base":base})
-        } else {
-            json!({"baseFrom":source})
-        };
-        if let Some(source) = record.calls_from {
-            layer["callsFrom"] = json!(source);
-        }
-        if let Some(timeline) = record.timeline {
-            layer["timeline"] = json!(timeline);
-        }
-        layer
-    })
-}
-
-/// # Safety
-/// Input contains a length-prefixed JSON array followed by motion layer records.
-/// Release the returned status-prefixed JSON using kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_describe_motion_layers(
-    ptr: *const u8,
-    len: usize,
-    out: &mut usize,
-) -> *mut u8 {
-    crate::ass::response(
-        describe(std::slice::from_raw_parts(ptr, len)).map_err(String::from),
-        out,
-    )
-}

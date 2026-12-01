@@ -56,20 +56,3 @@ pub(super) fn assemble(
     Ok(result)
 }
 
-/// # Safety
-/// Input is little-endian canvas dimensions, directory byte count, tile floats and UTF-8 shader.
-#[no_mangle]
-pub unsafe extern "C" fn kara_overlay_shader(
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-) -> *mut u8 {
-    let mut input = crate::hook_index::Reader(std::slice::from_raw_parts(ptr, len));
-    let result = (|| {
-        let (width, height, n) = (input.u32()?, input.u32()?, input.u32()?);
-        let tiles = input.take(n as usize)?;
-        let source = std::str::from_utf8(input.0).map_err(|_| "invalid overlay shader")?;
-        assemble(source, tiles, width, height)
-    })();
-    crate::shader::text_response(result, &mut *out)
-}

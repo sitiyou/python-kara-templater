@@ -1,6 +1,4 @@
 //! Project timed Unicode text into body units, reading segments and cue anchors.
-use serde_json::{json, Value};
-use std::slice;
 
 pub(super) type Span = (usize, usize, usize, f64, f64); // tag index, source bounds, absolute seconds
 pub(super) type Reading = (usize, usize, &'static str);
@@ -172,47 +170,4 @@ pub(super) fn project(
     }
     body.cues = anchors;
     Ok(body)
-}
-
-type Input = (
-    String,
-    Vec<(usize, f64)>,
-    Vec<(String, usize)>,
-    Option<isize>,
-    f64,
-    bool,
-);
-
-fn compile(bytes: &[u8], timing_only: bool) -> Result<Value, String> {
-    let (text, tags, cues, record, start, layout): Input =
-        serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    let record = record.map_or_else(|| "None".to_string(), |i| i.to_string());
-    if !timing_only && text.contains(['\r', '\n']) {
-        return Err(format!(
-            "record {record}: multiline lyric layout is not yet supported"
-        ));
-    }
-    let chars: Vec<_> = text.chars().collect();
-    let spans = resolve(&tags, chars.len(), start)?;
-    if timing_only {
-        Ok(json!(spans))
-    } else {
-        project(&chars, &spans, &cues, &record, layout).map(|projection| json!(projection))
-    }
-}
-
-/// # Safety
-/// Input spans len bytes of serialized source text, timing tags and anchors.
-/// The returned status-prefixed JSON is released with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_project_lyrics(
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-    timing_only: u32,
-) -> *mut u8 {
-    super::ass::response(
-        compile(slice::from_raw_parts(ptr, len), timing_only != 0),
-        &mut *out,
-    )
 }

@@ -6,7 +6,6 @@ pub(crate) mod scatter;
 mod slide;
 use crate::bindings::Anchor;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 use std::collections::HashMap;
 
 fn character(kind: &str) -> bool {
@@ -101,9 +100,6 @@ fn durations(c: &Clock) -> Result<[f64; 3], &'static str> {
     Ok([entry, exit, if c.zoom { 0.30 } else { 0. }])
 }
 
-fn clock(c: Clock) -> Result<Value, &'static str> {
-    Ok(json!(durations(&c)?))
-}
 
 // Reading flag, body host ordinal, lyric unit, latest delayed note end, visible ink text.
 type Glyph = (bool, usize, Option<usize>, Option<f64>, bool);
@@ -122,7 +118,6 @@ struct Request {
     #[serde(default)]
     adaptive: bool,
     glyphs: Vec<Glyph>,
-    geometry: Option<motion::Line>,
 }
 
 // Target index (-1 for line), side, hidden lead-in, anchor, duration, offset,
@@ -296,34 +291,4 @@ impl Request {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Input {
-    Row { ornaments: ornament::Row },
-    Ornament(ornament::Request),
-    Plan(Request),
-    Clock(Clock),
-}
 
-/// # Safety
-/// Input contains len JSON bytes; out is writable. Free the returned status-prefixed bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_transitions(ptr: *const u8, len: usize, out: *mut usize) -> *mut u8 {
-    let result = serde_json::from_slice(std::slice::from_raw_parts(ptr, len))
-        .map_err(|e| e.to_string())
-        .and_then(|input| {
-            match input {
-                Input::Row { ornaments } => ornaments.plan(),
-                Input::Ornament(r) => r.resolve(),
-                Input::Plan(r) => r.bindings().and_then(|bindings| match &r.geometry {
-                    Some(line) => line
-                        .motions(&r, &bindings)
-                        .map(|motions| json!(bindings.iter().zip(motions).collect::<Vec<_>>())),
-                    None => Ok(json!(bindings)),
-                }),
-                Input::Clock(c) => clock(c),
-            }
-            .map_err(str::to_owned)
-        });
-    super::ass::response(result, &mut *out)
-}

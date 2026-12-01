@@ -213,17 +213,3 @@ impl Plan {
     }
 }
 
-/// # Safety
-/// ptr spans len bytes of JSON. Release the status-prefixed result using its returned length.
-#[no_mangle]
-pub unsafe extern "C" fn kara_particle_plan(
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-) -> *mut u8 {
-    let result = serde_json::from_slice::<Request>(std::slice::from_raw_parts(ptr, len))
-        .map_err(|e| e.to_string())
-        .and_then(|r| r.plan().map_err(str::to_owned))
-        .and_then(|p| serde_json::to_value(p).map_err(|e| e.to_string()));
-    super::ass::response(result, &mut *out)
-}

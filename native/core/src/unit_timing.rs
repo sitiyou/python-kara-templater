@@ -1,8 +1,7 @@
 //! Body checkpoints and reading-glyph clocks from karaoke timing segments.
 pub(crate) mod clock;
 pub(crate) mod pulses;
-use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde::Serialize;
 
 pub(super) type Note = (f64, f64, Option<String>);
 pub(super) type Part = (usize, f64, f64, f64); // source segment, end override, sweep start/stop
@@ -132,58 +131,9 @@ pub(super) fn reading(
         .collect()
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Input {
-    Reverse {
-        units: Vec<Unit>,
-    },
-    Body {
-        notes: Vec<Note>,
-        #[serde(default)]
-        repeat: bool,
-    },
-    Reading {
-        start: f64,
-        end: f64,
-        count: usize,
-        onset: Option<f64>,
-        stop: f64,
-    },
-}
-fn run(input: Input) -> Result<Value, &'static str> {
-    Ok(match input {
-        Input::Reverse { units } => json!(reverse(&units)),
-        Input::Body { notes, repeat } => json!(body(&notes, repeat)),
-        Input::Reading {
-            start,
-            end,
-            count,
-            onset,
-            stop,
-        } => {
-            if count > 1_000_000 || end < start {
-                return Err("invalid reading clock");
-            }
-            json!(reading(start, end, count, onset, stop))
-        }
-    })
-}
-
-/// # Safety
-/// Input spans len JSON bytes and out is writable. Free the returned status-prefixed bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_unit_timing(ptr: *const u8, len: usize, out: *mut usize) -> *mut u8 {
-    let r = serde_json::from_slice(std::slice::from_raw_parts(ptr, len))
-        .map_err(|e| e.to_string())
-        .and_then(|r| run(r).map_err(str::to_owned));
-    super::ass::response(r, &mut *out)
-}
-
 /// Normalized time of the Utopia attack peak, or zero for a note shorter
 /// than one attack tick. The duration and attack cap are in milliseconds.
-#[no_mangle]
-pub extern "C" fn kara_utopia_peak(duration: f64) -> f64 {
+pub(super) fn utopia_peak(duration: f64) -> f64 {
     if duration <= 0. {
         return 0.;
     }
@@ -191,3 +141,5 @@ pub extern "C" fn kara_utopia_peak(duration: f64) -> f64 {
     let attack = (milliseconds.round_ties_even() / 4.).floor().min(100.);
     attack / milliseconds
 }
+
+

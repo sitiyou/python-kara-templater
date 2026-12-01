@@ -1,6 +1,5 @@
 //! Resolve the optional display padding between intersecting lyric tracks.
 use super::Line;
-use std::slice;
 
 #[repr(C)]
 pub struct PlacedLine {
@@ -133,35 +132,3 @@ pub(crate) fn resolve(lines: &[PlacedLine]) -> Vec<Handoff> {
     events
 }
 
-/// # Safety
-/// Read count placed lines and store the byte count in out_len. The returned
-/// allocation must be freed with kara_free_bytes. Each output event contains
-/// five little-endian doubles (kind, previous, next, time1, time2).
-#[no_mangle]
-pub unsafe extern "C" fn kara_track_handoffs(
-    ptr: *const PlacedLine,
-    count: usize,
-    out_len: *mut usize,
-) -> *mut u8 {
-    let lines = if count == 0 {
-        &[]
-    } else {
-        slice::from_raw_parts(ptr, count)
-    };
-    let bytes = resolve(lines)
-        .into_iter()
-        .flat_map(|h| {
-            [
-                f64::from(h.conflict),
-                h.previous as f64,
-                h.next as f64,
-                h.times[0],
-                h.times[1],
-            ]
-        })
-        .flat_map(f64::to_le_bytes)
-        .collect::<Vec<_>>()
-        .into_boxed_slice();
-    *out_len = bytes.len();
-    Box::into_raw(bytes) as *mut u8
-}

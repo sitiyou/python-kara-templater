@@ -1,0 +1,312 @@
+"""Behavioral and wire-format contract tests for v2.0 Scene, Track, WGSL paint & motion."""
+
+import json
+import math
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from kara_templater import (
+    Brush,
+    Color,
+    Document,
+    DrawGradient,
+    Extrusion,
+    Glow,
+    Gradient,
+    Group,
+    Keyframe,
+    MaterialClip,
+    Motion,
+    PaintInput,
+    PathDraw,
+    Scanline,
+    Scene,
+    SecondaryOutline,
+    ShaderMotion,
+    ShaderPaint,
+    SwitchHighlight,
+    TextDraw,
+    Track,
+    TransitionPreset,
+    Vec2,
+    VectorPath,
+    WipeHighlight,
+    compile_hook,
+    em,
+    fade_in_out,
+    layout_tracks,
+    lerp_motion,
+    sample_keyframes,
+)
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+
+
+def test_wipe_reverse_actually_changes_compiled_hook():
+    doc = Document.load(EXAMPLES / "karaoke.ass")
+    fwd = Scene(width=doc.width, height=doc.height).add(
+        Track(source=doc, font="sans-serif", highlight=WipeHighlight(color=Color.hex("#ff4488"), reverse=False))
+    ).compile_hook()
+    rev = Scene(width=doc.width, height=doc.height).add(
+        Track(source=doc, font="sans-serif", highlight=WipeHighlight(color=Color.hex("#ff4488"), reverse=True))
+    ).compile_hook()
+    assert b"//!HOOK MAIN" in fwd and b"//!HOOK MAIN" in rev
+    assert fwd != rev
+
+
+def test_scanline_strength_and_reading_only_affect_compiled_hook():
+    doc = Document.load(EXAMPLES / "multi_reading.ass")
+    weak = Scene(width=doc.width, height=doc.height).add(
+        Track(
+            source=doc,
+            font="sans-serif",
+            highlight=WipeHighlight(
+                color=Color.hex("#ff4488"),
+                scanline=Scanline(color=Color.hex("#ffffff"), strength=0.15),
+            ),
+        )
+    ).compile_hook()
+    strong = Scene(width=doc.width, height=doc.height).add(
+        Track(
+            source=doc,
+            font="sans-serif",
+            highlight=WipeHighlight(
+                color=Color.hex("#ff4488"),
+                scanline=Scanline(color=Color.hex("#ffffff"), strength=0.95),
+            ),
+        )
+    ).compile_hook()
+    assert weak != strong
+
+
+def test_track_ruby_size_actually_changes_layout_and_hook():
+    doc = Document.load(EXAMPLES / "multi_reading.ass")
+    small = Scene(width=doc.width, height=doc.height).add(
+        Track(source=doc, font="sans-serif", size=44.0, ruby_size=12.0)
+    ).compile_hook()
+    large = Scene(width=doc.width, height=doc.height).add(
+        Track(source=doc, font="sans-serif", size=44.0, ruby_size=34.0)
+    ).compile_hook()
+    assert small != large
+
+
+def test_text_and_path_draw_gradients_compile_and_differ_from_solid():
+    grad = DrawGradient(
+        fill=((0.0, Color.hex("#ff0000")), (60.0, Color.hex("#0000ff"))),
+        outline=((0.0, Color.hex("#ffff00")), (60.0, Color.hex("#00ff00"))),
+        axis="vertical",
+        space="local",
+    )
+    solid_text = Scene(width=640, height=360, start=0.0, end=2.0).add(
+        TextDraw(text="GRAD", start=0.0, end=2.0, position=Vec2(320.0, 180.0), font="sans-serif",
+                 brush=Brush(color=Color.hex("#ffffff"), border=2.0))
+    ).compile_hook()
+    grad_text = Scene(width=640, height=360, start=0.0, end=2.0).add(
+        TextDraw(text="GRAD", start=0.0, end=2.0, position=Vec2(320.0, 180.0), font="sans-serif",
+                 brush=Brush(color=Color.hex("#ffffff"), border=2.0), gradient=grad)
+    ).compile_hook()
+    assert b"//!HOOK MAIN" in grad_text
+    assert grad_text != solid_text
+
+    grad_path = Scene(width=640, height=360, start=0.0, end=2.0).add(
+        PathDraw(shape=VectorPath.star(5, 40.0, 16.0), start=0.0, end=2.0, position=Vec2(320.0, 180.0),
+                 brush=Brush(color=Color.hex("#ffffff"), border=2.0), gradient=grad)
+    ).compile_hook()
+    assert b"//!HOOK MAIN" in grad_path
+
+
+def test_wgsl_shader_paint_with_arguments_paint_input_and_end_duration(tmp_path: Path):
+    wgsl = """
+fn shade(base: vec4<f32>, ctx: KaraPaintContext, tint: vec3<f32>, boost: f32) -> vec4<f32> {
+    let rgb = mix(base.rgb, tint, ctx.progress * boost);
+    return vec4<f32>(rgb, base.a);
+}
+"""
+    def build_scene(clip_end: float) -> Scene:
+        sc = Scene(width=640, height=360, start=0.0, end=2.0)
+        sc.register_material(ShaderPaint(name="tint_boost", wgsl=wgsl))
+        sc.add(
+            TextDraw(
+                text="PAINT",
+                start=0.0,
+                end=2.0,
+                position=Vec2(320.0, 180.0),
+                font="sans-serif",
+                materials=(
+                    MaterialClip(
+                        program="tint_boost",
+                        start=0.0,
+                        end=clip_end,
+                        arguments=(PaintInput("tint", Color.hex("#38bdf8")), 0.75),
+                    ),
+                ),
+            )
+        )
+        return sc
+
+    h_short = build_scene(0.5).compile_hook()
+    h_long = build_scene(2.0).compile_hook()
+    assert b"//!HOOK MAIN" in h_short and b"//!HOOK MAIN" in h_long
+    assert h_short != h_long
+
+    res_dir = build_scene(2.0).export_resources(tmp_path / "paint_res")
+    meta = json.loads((res_dir / "textures.json").read_text(encoding="ascii"))
+    assert "tint" in meta.get("parameters", {})
+    assert (res_dir / "scene.vk.frag").is_file()
+
+
+def test_wgsl_shader_motion_compiles_and_validates_arity():
+    wgsl = """
+fn offset(p: f32, amp: f32) -> vec2<f32> {
+    return vec2<f32>(cos(p * 6.2831853) * amp, sin(p * 6.2831853) * amp);
+}
+"""
+    sc = Scene(width=640, height=360, start=0.0, end=2.0)
+    sc.register_motion(ShaderMotion(name="orbit", wgsl=wgsl, arity=1))
+    sc.add(
+        TextDraw(
+            text="ORBIT",
+            start=0.0,
+            end=2.0,
+            position=Vec2(320.0, 180.0),
+            font="sans-serif",
+            motion=Motion.shader("orbit", parameters=(24.0,)),
+        )
+    )
+    hook = sc.compile_hook()
+    assert b"//!HOOK MAIN" in hook
+    assert b"kara_compile_offset" in hook
+
+    bad = Scene(width=640, height=360, start=0.0, end=2.0)
+    bad.register_motion(ShaderMotion(name="orbit", wgsl=wgsl, arity=1))
+    bad.add(
+        TextDraw(
+            text="BAD",
+            start=0.0,
+            end=2.0,
+            position=Vec2(320.0, 180.0),
+            font="sans-serif",
+            motion=Motion.shader("orbit", parameters=(24.0, 10.0)),
+        )
+    )
+    with pytest.raises(ValueError):
+        bad.compile_hook()
+
+
+def test_all_named_easings_and_custom_knot_curve_compile():
+    for easing in ("linear", "smooth", "smoother", "ease_in", "ease_out", "ease_in_out", "jump"):
+        sc = Scene(width=640, height=360, start=0.0, end=1.0).add(
+            TextDraw(
+                text="E",
+                start=0.0,
+                end=1.0,
+                position=Vec2(100.0, 100.0),
+                font="sans-serif",
+                motion=lerp_motion(0.0, 1.0, from_pos=(100.0, 100.0), to_pos=(300.0, 100.0), easing=easing),
+            )
+        )
+        assert b"//!HOOK MAIN" in sc.compile_hook()
+
+    custom = Scene(width=640, height=360, start=0.0, end=1.0).add(
+        TextDraw(
+            text="C",
+            start=0.0,
+            end=1.0,
+            position=Vec2(100.0, 100.0),
+            font="sans-serif",
+            motion=lerp_motion(
+                0.0,
+                1.0,
+                from_pos=(100.0, 100.0),
+                to_pos=(300.0, 100.0),
+                easing=((0.0, 0.0), (0.3, 0.8), (1.0, 1.0)),
+            ),
+        )
+    )
+    assert b"//!HOOK MAIN" in custom.compile_hook()
+
+
+def test_full_track_stack_vertical_extrusion_and_prepared_scene(tmp_path: Path):
+    doc = Document.load(EXAMPLES / "karaoke.ass")
+    track = Track(
+        source=doc,
+        font="sans-serif",
+        size=48.0,
+        border=2.5,
+        highlight=WipeHighlight(
+            color=Color.hex("#ff4488"),
+            feather=em(0.2),
+            angle=12.0,
+            pulse="utopia",
+            scanline=Scanline(color=Color.hex("#ffffff"), width=em(0.15), softness=em(0.08), strength=0.8),
+        ),
+        glow=Glow(color=Color.hex("#ff4488"), border=4.0, blur=8.0, opacity=0.7),
+        secondary_outline=SecondaryOutline(width=3.0, color=Color.hex("#220033")),
+        gradient=Gradient(stops=((0.0, Color.hex("#ffffff")), (1.0, Color.hex("#cceeff")))),
+        transitions=TransitionPreset(
+            enter="char_fade",
+            exit="spin_flip",
+            enter_duration=0.2,
+            exit_duration=0.25,
+            enter_unit="character",
+            exit_unit="character",
+            seed=7,
+        ),
+    )
+    wave = sample_keyframes(
+        lambda t: Keyframe(time=t, y=math.sin(t * math.pi) * 6.0),
+        start=0.0,
+        end=2.0,
+        fps=30.0,
+    )
+    title = TextDraw(
+        text="3D",
+        start=0.0,
+        end=2.0,
+        position=Vec2(200.0, 200.0),
+        font="sans-serif",
+        brush=Brush(
+            color=Color.hex("#fde047"),
+            border=2.0,
+            extrusion=Extrusion(offset=Vec2(4.0, 4.0), color=Color.hex("#92400e")),
+        ),
+        motion=wave,
+    )
+    grp = Group(
+        draws=(
+            PathDraw(
+                shape=VectorPath.circle(16.0),
+                start=0.0,
+                end=2.0,
+                position=Vec2(100.0, 100.0),
+                brush=Brush(color=Color.hex("#22c55e")),
+            ),
+        ),
+        motion=fade_in_out(0.0, 2.0, fade_in=0.2, fade_out=0.2),
+    )
+    scene = Scene(width=doc.width, height=doc.height).add(track, title, grp)
+    with scene.prepare() as prepared:
+        w1 = prepared.export_hook(start=0.0, end=2.0)
+        w2 = prepared.export_hook(start=2.0, end=4.0)
+        assert b"//!HOOK MAIN" in w1 and b"//!HOOK MAIN" in w2
+        res_dir = prepared.export_resources(tmp_path / "res", start=0.0, end=2.0)
+        assert (res_dir / "scene.frag").is_file()
+        assert (res_dir / "KARAMASK.bin").is_file()
+        assert (res_dir / "KARADATA.bin").is_file()
+
+    horiz = compile_hook(Scene(width=doc.width, height=doc.height).add(Track(source=doc, font="sans-serif", vertical=False)))
+    vert = compile_hook(Scene(width=doc.width, height=doc.height).add(Track(source=doc, font="sans-serif", vertical=True)))
+    assert horiz != vert
+
+    doc_r = Document.load(EXAMPLES / "multi_reading.ass")
+    layout = layout_tracks([Track(source=doc_r, font="sans-serif", highlight=SwitchHighlight(color=Color.hex("#38bdf8")))])
+    assert len(cast(list[object], cast(list[dict[str, object]], layout["tracks"])[0]["lines"])) >= 1
+
+
+def test_max_bytes_budget_enforced():
+    doc = Document.load(EXAMPLES / "karaoke.ass")
+    scene = Scene(width=doc.width, height=doc.height).add(Track(source=doc, font="sans-serif"))
+    with pytest.raises(ValueError):
+        scene.compile_hook(max_bytes=64)

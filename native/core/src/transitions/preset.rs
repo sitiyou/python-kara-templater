@@ -212,7 +212,6 @@ impl Preset {
             release,
             adaptive,
             glyphs,
-            geometry: None,
         }
         .bindings()?;
         let mut schedule = Schedule {

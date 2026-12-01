@@ -197,12 +197,10 @@ python -m pip install --group checks
 ffmpeg -hide_banner -h filter=libplacebo
 ```
 
-Hook 导出本身只需要正常的 Python 环境，具体渲染命令见[播放与渲染 Hook](../output/hook.md)。
-
-画廊 GIF 编码（`tools.render_gallery`）依赖 FFmpeg，ASS 连续播放与跳转校验（`tools.validate_scene_core`）还需要 FFmpeg 的 `ass` 滤镜。确保原生文本测量与外部播放器使用同一套字体，详见[选择与注册字体](../guides/fonts.md)。
+Hook 导出本身只需要正常的 Python 环境，具体 `mpv` 与 FFmpeg `libplacebo` 播放命令见[快速上手](../getting-started.md)，字体注册见[字体 API 参考](../../reference/fonts.md)。
 
 ## 下一步
 
-- [检查与文档验证](checks.md)
-- [架构概览](architecture.md)
-- [编写与构建文档站点](documentation-site.md)
+- [检查项与文档](checks.md)
+- [架构说明](architecture.md)
+- [发布构建](releasing.md)

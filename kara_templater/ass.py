@@ -1,238 +1,291 @@
+"""Read-only ASS document parser and structured lyric source models."""
+
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from math import isfinite
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import cast
 
 from . import _core
 
-if TYPE_CHECKING:
-    from .document_lyrics import DocumentLyrics
-    from .document_text import DocumentText
-    from .lyrics.tracks import LyricSource
 
+@dataclass(frozen=True, slots=True)
+class AssStyle:
+    """Read-only ASS `[V4+ Styles]` entry."""
 
-class Record(dict[str, object]):
-    """Script metadata with attribute access to keys such as res_x and res_y."""
-
-    res_x: int
-    res_y: int
-
-    def __getattr__(self, name: str) -> object:
-        try:
-            return self[name]
-        except KeyError as error:
-            raise AttributeError(name) from error
-
-    def __setattr__(self, name: str, value: object) -> None:
-        self[name] = value
-
-
-STYLE_FORMAT, EVENT_FORMAT = _core.ass_formats()
-
-
-def parse_time(value: str) -> int:
-    return int(_core.ass_clock(value))
-
-
-def format_time(value: float) -> str:
-    return _core.ass_clock(str(int(value)), format_time=True)
-
-
-@dataclass
-class Style:
-    """An ASS style with typed font/layout fields and preserved raw style columns.
-
-    Font scales are percentages, alignment uses ASS 1 through 9, and sizes/margins
-    use script pixels.
-    """
-
-    name: str = "Default"
-    fontname: str = "Arial"
-    fontsize: float = 20
+    name: str
+    fontname: str
+    fontsize: float
     bold: bool = False
     italic: bool = False
-    scale_x: float = 100
-    scale_y: float = 100
-    spacing: float = 0
-    encoding: int = 1
-    align: int = 2
-    margin_l: int = 10
-    margin_r: int = 10
-    margin_v: int = 10
-    outline: float = 2
-    shadow: float = 2
-    fields: dict[str, str] = field(default_factory=dict, repr=False)
-
-    def serialize(self) -> str:
-        """Serialize this ASS style while preserving extra fields and updating typed values."""
-        return _core.serialize_ass([_record(self)])
-
-
-@dataclass
-class Line:
-    """An ASS Dialogue or Comment event with millisecond start/end times and preserved extra fields.
-
-    Actor, effect, margins, layer, and source style remain distinct event
-    attributes.
-    """
-
-    text: str = ""
-    start_time: float = 0
-    end_time: float = 0
-    style: str = "Default"
-    actor: str = ""
-    layer: int = 0
+    outline: float = 0.0
+    shadow: float = 0.0
+    alignment: int = 2
     margin_l: int = 0
     margin_r: int = 0
     margin_v: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class AssEvent:
+    """Read-only ASS `[Events]` line."""
+
+    index: int
+    kind: str
+    layer: int
+    start: float
+    end: float
+    style: str
+    actor: str
+    effect: str
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class LyricSegment:
+    """One timed segment inside a structured lyric unit, with optional ruby reading."""
+
+    start: float
+    end: float
+    reading: str | None = None
+    mode: str = "join"
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust portable_scene wire format."""
+        out: dict[str, object] = {"time": [self.start, self.end]}
+        if self.reading is not None:
+            out["reading"] = self.reading
+            out["mode"] = self.mode
+        return out
+
+
+@dataclass(frozen=True, slots=True)
+class LyricUnit:
+    """Character slice `[start, end)` of a structured lyric line with timed segments."""
+
+    start: int
+    end: int
+    segments: tuple[LyricSegment, ...]
+    repeat: bool = False
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust portable_scene wire format."""
+        return {
+            "range": [self.start, self.end],
+            "repeat": self.repeat,
+            "segments": [seg.to_portable() for seg in self.segments],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LyricCue:
+    """Inline cue marker attached to a structured lyric line."""
+
+    id: str
+    preset: str
+    offset: int = 0
+    placement: str = "independent"
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust portable_scene wire format."""
+        return {
+            "id": self.id,
+            "preset": self.preset,
+            "offset": self.offset,
+            "placement": self.placement,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LyricSource:
+    """Programmatic full-precision timed lyric line (no ASS quantization)."""
+
+    id: str
+    start: float
+    end: float
+    text: str
+    units: tuple[LyricUnit, ...]
+    style: str = "Default"
+    actor: str = ""
     effect: str = ""
-    comment: bool = False
-    fields: dict[str, str] = field(default_factory=dict, repr=False)
+    chapter: str | None = None
+    cues: tuple[LyricCue, ...] = ()
 
-    def serialize(self) -> str:
-        """Serialize this Dialogue or Comment in its preserved event field order."""
-        return _core.serialize_ass([_record(self)])
-
-
-def _record(record: Style | Line) -> _core.AssRecord:
-    # JSON has neither arbitrary precision integers nor nonfinite floats.
-    # Keep their exact spellings before handing the fields to Rust.
-    def scalar(value: object) -> object:
-        if isinstance(value, bool):
-            return value
-        if isinstance(value, int):
-            return str(value) if value.bit_length() > 63 else value
-        if isinstance(value, float):
-            return value if isfinite(value) else str(value)
-        return str(value)
-
-    fields = record.fields
-    values = {k: scalar(v) for k, v in vars(record).items() if k != "fields"}
-    # An application can bind an extra ASS column with a class attribute.
-    for name in fields:
-        key = name.lower()
-        if key not in values and hasattr(record, key):
-            values[key] = scalar(getattr(record, key))
-    if isinstance(record, Style):
-        kind = "style"
-    else:
-        kind = "comment" if record.comment else "dialogue"
-    return kind, list(fields.items()), values
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust portable_scene wire format."""
+        return {
+            "id": self.id,
+            "chapter": self.chapter,
+            "display": [self.start, self.end],
+            "style": self.style,
+            "actor": self.actor,
+            "effect": self.effect,
+            "text": self.text,
+            "units": [u.to_portable() for u in self.units],
+            "cues": [c.to_portable() for c in self.cues],
+        }
 
 
-def _wire_record(record: str | Style | Line) -> _core.AssRecord:
-    if isinstance(record, str):
-        return record
-    if type(record) in (Style, Line) and "serialize" not in vars(record):
-        return _record(record)
-    return record.serialize()
+@dataclass(frozen=True, slots=True)
+class SourceFilter:
+    """Select a subset of events/lines for a Track."""
+
+    styles: tuple[str, ...] = ()
+    actors: tuple[str, ...] = ()
+    effects: tuple[str, ...] = ()
+    chapters: tuple[str, ...] = ()
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust portable_scene wire format."""
+        out: dict[str, object] = {}
+        if self.styles:
+            out["style"] = list(self.styles)
+        if self.actors:
+            out["actor"] = list(self.actors)
+        if self.effects:
+            out["effect"] = list(self.effects)
+        if self.chapters:
+            out["chapter"] = list(self.chapters)
+        return out
 
 
-def number[T](value: T) -> T | int:
-    return int(value) if isinstance(value, float) and value.is_integer() else value
+def _as_float(value: object, default: float = 0.0) -> float:
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, Mapping):
+        raw = value.get("float") or value.get("integer")
+        if isinstance(raw, str):
+            return float(raw)
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            return default
+    return default
 
 
-@dataclass
+def _as_int(value: object, default: int = 0) -> int:
+    return int(round(_as_float(value, float(default))))
+
+
+def _as_bool(value: object) -> bool:
+    if isinstance(value, bool):
+        return value
+    return _as_int(value, 0) != 0
+
+
 class Document:
-    """An ordered ASS record collection with optional structured lyric sources.
+    """Read-only ASS document and/or structured lyric source collection."""
 
-    Load/parse preserve source content without executing code; create builds a new
-    script, and save/dumps serialize standard ASS.
-    """
-
-    records: list[str | Style | Line]
-    meta: Record
-    lyric_sources: tuple[LyricSource, ...] = ()
-    bpm: float | None = None
-    _imported: bool = field(default=False, init=False, repr=False, compare=False)
+    def __init__(
+        self,
+        *,
+        raw_ass: str = "",
+        width: int = 1920,
+        height: int = 1080,
+        styles: Sequence[AssStyle] = (),
+        events: Sequence[AssEvent] = (),
+        lyric_sources: Sequence[LyricSource] = (),
+        bpm: float | None = None,
+    ) -> None:
+        self.raw_ass = raw_ass
+        self.width = width
+        self.height = height
+        self.styles = tuple(styles)
+        self.events = tuple(events)
+        self.lyric_sources = tuple(lyric_sources)
+        self.bpm = bpm
 
     @classmethod
-    def create(
+    def parse(cls, text: str, *, bpm: float | None = None) -> Document:
+        """Parse an ASS document string using the Rust parser."""
+        parsed = _core.parse_ass_document(text)
+        meta = cast(dict[str, object], parsed.get("meta", {}))
+        width = _as_int(meta.get("res_x") or meta.get("playresx"), 1920)
+        height = _as_int(meta.get("res_y") or meta.get("playresy"), 1080)
+
+        styles: list[AssStyle] = []
+        events: list[AssEvent] = []
+        for entry in cast(list[object], parsed.get("records", [])):
+            if not isinstance(entry, list) or len(entry) < 3:
+                continue
+            kind = str(entry[0])
+            vals = cast(dict[str, object], entry[2])
+            if kind == "style":
+                styles.append(
+                    AssStyle(
+                        name=str(vals.get("name", "Default")),
+                        fontname=str(vals.get("fontname", "sans-serif")),
+                        fontsize=_as_float(vals.get("fontsize"), 48.0),
+                        bold=_as_bool(vals.get("bold")),
+                        italic=_as_bool(vals.get("italic")),
+                        outline=_as_float(vals.get("outline"), 0.0),
+                        shadow=_as_float(vals.get("shadow"), 0.0),
+                        alignment=_as_int(vals.get("alignment"), 2),
+                        margin_l=_as_int(vals.get("margin_l"), 0),
+                        margin_r=_as_int(vals.get("margin_r"), 0),
+                        margin_v=_as_int(vals.get("margin_v"), 0),
+                    )
+                )
+            elif kind in ("dialogue", "comment"):
+                events.append(
+                    AssEvent(
+                        index=len(events),
+                        kind=kind,
+                        layer=_as_int(vals.get("layer"), 0),
+                        start=_as_float(vals.get("start_time"), 0.0) / 1000.0,
+                        end=_as_float(vals.get("end_time"), 0.0) / 1000.0,
+                        style=str(vals.get("style", "Default")),
+                        actor=str(vals.get("actor", "")),
+                        effect=str(vals.get("effect", "")),
+                        text=str(vals.get("text", "")),
+                    )
+                )
+
+        return cls(
+            raw_ass=text,
+            width=width,
+            height=height,
+            styles=styles,
+            events=events,
+            bpm=bpm,
+        )
+
+    @classmethod
+    def load(cls, path: str | Path, *, bpm: float | None = None) -> Document:
+        """Load and parse an ASS file from disk."""
+        return cls.parse(Path(path).read_text(encoding="utf-8-sig"), bpm=bpm)
+
+    @classmethod
+    def from_lyrics(
         cls,
+        lines: Sequence[LyricSource],
         *,
-        width: int = 1280,
-        height: int = 720,
-        styles: tuple[Style, ...] = (),
-        lyric_sources: tuple[LyricSource, ...] = (),
+        width: int = 1920,
+        height: int = 1080,
         bpm: float | None = None,
     ) -> Document:
-        """Create standard ASS with raw RGB colors for code-authored scenes.
+        """Create a document purely from structured in-memory lyric lines."""
+        return cls(width=width, height=height, lyric_sources=lines, bpm=bpm)
 
-        YCbCr Matrix: None prevents playback color-matrix reinterpretation of
-        authored RGB values. Parsing existing ASS retains its original metadata.
-        Lyric sources and BPM are in-memory inputs for build_lyric_scene.
-        """
-        if any(type(value) is not int or value <= 0 for value in (width, height)):
-            raise ValueError("document dimensions must be positive integers")
-        if len({style.name for style in styles}) != len(styles):
-            raise ValueError("duplicate document style names")
-        document = cls.parse(_core.create_ass(width, height, [_wire_record(style) for style in styles]))
-        document._imported = False
-        document.lyric_sources = lyric_sources
-        document.bpm = bpm
-        return document
-
-    @classmethod
-    def parse(cls, text: str) -> Document:
-        """Parse ASS text into ordered records and script metadata."""
-        parsed = _core.parse_ass(text)
-        meta = Record(parsed["meta"])
-        records: list[str | Style | Line] = []
-        for record in parsed["records"]:
-            if isinstance(record, str):
-                records.append(record)
-                continue
-            kind, fields, values = record
-            records.append(Style(fields=fields, **values) if kind == "style" else Line(fields=fields, **values))
-        document = cls(records, meta)
-        document._imported = True
-        return document
-
-    @classmethod
-    def load(cls, path: str | Path) -> Document:
-        """Read an ASS file and parse its records, preserving source fields and unknown sections."""
-        return cls.parse(Path(path).read_text(encoding="utf-8-sig"))
-
-    @property
-    def styles(self) -> dict[str, Style]:
-        """Return the current style-name mapping from ordered Style records."""
-        return {x.name: x for x in self.records if isinstance(x, Style)}
-
-    def _lyric_styles(self) -> dict[str, Style]:
-        if not self._imported:
-            return self.styles
-        return {"Default": Style(fontname="sans-serif")}
-
-    @property
-    def lines(self) -> list[Line]:
-        """Return Dialogue and Comment records in source order."""
-        return [x for x in self.records if isinstance(x, Line)]
-
-    def dumps(self) -> str:
-        """Serialize the current records and preserved fields as standard ASS text."""
-        return _core.serialize_ass([_wire_record(r) for r in self.records], newline=True)
-
-    def save(self, path: str | Path) -> None:
-        """Serialize ASS to the requested file using UTF-8 with a byte-order mark."""
-        Path(path).write_text(self.dumps(), encoding="utf-8-sig")
-
-    def lyrics_at(self, record_index: int) -> DocumentLyrics:
-        """Read body, ruby and timing. Imported events use template-owned appearance."""
-        from .document_lyrics import parse_document_lyrics
-        from .document_text import _read_document_text
-
-        source = (
-            _read_document_text(self, record_index, self._lyric_styles(), " ", lyrics_only=True)
-            if self._imported else self.text_at(record_index)
-        )
-        record = self.records[record_index]
-        assert isinstance(record, Line)
-        return parse_document_lyrics(source, start=record.start_time / 1000, ruby_layout=not self._imported)
-
-    def text_at(self, record_index: int) -> DocumentText:
-        """Read typed text semantics without changing records."""
-        from .document_text import read_document_text
-
-        return read_document_text(self, record_index)
+    def to_portable(self) -> object:
+        """Encode the document into the portable_scene track source format."""
+        if self.raw_ass and not self.lyric_sources and self.bpm is None:
+            return self.raw_ass
+        if self.raw_ass:
+            out: dict[str, object] = {
+                "ass": self.raw_ass,
+                "lines": [line.to_portable() for line in self.lyric_sources],
+            }
+            if self.bpm is not None:
+                out["bpm"] = self.bpm
+            return out
+        out = {
+            "width": self.width,
+            "height": self.height,
+            "lines": [line.to_portable() for line in self.lyric_sources],
+        }
+        if self.bpm is not None:
+            out["bpm"] = self.bpm
+        return out

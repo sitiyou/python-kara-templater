@@ -1,7 +1,7 @@
 //! A scanline's adjacent color strips share geometry and a moving boundary track.
 use crate::{clips::Clip, gradient::Gradient};
 use serde::Deserialize;
-use std::{rc::Rc, slice};
+use std::rc::Rc;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -157,48 +157,3 @@ impl Band {
     }
 }
 
-/// # Safety
-/// Input contains strips * keys little-endian rectangle records, grouped by strip. Order has
-/// room for strips indices, and rows has room for keys * (strips + 4) doubles.
-#[no_mangle]
-pub unsafe extern "C" fn kara_merge_color_strips(
-    input: *const u8,
-    strips: usize,
-    keys: usize,
-    order: *mut u32,
-    rows: *mut f64,
-) -> i32 {
-    if strips < 2 || keys == 0 {
-        return 0;
-    }
-    let input = crate::packed::records::<5>(slice::from_raw_parts(input, strips * keys * 40));
-    if input
-        .chunks_exact(keys)
-        .any(|track| crate::clips::validate_rectangles(track) != 0)
-    {
-        return -1;
-    }
-    let Some(sample) = input[..keys].iter().position(|k| k[1] < k[3]) else {
-        return 0;
-    };
-    let order = slice::from_raw_parts_mut(order, strips);
-    for (i, slot) in order.iter_mut().enumerate() {
-        *slot = i as u32;
-    }
-    let left = |i: u32| input[i as usize * keys + sample][1];
-    order.sort_by(|&a, &b| left(a).partial_cmp(&left(b)).unwrap());
-    let width = strips + 4;
-    let rows = slice::from_raw_parts_mut(rows, keys * width);
-    for (k, row) in rows.chunks_exact_mut(width).enumerate() {
-        let [time, left, top, _, bottom] = input[order[0] as usize * keys + k];
-        row[..4].copy_from_slice(&[time, top, bottom, left]);
-        for (i, &strip) in order.iter().enumerate() {
-            let [t, x, y, right, b] = input[strip as usize * keys + k];
-            if t != time || y != top || b != bottom || x != row[3 + i] {
-                return 0;
-            }
-            row[4 + i] = right;
-        }
-    }
-    1
-}

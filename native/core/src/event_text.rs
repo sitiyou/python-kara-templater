@@ -1,7 +1,7 @@
 //! Interpret timed ASS event markup while retaining the original tokens.
 //! All source and body offsets are Unicode scalar indices.
 use serde_json::{json, Value};
-use std::{collections::HashSet, slice};
+use std::collections::HashSet;
 
 fn overrides(block: &str) -> Vec<&str> {
     let mut tags = Vec::new();
@@ -163,13 +163,7 @@ fn color(tag: &str) -> Option<(usize, Option<u32>)> {
     Some((channel, Some(u32::from_str_radix(hex, 16).ok()?)))
 }
 
-pub(super) type Input = (String, String, isize, String, Vec<String>, bool);
 
-pub(super) fn bind(
-    (source, soft_break, record, default, styles, lyrics_only): Input,
-) -> Result<Value, String> {
-    read(&source, &soft_break, record, &default, &styles, lyrics_only)
-}
 
 pub(super) fn read(
     source: &str,
@@ -247,17 +241,3 @@ pub(super) fn read(
     )
 }
 
-/// # Safety
-/// Input spans len UTF-8 JSON bytes. Release the returned buffer using the
-/// size written to out and kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_bind_ass_text(
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-) -> *mut u8 {
-    let result = serde_json::from_slice(slice::from_raw_parts(ptr, len))
-        .map_err(|e| e.to_string())
-        .and_then(bind);
-    super::ass::response(result, &mut *out)
-}

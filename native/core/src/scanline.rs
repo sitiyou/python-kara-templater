@@ -85,20 +85,6 @@ impl Pulse {
     }
 }
 
-pub(crate) fn band(input: &[f64], count: usize) -> Result<Vec<[f64; 3]>> {
-    let &[scale, origin, width, ref rest @ ..] = input else {
-        return Err("missing band geometry");
-    };
-    if scale == 0. || width < 0. || count < 2 || !input.iter().all(|x| x.is_finite()) {
-        return Err("invalid band geometry");
-    }
-    let (path, pulses) = rest
-        .split_at_checked(count.checked_mul(2).ok_or("invalid path length")?)
-        .ok_or("invalid path length")?;
-    let (path, _) = split_records::<2>(path, count)?;
-    let pulses = pulse_list(pulses)?;
-    mapped_band(path, scale, origin, width, &pulses)
-}
 
 fn pulse_list(pulses: &[f64]) -> Result<Vec<Pulse>> {
     let parts = pulses.chunks_exact(6);
@@ -185,56 +171,8 @@ pub(crate) fn paint_tracks(keys: &[[f64; 3]], origin: f64) -> [Vec<[f64; 2]>; 2]
     [1, 2].map(|i| keys.iter().map(|p| [p[0] - origin, p[i]]).collect())
 }
 
-/// # Safety
-/// ptr spans len aligned f64 values. Free the returned little-endian
-/// (time, position, local units per pixel) records with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_scanline_band(
-    ptr: *const f64,
-    len: usize,
-    count: usize,
-    size: *mut usize,
-) -> *mut u8 {
-    encoded(
-        band(std::slice::from_raw_parts(ptr, len), count).map(|v| v.into_iter().flatten()),
-        &mut *size,
-    )
-}
 
-fn split_records<const N: usize>(data: &[f64], count: usize) -> Result<(&[[f64; N]], &[f64])> {
-    let (head, tail) = data
-        .split_at_checked(count.checked_mul(N).ok_or("too many scanline records")?)
-        .ok_or("truncated scanline records")?;
-    // Arrays have the same alignment and contiguous layout as their elements.
-    Ok((
-        unsafe { std::slice::from_raw_parts(head.as_ptr().cast(), count) },
-        tail,
-    ))
-}
 
-fn sweeps(data: &[f64], notes: usize, previous: usize, flags: u32) -> Result<Vec<[f64; 4]>> {
-    let &[left, width, delay, first, pixel, ref rest @ ..] = data else {
-        return Err("missing sweep geometry");
-    };
-    if !data.iter().all(|v| v.is_finite()) || pixel < 0. || flags > 3 {
-        return Err("invalid sweep geometry");
-    }
-    let (parts, rest) = split_records::<4>(rest, notes)?;
-    let (previous, rest) = split_records::<4>(rest, previous)?;
-    let (releases, tail) = split_records::<2>(rest, rest.len() / 2)?;
-    if !tail.is_empty() {
-        return Err("invalid sweep release");
-    }
-    Ok(SweepAxis {
-        left,
-        width,
-        delay,
-        first: (flags & 1 != 0).then_some(first),
-        pixel,
-        reverse: flags & 2 != 0,
-    }
-    .sweeps(parts, previous, releases))
-}
 
 struct SweepAxis {
     left: f64,
@@ -340,25 +278,6 @@ fn intersect([start, end, from, to]: [f64; 4], left: f64, right: f64) -> Option<
     ])
 }
 
-fn paths(data: &[f64], own: usize, resume: bool) -> Result<Vec<f64>> {
-    let &[left, right, origin, glyph_x, scale, start, ref rest @ ..] = data else {
-        return Err("missing path geometry");
-    };
-    if !data.iter().all(|v| v.is_finite()) || scale == 0. {
-        return Err("invalid path geometry");
-    }
-    let (own, neighbors) = split_records::<4>(rest, own)?;
-    let (neighbors, tail) = split_records::<4>(neighbors, neighbors.len() / 4)?;
-    if !tail.is_empty() {
-        return Err("invalid neighboring sweep");
-    }
-    Ok(encode_paths(front_paths(
-        own,
-        neighbors.iter().copied(),
-        [left, right, origin, glyph_x, scale],
-        resume.then_some(start),
-    )))
-}
 
 fn front_paths(
     own: &[[f64; 4]],
@@ -404,12 +323,6 @@ fn front_paths(
     out
 }
 
-fn encode_paths(paths: Vec<Vec<[f64; 2]>>) -> Vec<f64> {
-    paths
-        .into_iter()
-        .flat_map(|path| std::iter::once(path.len() as f64).chain(path.into_iter().flatten()))
-        .collect()
-}
 
 pub(crate) fn encoded(values: Result<impl IntoIterator<Item = f64>>, size: &mut usize) -> *mut u8 {
     let Ok(values) = values else {
@@ -421,54 +334,8 @@ pub(crate) fn encoded(values: Result<impl IntoIterator<Item = f64>>, size: &mut 
     Box::into_raw(bytes.into_boxed_slice()) as *mut u8
 }
 
-/// # Safety
-/// ptr spans len aligned f64 values. Free the returned sweep records with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_scanline_sweeps(
-    ptr: *const f64,
-    len: usize,
-    notes: usize,
-    previous: usize,
-    flags: u32,
-    size: *mut usize,
-) -> *mut u8 {
-    encoded(
-        sweeps(std::slice::from_raw_parts(ptr, len), notes, previous, flags)
-            .map(|v| v.into_iter().flatten()),
-        &mut *size,
-    )
-}
 
-/// # Safety
-/// ptr spans len aligned f64 values. Each output path is an f64 count followed by
-/// (local time, local position) pairs. Free its bytes with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_scanline_paths(
-    ptr: *const f64,
-    len: usize,
-    own: usize,
-    resume: u32,
-    size: *mut usize,
-) -> *mut u8 {
-    encoded(
-        paths(std::slice::from_raw_parts(ptr, len), own, resume != 0),
-        &mut *size,
-    )
-}
 
-fn release_clock(data: &[f64], finish: bool) -> Result<Vec<f64>> {
-    let (&complete, rest) = data.split_first().ok_or("missing release clock")?;
-    let (notes, tail) = split_records::<2>(rest, rest.len() / 2)?;
-    if !tail.is_empty() || !data.iter().all(|x| x.is_finite()) || notes.iter().any(|p| p[1] < p[0])
-    {
-        return Err("invalid note interval");
-    }
-    let (first, releases) = releases(notes.to_vec(), finish.then_some(complete));
-    Ok(first
-        .into_iter()
-        .chain(releases.into_iter().flatten())
-        .collect())
-}
 
 fn releases(mut notes: Vec<[f64; 2]>, complete: Option<f64>) -> (Option<f64>, Vec<[f64; 2]>) {
     notes.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
@@ -488,18 +355,3 @@ fn releases(mut notes: Vec<[f64; 2]>, complete: Option<f64>) -> (Option<f64>, Ve
     (Some(first), out)
 }
 
-/// # Safety
-/// ptr spans len aligned f64 values. The result contains the first onset and
-/// release pairs in absolute seconds. Release its bytes with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_scanline_clock(
-    ptr: *const f64,
-    len: usize,
-    complete: u32,
-    size: *mut usize,
-) -> *mut u8 {
-    encoded(
-        release_clock(std::slice::from_raw_parts(ptr, len), complete != 0),
-        &mut *size,
-    )
-}

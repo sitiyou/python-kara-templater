@@ -1,11 +1,10 @@
 //! Karaoke row and column pagination. User-defined page/section boundaries
 //! are supplied by the host before the batch is scheduled.
 pub(crate) mod metrics;
-mod preview;
 mod rotation;
 pub(crate) mod source;
 use super::Line;
-use std::{ops::Range, slice};
+use std::ops::Range;
 
 #[repr(C)]
 pub struct PageLine {
@@ -215,33 +214,6 @@ fn schedule(
     Ok(())
 }
 
-/// # Safety
-/// input and output must provide disjoint arrays of count valid records.
-#[no_mangle]
-pub unsafe extern "C" fn kara_pages(
-    input: *const PageLine,
-    output: *mut PagePlacement,
-    count: usize,
-    rows: u32,
-    anchor: u32,
-    flags: u32,
-    gap: f64,
-) -> usize {
-    if count == 0 {
-        return 0;
-    }
-    if !(1..=8).contains(&rows) {
-        return usize::MAX;
-    }
-    let opts = Options::new(rows, anchor, flags, gap);
-    let windows = slice::from_raw_parts_mut(output, count);
-    if let Err((j, i)) = schedule(slice::from_raw_parts(input, count), windows, &opts) {
-        windows[i].row = j as f64;
-        i + 1
-    } else {
-        0
-    }
-}
 
 #[repr(C)]
 pub struct Geometry {
@@ -401,44 +373,3 @@ fn place(
     }
 }
 
-/// # Safety
-/// input, boxes, output span count records; region points to one Region.
-/// The buffers remain live and output is disjoint from all inputs.
-#[no_mangle]
-pub unsafe extern "C" fn kara_layout_rows(
-    input: *const PageLine,
-    boxes: *const Geometry,
-    output: *mut Placed,
-    count: usize,
-    region: *const Region,
-    rows: u32,
-    anchor: u32,
-    smart: u32,
-    flags: u32,
-    gap: f64,
-) -> usize {
-    if count == 0 {
-        return 0;
-    }
-    if !(1..=8).contains(&rows) {
-        return usize::MAX;
-    }
-    let lines = slice::from_raw_parts(input, count);
-    let opts = Options::new(rows, anchor, flags, gap);
-    let mut windows = vec![PagePlacement::default(); count];
-    let output = slice::from_raw_parts_mut(output, count);
-    if let Err((j, i)) = schedule(lines, &mut windows, &opts) {
-        output[i].timing.row = j as f64;
-        return i + 1;
-    }
-    place(
-        lines,
-        slice::from_raw_parts(boxes, count),
-        &windows,
-        &*region,
-        &opts,
-        smart,
-        output,
-    );
-    0
-}

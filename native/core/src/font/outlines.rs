@@ -1,6 +1,5 @@
 //! Control hulls and closed line, quadratic and cubic contours for editable text.
 use super::{design, pen, Font, Glyph, GlyphId, OutlineBuilder, Pen};
-use std::slice;
 
 struct Outline {
     pen: Pen,
@@ -91,25 +90,3 @@ pub(super) fn encode(
     Ok(result)
 }
 
-/// # Safety
-/// The host must retain all font handles and provide len placement bytes, six doubles and a writable out size.
-#[no_mangle]
-pub unsafe extern "C" fn kara_font_outlines(
-    faces: *const &Font,
-    count: usize,
-    src: *const u8,
-    len: usize,
-    opts: *const [f64; 6],
-    flags: u32,
-    out: *mut usize,
-) -> *mut u8 {
-    let data = encode(
-        slice::from_raw_parts(faces, count),
-        slice::from_raw_parts(src, len),
-        *opts,
-        flags,
-    )
-    .unwrap_or_else(|e| [b"\x01".as_slice(), e.as_bytes()].concat());
-    *out = data.len();
-    Box::into_raw(data.into_boxed_slice()) as *mut u8
-}

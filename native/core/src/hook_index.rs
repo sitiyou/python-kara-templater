@@ -1,6 +1,5 @@
 //! Compile tile-local timelines into the shader's shared float texture.
 use std::collections::HashMap;
-use std::slice;
 
 use super::records::{FxBuildHasher, Pool, CAPACITY};
 type Result<T> = std::result::Result<T, &'static str>;
@@ -59,30 +58,6 @@ struct Work {
     excess: Option<(i32, i32, i64)>,
 }
 
-fn index(data: &[u8]) -> Result<Vec<u8>> {
-    let mut input = Reader(data);
-    let width = input.u32()? as usize;
-    let height = input.u32()? as usize;
-    let size = input.u32()? as usize;
-    let base = input.u32()? as usize;
-    let limit = input.u32()? as i64;
-    let budget = i64::from_le_bytes(input.number()?);
-    let start = input.time()?;
-    let stop = input.time()?;
-    index_groups(
-        input,
-        IndexSpec {
-            width,
-            height,
-            size,
-            base,
-            limit,
-            budget,
-            start,
-            stop,
-        },
-    )
-}
 
 struct IndexSpec {
     width: usize,
@@ -274,50 +249,8 @@ fn index_groups(mut input: Reader, spec: IndexSpec) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn deliver(result: Result<Vec<u8>>, out_len: &mut usize) -> *mut u8 {
-    let result = result
-        .unwrap_or_else(|error| {
-            let mut out = (-2i32).to_le_bytes().to_vec();
-            out.extend(error.as_bytes());
-            out
-        })
-        .into_boxed_slice();
-    *out_len = result.len();
-    Box::into_raw(result) as *mut u8
-}
 
-/// # Safety
-/// Input spans length readable bytes. out_len points to a writable usize.
-/// Release the returned allocation with kara_free_bytes using that length.
-#[no_mangle]
-pub unsafe extern "C" fn kara_hook_index(
-    input: *const u8,
-    length: usize,
-    out_len: *mut usize,
-) -> *mut u8 {
-    deliver(index(slice::from_raw_parts(input, length)), &mut *out_len)
-}
 
-/// # Safety
-/// Input contains length-prefixed span groups (signed relocation, byte count,
-/// spans). Other pointer and result ownership requirements match kara_hook_index.
-#[no_mangle]
-pub unsafe extern "C" fn kara_scene_index(
-    input: *const u8,
-    length: usize,
-    out: *mut usize,
-    width: u32,
-    height: u32,
-    offset: u32,
-    start: f64,
-    end: f64,
-) -> *mut u8 {
-    let groups = slice::from_raw_parts(input, length);
-    deliver(
-        scene_index(groups, width, height, offset, start, end),
-        &mut *out,
-    )
-}
 
 pub(super) fn scene_index(
     groups: &[u8],

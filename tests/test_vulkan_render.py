@@ -1,0 +1,200 @@
+"""Real Vulkan libplacebo pixel-level rendering regression tests."""
+
+import shutil
+import subprocess
+from functools import lru_cache
+from pathlib import Path
+
+import pytest
+
+from kara_templater import (
+    Brush,
+    Color,
+    Document,
+    Glow,
+    Gradient,
+    MaterialClip,
+    Motion,
+    PaintInput,
+    Scanline,
+    Scene,
+    SecondaryOutline,
+    ShaderMotion,
+    ShaderPaint,
+    TextDraw,
+    Track,
+    TransitionPreset,
+    Vec2,
+    WipeHighlight,
+    lerp_motion,
+)
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+W, H = 640, 360
+FRAME_BYTES = W * H * 3
+
+
+@lru_cache(maxsize=1)
+def _vulkan_libplacebo_available() -> bool:
+    if shutil.which("ffmpeg") is None:
+        return False
+    proc = subprocess.run(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-init_hw_device",
+            "vulkan=vk",
+            "-filter_hw_device",
+            "vk",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x10141c:s=64x64:r=24:d=0.1",
+            "-vf",
+            "format=rgba,hwupload,libplacebo,hwdownload,format=rgba,format=rgb24",
+            "-frames:v",
+            "1",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        check=False,
+    )
+    return proc.returncode == 0
+
+
+def _render_frames(hook: Path | None, *, fps: int = 24, count: int = 36) -> list[bytes]:
+    vf = "format=rgba,hwupload"
+    if hook is not None:
+        vf += f",libplacebo=custom_shader_path={hook}"
+    else:
+        vf += ",libplacebo"
+    vf += ",hwdownload,format=rgba,format=rgb24"
+    dur = max(0.2, (count + 2) / fps)
+    raw = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-init_hw_device",
+            "vulkan=vk",
+            "-filter_hw_device",
+            "vk",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c=0x10141c:s={W}x{H}:r={fps}:d={dur:.2f}",
+            "-vf",
+            vf,
+            "-frames:v",
+            str(count),
+            "-f",
+            "rawvideo",
+            "pipe:1",
+        ]
+    )
+    return [raw[i * FRAME_BYTES : (i + 1) * FRAME_BYTES] for i in range(count)]
+
+
+def _diff_pixels(a: bytes, b: bytes) -> int:
+    return sum(1 for i in range(0, len(a), 3) if a[i : i + 3] != b[i : i + 3])
+
+
+pytestmark = pytest.mark.skipif(
+    not _vulkan_libplacebo_available(),
+    reason="FFmpeg with Vulkan libplacebo filter is unavailable",
+)
+
+
+def test_default_scene_fps_renders_and_animates_in_vulkan(tmp_path: Path):
+    ref = _render_frames(None, fps=60, count=1)[0]
+    doc = Document.load(EXAMPLES / "karaoke.ass")
+    hook = tmp_path / "default_track.hook"
+    # Default Scene() uses fps=60.0 so FFmpeg libplacebo renders without extra options.
+    Scene(width=doc.width, height=doc.height).add(
+        Track(
+            source=doc,
+            font="sans-serif",
+            size=54.0,
+            border=3.0,
+            highlight=WipeHighlight(
+                color=Color.hex("#f43f5e"),
+                feather=12.0,
+                pulse="utopia",
+                scanline=Scanline(color=Color.hex("#ffffff"), strength=0.9),
+            ),
+            glow=Glow(color=Color.hex("#f43f5e"), border=4.0, blur=8.0, opacity=0.65),
+            secondary_outline=SecondaryOutline(width=3.0, color=Color.hex("#1e1b4b")),
+            gradient=Gradient(stops=((0.0, Color.hex("#ffffff")), (1.0, Color.hex("#dbeafe")))),
+            transitions=TransitionPreset(enter="char_fade", exit="fade"),
+        )
+    ).export(hook)
+
+    frames = _render_frames(hook, fps=60, count=90)
+    assert _diff_pixels(frames[45], ref) > 1000
+    assert _diff_pixels(frames[20], frames[75]) > 1000
+
+
+def test_wgsl_shader_motion_and_paint_actually_render_and_move_in_vulkan(tmp_path: Path):
+    ref = _render_frames(None, fps=24, count=1)[0]
+
+    motion_wgsl = """
+fn offset(p: f32, dist: f32) -> vec2<f32> {
+    return vec2<f32>(p * dist, 0.0);
+}
+"""
+    paint_wgsl = """
+fn shade(base: vec4<f32>, ctx: KaraPaintContext, tint: vec3<f32>) -> vec4<f32> {
+    return vec4<f32>(tint, base.a);
+}
+"""
+    hook_a = tmp_path / "wgsl_a.hook"
+    sc_a = Scene(width=W, height=H, start=0.0, end=2.0, fps=24.0)
+    sc_a.register_motion(ShaderMotion(name="slide_x", wgsl=motion_wgsl, arity=1))
+    sc_a.register_material(ShaderPaint(name="solid_tint", wgsl=paint_wgsl))
+    sc_a.add(
+        TextDraw(
+            text="MOVE",
+            start=0.0,
+            end=2.0,
+            position=Vec2(120.0, 180.0),
+            font="sans-serif",
+            size=56.0,
+            brush=Brush(color=Color.hex("#ffffff"), border=2.0),
+            motion=Motion.shader("slide_x", parameters=(320.0,)),
+            materials=(
+                MaterialClip(
+                    program="solid_tint",
+                    start=0.0,
+                    end=2.0,
+                    arguments=(PaintInput("tint", Color.hex("#22c55e")),),
+                ),
+            ),
+        )
+    )
+    sc_a.export(hook_a)
+
+    frames = _render_frames(hook_a, fps=24, count=36)
+    # Visible at both early and late frames AND moved significantly across screen (proving tile envelope + GPU WGSL).
+    assert _diff_pixels(frames[2], ref) > 500
+    assert _diff_pixels(frames[34], ref) > 500
+    assert _diff_pixels(frames[2], frames[34]) > 1000
+
+    # Keyframe lerp_motion also animates cleanly
+    hook_b = tmp_path / "lerp.hook"
+    Scene(width=W, height=H, start=0.0, end=2.0, fps=24.0).add(
+        TextDraw(
+            text="LERP",
+            start=0.0,
+            end=2.0,
+            position=Vec2(120.0, 180.0),
+            font="sans-serif",
+            size=56.0,
+            motion=lerp_motion(0.0, 2.0, from_pos=(120.0, 180.0), to_pos=(460.0, 180.0), easing="ease_in_out"),
+        )
+    ).export(hook_b)
+    lframes = _render_frames(hook_b, fps=24, count=36)
+    assert _diff_pixels(lframes[2], ref) > 500
+    assert _diff_pixels(lframes[2], lframes[34]) > 1000

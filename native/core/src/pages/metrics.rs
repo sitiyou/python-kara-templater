@@ -1,5 +1,4 @@
 //! Baseline, body ascent/descent and additional ruby headroom for a measured row.
-use std::slice;
 
 pub(crate) fn horizontal(
     [top, height]: [f64; 2],
@@ -32,36 +31,3 @@ pub(crate) fn reserve([base, ascent, descent, ruby]: [f64; 4], [y, h]: [f64; 2])
     ]
 }
 
-/// # Safety
-/// The seven header doubles are the body top/height, total top/height, baseline
-/// and two stroke widths. The remaining arrays hold one border per body cell
-/// and one [top, border] pair per reading cell. The output contains four doubles.
-#[no_mangle]
-pub unsafe extern "C" fn kara_row_metrics(
-    header: &[f64; 7],
-    body: *const f64,
-    n: usize,
-    readings: *const [f64; 2],
-    m: usize,
-    out: &mut [f64; 4],
-) {
-    let &[y, h, top, height, baseline, reserved, secondary] = header;
-    let body = if n == 0 {
-        &[]
-    } else {
-        slice::from_raw_parts(body, n)
-    };
-    let readings = if m == 0 {
-        &[]
-    } else {
-        slice::from_raw_parts(readings, m)
-    };
-    *out = horizontal(
-        [y, h],
-        [top, height],
-        baseline,
-        [reserved, secondary],
-        body.iter().copied(),
-        readings.iter().copied(),
-    );
-}

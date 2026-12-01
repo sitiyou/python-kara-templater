@@ -677,7 +677,7 @@ impl Registry {
                 (score, i)
             })
             .collect();
-        ranked.sort_by(|a, b| b.0.cmp(&a.0));
+        ranked.sort_by_key(|a| std::cmp::Reverse(a.0));
         for (_, idx) in ranked {
             if self.system_covers(idx, ch) {
                 return Some(idx);
@@ -784,6 +784,53 @@ impl Registry {
         self.choices.clear();
         Ok(family)
     }
+}
+
+pub(crate) type FaceBytes = Vec<(Arc<[u8]>, u32)>;
+
+pub(crate) fn resolve_face_bytes(
+    family: &str,
+    bold: bool,
+    italic: bool,
+    text: &str,
+) -> Result<FaceBytes, &'static str> {
+    let mut reg = global().lock().unwrap();
+    let primary = reg
+        .select(family, bold, italic, 0)
+        .ok_or("no usable font face")?;
+    let mut keys = vec![primary];
+    let mut seen_cps = HashSet::<u32>::new();
+    for ch in text.chars() {
+        let cp = u32::from(ch);
+        if cp < 0x20 || !seen_cps.insert(cp) {
+            continue;
+        }
+        if keys.iter().any(|&k| reg.covers(k, cp)) {
+            continue;
+        }
+        if let Some(k) = reg.select(family, bold, italic, cp) {
+            if !keys.contains(&k) {
+                keys.push(k);
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(keys.len());
+    for key in keys {
+        match key {
+            FaceKey::Registered(idx) => {
+                out.push((Arc::clone(&reg.registered[idx].bytes), 0));
+            }
+            FaceKey::System(idx) => {
+                let path = reg.system_faces[idx].path.clone();
+                let index = reg.system_faces[idx].index;
+                let bytes = reg
+                    .load_file(&path)
+                    .ok_or("failed to read system font file")?;
+                out.push((bytes, index));
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn global() -> &'static Mutex<Registry> {

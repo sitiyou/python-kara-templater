@@ -70,30 +70,3 @@ pub(crate) fn retained(records: &[u8]) -> Result<Vec<u8>, &'static str> {
     Ok(result)
 }
 
-/// # Safety
-/// records spans n kind bytes and size is writable. Free returned status-prefixed bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_retained_records(
-    records: *const u8,
-    n: usize,
-    size: *mut usize,
-) -> *mut u8 {
-    let kinds = if n == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(records, n)
-    };
-    let bytes = match retained(kinds) {
-        Ok(mut bits) => {
-            bits.insert(0, 0);
-            bits
-        }
-        Err(e) => {
-            let mut data = vec![1];
-            data.extend(e.as_bytes());
-            data
-        }
-    };
-    *size = bytes.len();
-    Box::into_raw(bytes.into_boxed_slice()) as *mut u8
-}

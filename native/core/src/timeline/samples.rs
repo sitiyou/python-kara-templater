@@ -30,28 +30,3 @@ pub(crate) fn grid(start: f64, end: f64, fps: f64, breaks: &[f64]) -> Option<Vec
     (times.len() <= LIMIT + 2).then_some(times)
 }
 
-/// # Safety
-/// breaks spans count aligned f64s. The caller frees the returned f64 bytes
-/// with kara_free_bytes using the byte length written to size.
-#[no_mangle]
-pub unsafe extern "C" fn kara_sample_times(
-    start: f64,
-    end: f64,
-    fps: f64,
-    breaks: *const f64,
-    count: usize,
-    size: *mut usize,
-) -> *mut u8 {
-    let breaks = if count == 0 {
-        &[]
-    } else {
-        std::slice::from_raw_parts(breaks, count)
-    };
-    let Some(times) = grid(start, end, fps, breaks) else {
-        *size = 0;
-        return std::ptr::null_mut();
-    };
-    let bytes: Vec<_> = times.into_iter().flat_map(f64::to_ne_bytes).collect();
-    *size = bytes.len();
-    Box::into_raw(bytes.into_boxed_slice()) as *mut u8
-}

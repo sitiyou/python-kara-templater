@@ -1,165 +1,110 @@
+"""Hook-only command-line interface for kara-templater v2.0."""
+
+from __future__ import annotations
+
 import argparse
 import runpy
-from collections.abc import Callable
+import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
-from ._cli_preset import preset_scene
 from .ass import Document
-from .composition import Color
-from .lyrics.tracks import Track, build_lyric_scene
-from .output.ass_export import AssBudget
+from .motion import TransitionPreset
 from .scene import Scene
+from .track import Highlight, SwitchHighlight, Track, WipeHighlight
+from .types import Color
 
 
-def main() -> None:
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Turn timed lyrics into karaoke effects and export a playback shader or standard ASS."
+        prog="kara-templater",
+        description="Compile timed ASS karaoke lyrics into a standalone libplacebo Hook shader.",
     )
-    parser.add_argument("input", type=Path)
-    parser.add_argument("output", type=Path, help="destination .hook, or .ass with --ass")
+    parser.add_argument("input", type=Path, help="Input timed ASS file.")
+    parser.add_argument("output", type=Path, help="Output .hook file (or directory with --resources).")
+    parser.add_argument("--effect", type=Path, help="Python module exposing build(document) -> Scene.")
     parser.add_argument(
-        "--effect",
-        type=Path,
-        help="Python file exporting tracks or build(document) -> Scene",
+        "--resources",
+        action="store_true",
+        help="Write unpacked shader, textures, and Vulkan sources to the output directory.",
     )
+    parser.add_argument("--font", default=None, help="Override desktop font family name.")
+    parser.add_argument("--size", type=float, default=None, help="Override body font size in script px.")
+    parser.add_argument("--border", type=float, default=2.0, help="Primary outline width.")
+    parser.add_argument("--before", default="#ffffff", help="Unsung fill color (#RRGGBB).")
+    parser.add_argument("--after", default="#ff66aa", help="Sung highlight color (#RRGGBB).")
+    parser.add_argument("--outline", default="#000000", help="Outline color (#RRGGBB).")
     parser.add_argument(
-        "--owner",
-        help="output owner for presets and Tracks (default: default)",
-    )
-    parser.add_argument(
-        "--style",
-        action="append",
-        help="import only this style; repeat for several styles",
-    )
-    parser.add_argument(
-        "--before",
-        type=Color.hex,
-        help="fill before the wipe #RRGGBB",
-    )
-    parser.add_argument(
-        "--after", type=Color.hex, help="fill after the wipe #RRGGBB"
+        "--highlight",
+        choices=("wipe", "switch", "none"),
+        default="wipe",
+        help="Karaoke highlight style.",
     )
     parser.add_argument(
-        "--pulse", choices=("none", "char", "chars", "syllable"), default="none"
+        "--pulse",
+        choices=("none", "utopia", "zoom"),
+        default="none",
+        help="Optional note onset pulse preset.",
     )
-    parser.add_argument(
-        "--lead-ms", type=int, default=0, help="extend display before source event"
+    parser.add_argument("--fade-in-ms", type=float, default=250.0, help="Line entrance fade (ms).")
+    parser.add_argument("--fade-out-ms", type=float, default=250.0, help="Line exit fade (ms).")
+    parser.add_argument("--fps", type=float, default=60.0, help="Fallback frame rate when PTS is absent.")
+    parser.add_argument("--max-bytes", type=int, default=None, help="Maximum Hook byte budget.")
+    return parser
+
+
+def _default_scene(doc: Document, args: argparse.Namespace) -> Scene:
+    font_size = args.size
+    if font_size is None:
+        font_size = doc.styles[0].fontsize if doc.styles else 48.0
+    highlight: Highlight | None
+    if args.highlight == "none":
+        highlight = None
+    elif args.highlight == "switch":
+        highlight = SwitchHighlight(color=Color.hex(args.after))
+    else:
+        pulse = None if args.pulse == "none" else cast(Literal["utopia", "zoom"], args.pulse)
+        highlight = WipeHighlight(color=Color.hex(args.after), pulse=pulse)
+
+    transitions = TransitionPreset(
+        enter="fade" if args.fade_in_ms > 0 else "none",
+        exit="fade" if args.fade_out_ms > 0 else "none",
+        enter_duration=max(args.fade_in_ms, 0.0) / 1000.0,
+        exit_duration=max(args.fade_out_ms, 0.0) / 1000.0,
     )
-    parser.add_argument(
-        "--tail-ms", type=int, help="override automatic display tail (milliseconds)"
+    track = Track(
+        source=doc,
+        font=args.font,
+        size=font_size,
+        border=args.border,
+        color=Color.hex(args.before),
+        outline_color=Color.hex(args.outline),
+        highlight=highlight,
+        transitions=transitions,
     )
-    parser.add_argument("--fade-in-ms", type=int, default=0)
-    parser.add_argument("--fade-out-ms", type=int, default=0)
-    parser.add_argument("--ass", action="store_true", help="export native ASS")
-    parser.add_argument("--fps", type=float, default=60, help="frame-counter fallback and Python callback sampling rate")
-    parser.add_argument("--max-events", type=int, help="limit generated ASS events")
-    parser.add_argument("--max-bytes", type=int, help="limit Hook file or generated ASS event bytes")
-    parser.add_argument("--max-active", type=int, help="limit simultaneously active ASS events")
-    args = parser.parse_args()
-    owner = "default" if args.owner is None else args.owner
-    try:
-        if not args.ass and (args.max_events is not None or args.max_active is not None):
-            raise ValueError("--max-events and --max-active require --ass; use --max-bytes for Hook output")
-        if args.max_bytes is not None and args.max_bytes < 1:
-            raise ValueError("byte budget must be a positive integer")
-        defaults = AssBudget()
-        budget = AssBudget(
-            max_events=10000 if args.max_events is None else args.max_events,
-            max_bytes=defaults.max_bytes if args.max_bytes is None else args.max_bytes,
-            max_active=defaults.max_active if args.max_active is None else args.max_active,
-        )
-        if min(args.lead_ms, args.tail_ms or 0, args.fade_in_ms, args.fade_out_ms) < 0:
-            raise ValueError("display padding and fade durations must be nonnegative")
-        document = Document.load(args.input)
-        scene: Scene | None = None
-        tracks: tuple[Track, ...] | None = None
-        if args.effect:
-            if (
-                args.before
-                or args.after
-                or args.pulse != "none"
-                or args.fade_in_ms
-                or args.fade_out_ms
-            ):
-                raise ValueError(
-                    "configure colors, pulses and fades in --effect rather than combining recipe and preset options"
-                )
-            namespace = runpy.run_path(str(args.effect))
-            builder = namespace.get("build")
-            declared_tracks = namespace.get("tracks")
-            if builder is not None and declared_tracks is not None:
-                raise ValueError(
-                    "effect file must export either tracks or build, not both"
-                )
-            if builder is not None:
-                if (
-                    args.lead_ms
-                    or args.tail_ms
-                    or args.style
-                    or args.owner is not None
-                ):
-                    raise ValueError(
-                        "configure input, timing, materials and owner inside build(document)"
-                    )
-                if not callable(builder):
-                    raise TypeError(
-                        "build must be callable as build(document) -> Scene"
-                    )
-                built = cast(Callable[[Document], object], builder)(document)
-                if not isinstance(built, Scene):
-                    raise TypeError("build(document) must return Scene")
-                scene = built
-            if declared_tracks is not None:
-                if args.lead_ms or args.tail_ms or args.style:
-                    raise ValueError(
-                        "configure timing, selection and materials inside tracks"
-                    )
-                if not isinstance(declared_tracks, (tuple, list)) or not all(
-                    isinstance(track, Track) for track in declared_tracks
-                ):
-                    raise TypeError(
-                        "tracks must be a sequence of orchestration.Track instances"
-                    )
-                validated_tracks: list[Track] = []
-                for track in declared_tracks:
-                    assert isinstance(track, Track)
-                    validated_tracks.append(track)
-                tracks = tuple(validated_tracks)
-            if scene is None and tracks is None:
-                raise ValueError(
-                    "effect file must export tracks or build(document) -> Scene"
-                )
-        else:
-            scene = preset_scene(
-                document,
-                owner=owner,
-                before=args.before,
-                after=args.after,
-                pulse=args.pulse,
-                fade_in=args.fade_in_ms / 1000,
-                fade_out=args.fade_out_ms / 1000,
-                preview=args.lead_ms / 1000,
-                tail=None if args.tail_ms is None else args.tail_ms / 1000,
-                styles=tuple(args.style) if args.style else None,
-            )
-        if scene is None:
-            assert tracks is not None
-            scene = build_lyric_scene(document, tracks=tracks, owner=owner)
-        if not args.ass:
-            scene.export(args.output, fps=args.fps, max_bytes=args.max_bytes)
-            return
-        result = scene.ass.compile(budget=budget)
-        result.document.save(args.output)
-        print(
-            f"Generated {result.event_count} events ({result.peak_active} active, {result.byte_count} bytes)"
-        )
-        for diagnostic in dict.fromkeys(result.diagnostics):
-            print(diagnostic)
-    except (OSError, ValueError, TypeError, RuntimeError) as error:
-        notes = "".join(f"  {note}\n" for note in getattr(error, "__notes__", ()))
-        parser.exit(1, f"kara-templater: {error}\n{notes}")
+    return Scene(width=doc.width, height=doc.height, fps=args.fps).add(track)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """CLI entrypoint for `python -m kara_templater` and `kara-templater`."""
+    args = _build_parser().parse_args(argv)
+    doc = Document.load(args.input)
+    if args.effect is not None:
+        ns = runpy.run_path(str(args.effect))
+        builder = ns.get("build")
+        if not callable(builder):
+            raise SystemExit(f"{args.effect} must define a callable build(document) -> Scene")
+        scene = cast(Callable[[Document], Scene], builder)(doc)
+    else:
+        scene = _default_scene(doc, args)
+
+    if args.resources:
+        scene.export_resources(args.output)
+    else:
+        scene.export(args.output, max_bytes=args.max_bytes)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

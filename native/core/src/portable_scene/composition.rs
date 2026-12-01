@@ -10,13 +10,19 @@ use std::collections::{btree_map::Entry, BTreeMap};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct TrackLayer {
-    source: Value,
-    layout: Map<String, Value>,
+    pub(super) source: Value,
+    pub(super) layout: Map<String, Value>,
     #[serde(default)]
-    output: Map<String, Value>,
-    fonts: Option<Vec<usize>>,
+    pub(super) output: Map<String, Value>,
+    pub(super) fonts: Option<Vec<usize>>,
     #[serde(default)]
-    ruby_fonts: Vec<usize>,
+    pub(super) ruby_fonts: Vec<usize>,
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub(super) font: Option<super::fonts::FontSpec>,
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub(super) ruby_font: Option<super::fonts::FontSpec>,
 }
 impl TrackLayer {
     fn prepare(mut self, fonts: &[&Font]) -> Result<track::Prepared, Error> {

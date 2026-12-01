@@ -70,67 +70,8 @@ fn batches(input: &[u8]) -> Result<Vec<u8>> {
     Ok(output)
 }
 
-fn link(input: &[u8]) -> Result<Vec<u8>> {
-    let mut stream = Reader(input);
-    let mut out = Vec::with_capacity(input.len());
-    while !stream.0.is_empty() {
-        let n = stream.u32()? as usize;
-        let addresses = stream.take(n.checked_mul(4).ok_or("invalid draw count")?)?;
-        out.extend(stream.take(20)?); // f64 start/end and absolute i32 painter order
-        let tiles = stream.u32()?;
-        out.extend(tiles.to_le_bytes());
-        for _ in 0..tiles {
-            out.extend(stream.take(4)?);
-            let i = stream.u32()? as usize;
-            if i >= n {
-                return Err("invalid draw command");
-            }
-            out.extend(&addresses[4 * i..4 * i + 4]);
-            out.extend(stream.take(4)?);
-        }
-    }
-    Ok(out)
-}
 
-/// # Safety
-/// ptr spans len bytes and size is writable. Return a buffer owned by the
-/// caller, released with kara_free_bytes. A null pointer signals invalid input.
-#[no_mangle]
-pub unsafe extern "C" fn kara_draw_batches(
-    ptr: *const u8,
-    len: usize,
-    size: *mut usize,
-    bind: u32,
-) -> *mut u8 {
-    let input = std::slice::from_raw_parts(ptr, len);
-    let result = if bind == 0 {
-        batches(input)
-    } else {
-        link(input)
-    };
-    match result {
-        Ok(data) => {
-            *size = data.len();
-            Box::into_raw(data.into_boxed_slice()) as *mut u8
-        }
-        Err(_) => {
-            *size = 0;
-            std::ptr::null_mut()
-        }
-    }
-}
 
-fn command_records(
-    table: &mut super::records::Table,
-    layout: &[u8],
-    descriptors: &[u8],
-    flags: u32,
-) -> Result<Vec<u8>> {
-    let mut addresses = Vec::new();
-    let mut out = Vec::new();
-    command_records_into(table, layout, descriptors, flags, &mut addresses, &mut out)?;
-    Ok(out)
-}
 
 fn command_records_into(
     table: &mut super::records::Table,
@@ -220,34 +161,6 @@ fn command_records_into(
     Ok(())
 }
 
-/// # Safety
-/// table is uniquely borrowed and input arrays span their declared lengths.
-/// The first returned byte is the batch flag or 255 for an error message.
-/// Release the result with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_command_records(
-    table: *mut super::records::Table,
-    layout: *const u8,
-    layout_len: usize,
-    words: *const u8,
-    words_len: usize,
-    flags: u32,
-    out: *mut usize,
-) -> *mut u8 {
-    let result = command_records(
-        &mut *table,
-        std::slice::from_raw_parts(layout, layout_len),
-        std::slice::from_raw_parts(words, words_len),
-        flags,
-    );
-    let data = result.unwrap_or_else(|e| {
-        let mut v = vec![255];
-        v.extend(e.as_bytes());
-        v
-    });
-    *out = data.len();
-    Box::into_raw(data.into_boxed_slice()) as *mut u8
-}
 
 #[derive(Clone)]
 pub(super) struct FixedStroke {
@@ -281,73 +194,7 @@ impl FixedStroke {
     }
 }
 
-/// # Safety
-/// Table is uniquely borrowed, grid holds n aligned float words, params holds eleven doubles.
-#[no_mangle]
-pub unsafe extern "C" fn kara_fixed_register(
-    table: *mut super::records::Table,
-    grid: *const u32,
-    n: usize,
-    params: *const [f64; 11],
-) -> i32 {
-    let table = &mut *table;
-    let &[x, y, w, h, u, v, radius, sigma, mode, dx, dy] = &*params;
-    let Ok(id) = i32::try_from(table.strokes.len()) else {
-        return -1;
-    };
-    if !(4..=super::records::CAPACITY).contains(&n) || !(0. ..=2.).contains(&mode) {
-        return -1;
-    }
-    table.strokes.push(FixedStroke {
-        grid: std::slice::from_raw_parts(grid, n).into(),
-        face: [x, y, w, h, u, v],
-        radius,
-        sigma,
-        mode: mode as u32,
-        shadow: [dx, dy],
-    });
-    id
-}
 
-/// # Safety
-/// Table is uniquely borrowed and id refers to a stroke registered in that table.
-#[no_mangle]
-pub unsafe extern "C" fn kara_fixed_record(
-    table: *mut super::records::Table,
-    id: usize,
-    local: u32,
-) -> i32 {
-    let table = &mut *table;
-    table
-        .strokes
-        .get(id)
-        .cloned()
-        .and_then(|s| s.record(table, u8::from(local != 0)).ok())
-        .map_or(-1, |v| v as i32)
-}
 mod spans;
 pub(crate) use spans::{PlaneSet, Span, SpanBuilder};
 
-/// # Safety
-/// table is uniquely borrowed and ptr spans len bytes. The response starts
-/// with its batching flag, or 255 followed by a diagnostic. Free using out.
-#[no_mangle]
-pub unsafe extern "C" fn kara_resolved_draws(
-    table: *mut super::records::Table,
-    ptr: *const u8,
-    len: usize,
-    flags: u32,
-    out: *mut usize,
-) -> *mut u8 {
-    let table = &mut *table;
-    let strokes = std::mem::take(&mut table.strokes);
-    let result = spans::resolved(table, std::slice::from_raw_parts(ptr, len), flags, &strokes);
-    table.strokes = strokes;
-    let bytes = result.unwrap_or_else(|e| {
-        let mut response = vec![255];
-        response.extend(e.as_bytes());
-        response
-    });
-    *out = bytes.len();
-    Box::into_raw(bytes.into_boxed_slice()) as *mut u8
-}

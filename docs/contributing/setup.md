@@ -197,12 +197,10 @@ To render or inspect Hook output, install FFmpeg with the `libplacebo` filter an
 ffmpeg -hide_banner -h filter=libplacebo
 ```
 
-Hook export itself needs only the normal Python environment; see [Play and render a Hook](../output/hook.md) for rendering commands.
-
-Gallery GIF encoding (`tools.render_gallery`) uses FFmpeg. Continuous ASS seek validation (`tools.validate_scene_core`) also requires FFmpeg's `ass` filter. Provide the same fonts to native measurement and external players; see [Choose and register fonts](../guides/fonts.md).
+Hook export itself needs only the normal Python environment; see [Getting started](../getting-started.md) for `mpv` and FFmpeg `libplacebo` playback commands and [Fonts API](../reference/fonts.md) for font registration.
 
 ## Next steps
 
 - [Checks and documentation](checks.md)
 - [Architecture](architecture.md)
-- [Write and build the documentation site](documentation-site.md)
+- [Release builds](releasing.md)
