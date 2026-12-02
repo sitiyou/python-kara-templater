@@ -56,6 +56,8 @@ def test_load_font_accepts_ttf_and_woff1_and_prioritizes_registered_face():
     assert family_woff == "Kara Test Primary"
 
     info = resolve_font("Kara Test Primary")
+    assert info["match"] == "family"
+    assert resolve_font("KaraTestPrimary-Regular")["match"] == "alias"
     assert info["registered"] is True
     assert info["family"] == "Kara Test Primary"
 
@@ -100,9 +102,14 @@ def test_fontconfig_file_isolation_bypasses_host_cache(tmp_path: Path):
 from kara_templater import resolve_font
 primary = resolve_font("Kara Test Primary")
 assert primary["registered"] is False, primary
+assert primary["match"] == "family"
+assert resolve_font("KaraTestPrimary-Regular")["match"] == "alias"
+for name in ("sans-serif", "system-ui", "mono"):
+    assert resolve_font(name)["match"] == "generic"
 assert primary["family"] == "Kara Test Primary", primary
 fallback = resolve_font("NonexistentFamilyXYZ")
 assert fallback["family"] == "DejaVu Sans", fallback
+assert fallback["match"] == "fallback"
 """
     proc = subprocess.run(
         [sys.executable, "-c", code],

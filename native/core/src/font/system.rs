@@ -534,23 +534,41 @@ impl Registry {
         }
     }
 
-    fn resolve_family_name<'a>(&'a self, name: &'a str) -> &'a str {
+    fn generic_family(&self, name: &str) -> Option<&str> {
         if name.is_empty()
             || name.eq_ignore_ascii_case("sans-serif")
             || name.eq_ignore_ascii_case("sans")
             || name.eq_ignore_ascii_case("system-ui")
         {
-            &self.generics.sans_serif
+            Some(&self.generics.sans_serif)
         } else if name.eq_ignore_ascii_case("serif") {
-            &self.generics.serif
+            Some(&self.generics.serif)
         } else if name.eq_ignore_ascii_case("monospace") || name.eq_ignore_ascii_case("mono") {
-            &self.generics.monospace
+            Some(&self.generics.monospace)
         } else if name.eq_ignore_ascii_case("cursive") {
-            &self.generics.cursive
+            Some(&self.generics.cursive)
         } else if name.eq_ignore_ascii_case("fantasy") {
-            &self.generics.fantasy
+            Some(&self.generics.fantasy)
         } else {
-            name
+            None
+        }
+    }
+
+    fn name_match(&self, key: FaceKey, requested: &str, cp: u32) -> &'static str {
+        let (families, aliases) = match key {
+            FaceKey::Registered(i) => (&self.registered[i].families, &self.registered[i].aliases),
+            FaceKey::System(i) => (&self.system_faces[i].families, &self.system_faces[i].aliases),
+        };
+        if families.iter().any(|name| name.eq_ignore_ascii_case(requested)) {
+            "family"
+        } else if aliases.iter().any(|name| name.eq_ignore_ascii_case(requested)) {
+            "alias"
+        } else if self.generic_family(requested).is_some_and(|family|
+            cp == 0 || families.iter().any(|name| name.eq_ignore_ascii_case(family))
+        ) {
+            "generic"
+        } else {
+            "fallback"
         }
     }
 
@@ -622,7 +640,7 @@ impl Registry {
 
     fn system_search(&mut self, family: &str, bold: bool, italic: bool, cp: u32) -> Option<usize> {
         self.ensure_system_loaded();
-        let resolved = self.resolve_family_name(family).to_owned();
+        let resolved = self.generic_family(family).unwrap_or(family).to_owned();
         let fallbacks = [
             resolved.as_str(),
             self.generics.sans_serif.as_str(),
@@ -923,6 +941,7 @@ pub unsafe extern "C" fn kara_system_primary_face(
             data.extend_from_slice(path_str.as_bytes());
         }
     }
+    data.extend_from_slice(reg.name_match(key, family, cp).as_bytes());
     *out = data.len();
     Box::into_raw(data.into_boxed_slice()) as *mut u8
 }

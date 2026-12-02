@@ -243,21 +243,20 @@ def system_primary_face(
     (src_len,) = unpack_from("<I", buf, pos)
     pos += 4
     src_bytes = buf[pos : pos + src_len]
-    if kind == 1:
-        return {
-            "registered": True,
-            "family": fam,
-            "style": style,
-            "index": int(index),
-            "bytes_len": len(src_bytes),
-        }
-    return {
-        "registered": False,
+    result: dict[str, object] = {
+        "registered": kind == 1,
         "family": fam,
         "style": style,
         "index": int(index),
-        "path": src_bytes.decode("utf-8"),
     }
+    if kind == 1:
+        result["bytes_len"] = len(src_bytes)
+    else:
+        result["path"] = src_bytes.decode("utf-8")
+    match = buf[pos + src_len :]
+    if match:
+        result["match"] = match.decode("ascii")
+    return result
 
 
 def system_face_bytes(

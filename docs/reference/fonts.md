@@ -44,7 +44,7 @@ def load_font(source: 'str | Path | bytes') -> 'str'
 
 ## `resolve_font`
 
-Inspect the desktop font face selected by Rust fontdb for (family, bold, italic).
+Inspect the selected desktop face. `match` identifies a family, alias, generic or fallback.
 
 ```python
 def resolve_font(family: 'str', *, bold: 'bool' = False, italic: 'bool' = False, codepoint: 'int' = 0) -> 'dict[str, object]'
