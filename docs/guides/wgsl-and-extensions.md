@@ -1,85 +1,50 @@
 # WGSL shaders and custom extensions
 
-## Shade a draw with WGSL
+Custom effects are first-class citizens on the same Rust pipeline as built-in tracks, working identically on desktop and WebAssembly.
 
-Register a `ShaderPaint` on the scene and bind it to a `TextDraw` or `PathDraw`
-with a `MaterialClip`. Extra WGSL arguments are positional and accept
-`f32`, `vec2<f32>`, or `vec3<f32>`. The engine supplies `KaraPaintContext`,
-including local and screen coordinates, coverage, elapsed clip time in seconds,
-and normalized progress.
+## Custom WGSL fragment paint (`ShaderPaint`)
+
+Register a WGSL function with signature `fn shade(material: vec4<f32>, ctx: KaraPaintContext, ...args) -> vec4<f32>`, then bind it with `MaterialClip`:
 
 ```python
-from kara_templater import Color, MaterialClip, PaintInput, Scene, ShaderPaint, TextDraw, Vec2
+from kara_templater import Brush, Color, MaterialClip, PaintInput, Scene, ShaderPaint, TextDraw, Vec2
 
 wgsl = """
-fn shade(material: vec4<f32>, ctx: KaraPaintContext, tint: vec3<f32>) -> vec4<f32> {
-    return vec4<f32>(mix(material.rgb, tint, ctx.progress), material.a);
+fn shade(material: vec4<f32>, ctx: KaraPaintContext, tint: vec3<f32>, mix_amt: f32) -> vec4<f32> {
+    return vec4<f32>(mix(material.rgb, tint, ctx.progress * mix_amt), material.a);
 }
 """
 
-scene = Scene(width=1280, height=720)
+scene = Scene(width=1280, height=720, start=0.0, end=2.0)
 scene.register_material(ShaderPaint(name="tint", wgsl=wgsl))
 scene.add(
     TextDraw(
         text="WGSL",
-        start=1.0,
-        end=3.0,
+        start=0.0,
+        end=2.0,
         position=Vec2(640.0, 360.0),
+        font="sans-serif",
+        brush=Brush(color=Color.hex("#ffffff"), border=2.0),
         materials=(
-            MaterialClip("tint", arguments=(PaintInput("tint", Color.hex("#38bdf8")),)),
+            MaterialClip(
+                program="tint",
+                start=0.0,
+                end=2.0,
+                arguments=(PaintInput("tint", Color.hex("#38bdf8")), 0.8),
+            ),
         ),
     )
 )
-scene.export("build/wgsl-tint.hook")
 ```
 
-A material starts at the draw's start by default and runs until its end. Use
-draw-relative seconds for `MaterialClip.start` and `end`, or supply a
-`duration`. `PaintInput` declares an adjustable parameter with a default
-value in the Hook or resource metadata. Use `scene.material_inputs()` to
-collect those defaults for a host UI.
+`PaintInput` exposes live uniform slots in generated Hook/Vulkan metadata while literal scalars/vectors are packed directly into the shader data table.
 
-## Animate or place a draw
+## Custom WGSL motion (`ShaderMotion`)
 
-Register a [`ShaderMotion`](../reference/motion.md#shadermotion) with
-`scene.register_motion()` and bind it with `Motion.shader()`.
-The WGSL entry receives normalized progress and scalar arguments, and
-returns a two-dimensional offset in script pixels. For a Python-defined
-curve, use `sample_keyframes(fn, start, end)` to produce declarative motion.
+Register a portable WGSL offset function `fn offset(p: f32, ...args) -> vec2<f32>` with `scene.register_motion(ShaderMotion(name=..., wgsl=..., arity=...))` and attach it via `Motion.shader(name, parameters=(...))`. Rust compiles the WGSL to GLSL with Naga and evaluates its offset IR to compute exact 64×64 tile coverage bounds automatically.
 
-Use `scene.layout()` to position decorations from measured lyric lines.
-The [WGSL example](../../examples/wgsl_material.py) uses each line's
-`position` and `display` interval to place and time a vector ornament.
+## Layout-driven Python decorations & sampled curves
 
-## Compile the same scene in WebAssembly
-
-Call `scene.export_portable()` to get the JSON-ready scene and the ordered
-list of `FontSource` objects. Send each font's bytes and collection index
-to the WebAssembly host along with the scene. Use the bundle located by
-[`wasm_assets_dir()`](../reference/scenes.md#wasm_assets_dir) or
-[build it from the checkout](../contributing/setup.md#build-the-webassembly-bundle).
-
-In JavaScript, load the bundle and pass the received scene and the fonts
-(`data` is a `Uint8Array` or `ArrayBuffer`) to the binding:
-
-```js
-import {loadCore} from "./wrapper.mjs";
-
-const core = await loadCore(await (await fetch("./kara_core.wasm")).arrayBuffer());
-
-export function compileHook(scene, fonts) {
-    const faces = [];
-    try {
-        for (const {data, index} of fonts) {
-            faces.push(new core.FontFace(data, index));
-        }
-        return core.exportDraws(scene, faces);
-    } finally {
-        for (const face of faces) face.close();
-    }
-}
-```
-
-`exportDraws` returns Hook bytes. For repeated window exports, create
-`new core.PreparedScene(scene, faces)`, call `compile({start, end})`
-for each window, and close it before releasing the font faces.
+- Call `scene.layout()` (or `layout_tracks([...])`) to get exact placed line, syllable, and glyph positions and display intervals from Rust.
+- Append custom `VectorPath` (`PathDraw`), `TextDraw`, `DrawGradient`, `Extrusion`, or `Group` entries onto the same `Scene`.
+- Use `sample_keyframes(fn, start, end, fps=60.0)` to convert any Python curve function into declarative keyframes without runtime callbacks.

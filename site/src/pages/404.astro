@@ -1,32 +1,17 @@
 ---
-const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import {url} from "../lib/i18n";
 ---
-
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex" />
-    <title>Page not found · kara-templater</title>
-  </head>
-  <body>
-    <main>
-      <h1>Page not found <span lang="zh-CN">· 页面未找到</span></h1>
-      <ul>
-        <li><a href={`${base}/`}>English documentation</a></li>
-        <li lang="zh-CN"><a href={`${base}/zh-cn/`}>简体中文文档</a></li>
-      </ul>
-    </main>
-  </body>
-</html>
-
-<style>
-  body {
-    max-width: 52rem;
-    margin: 4rem auto;
-    padding-inline: 1rem;
-    font-family: system-ui, sans-serif;
-    color-scheme: light dark;
-  }
-</style>
+<StarlightPage frontmatter={{title: "404 · Page not found", template: "splash", pagefind: false}}>
+	<div class="not-found">
+		<p class="gallery-lede">
+			The page you requested may have moved. / 你访问的页面可能已经移动或更名。
+		</p>
+		<div class="not-found-links">
+			<a class="cta-primary" href={url("getting-started/", "en")}>Quickstart</a>
+			<a class="cta-secondary" href={url("gallery/", "en")}>Effect gallery</a>
+			<a class="cta-secondary" href={url("", "zh-cn")}>中文首页</a>
+			<a class="cta-secondary" href={url("gallery/", "zh-cn")}>特效画廊</a>
+		</div>
+	</div>
+</StarlightPage>

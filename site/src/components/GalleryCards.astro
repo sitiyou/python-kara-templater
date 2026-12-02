@@ -1,0 +1,52 @@
+---
+import {localizeDemo, previewUrl, recipes, url} from "../lib/gallery";
+import {getUi, type Locale} from "../lib/i18n";
+import CardPreview from "./CardPreview.astro";
+import PreviewGrid from "./PreviewGrid.astro";
+
+interface Props {
+	locale?: Locale;
+}
+
+const {locale = "en"} = Astro.props;
+const ui = getUi(locale);
+const localized = recipes.map((demo) => localizeDemo(demo, locale));
+
+const categoryMap = new Map<string, {label: string; count: number}>();
+for (const demo of localized) {
+	const existing = categoryMap.get(demo.rawCategory);
+	if (existing) existing.count += 1;
+	else categoryMap.set(demo.rawCategory, {label: demo.category, count: 1});
+}
+const categories = [
+	{key: "All", label: ui.gallery.allFilter, count: localized.length},
+	...[...categoryMap.entries()].map(([key, info]) => ({key, ...info})),
+];
+---
+
+<PreviewGrid locale={locale}>
+	<div slot="navigation" class="gallery-filters" role="group" aria-label={ui.gallery.filterAria} hidden>
+		{categories.map((category) => (
+			<button
+				type="button"
+				aria-pressed={category.key === "All"}
+				data-filter={category.key}
+			>
+				<span>{category.label}</span>
+				<span class="filter-count">{category.count}</span>
+			</button>
+		))}
+	</div>
+	<div class="gallery-grid">
+		{localized.map((demo) => (
+			<article class="gallery-card" data-category={demo.rawCategory} style={`--sample-accent:${demo.accent}`}>
+				<CardPreview folder={previewUrl(demo)} title={demo.title} locale={locale} />
+				<div class="gallery-caption">
+					<span class="gallery-category">{demo.category}</span>
+					<h2><a href={url(`gallery/${demo.id}/`, locale)}>{demo.title}</a></h2>
+					<p>{demo.summary}</p>
+				</div>
+			</article>
+		))}
+	</div>
+</PreviewGrid>

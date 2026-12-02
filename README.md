@@ -1,16 +1,36 @@
 # kara-templater v2.0
 
-Compile timed ASS or structured lyrics into standalone libplacebo Hooks.
-The Python API composes vocal tracks, vector graphics, and WGSL effects.
-The same Rust compiler runs on desktop and in WebAssembly.
+A single-path, pure-Rust karaoke shader engine with a thin, strongly typed Python API and WebAssembly runtime.
 
-From a source checkout with the library installed:
+`kara-templater` compiles timed ASS karaoke tracks, declarative vector graphics, and custom WGSL shaders directly into standalone `libplacebo` `.hook` files for `mpv`, FFmpeg, and Vulkan/WebGL renderers—with **zero C++ code** and **zero C font library dependencies** (`libfreetype`, `libharfbuzz`, `libfribidi`, `libfontconfig`).
+
+## Quick start
+
+```python
+from kara_templater import Color, Document, Scene, Track, WipeHighlight
+
+doc = Document.load("examples/karaoke.ass")
+scene = Scene(width=doc.width, height=doc.height).add(
+    Track(
+        source=doc,
+        font="sans-serif",
+        highlight=WipeHighlight(color=Color.hex("#ff5c8a"), pulse="utopia"),
+    )
+)
+scene.export("build/out.hook")
+```
+
+Or via the CLI:
 
 ```sh
 python -m kara_templater examples/karaoke.ass build/out.hook
-mpv --vo=gpu-next --glsl-shader=build/out.hook video.mkv
 ```
 
-See the [quickstart](docs/getting-started.md) for installation, a Python
-template, FFmpeg rendering, and runnable examples. Browse the
-[documentation index](docs/README.md) or [中文文档](docs/zh-cn/README.md).
+## Documentation
+
+- [Documentation index](docs/README.md) ([中文文档](docs/zh-cn/README.md))
+- [Getting started](docs/getting-started.md)
+- [Karaoke effects guide](docs/guides/effects.md)
+- [WGSL shaders & custom extensions](docs/guides/wgsl-and-extensions.md)
+- [API reference](docs/reference/README.md)
+- [Contributing & architecture](docs/contributing/README.md)

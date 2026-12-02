@@ -1,100 +1,54 @@
 # Getting started
 
-## Install
+## Build and install
 
-Use Python 3.12 or later. A prebuilt wheel for your platform includes the
-desktop library and WebAssembly assets. To build from a checkout, install the
-toolchain in [development setup](contributing/setup.md), then run this command
-from the repository root:
+Build the pure-Rust native library (`libkara_core.so` / `kara_core.dll` / `libkara_core.dylib`) into your environment:
 
 ```sh
 python -m pip install .
 ```
 
-The commands below use files from the checkout. Use your own timed ASS file
-in place of `examples/karaoke.ass` when compiling a song.
-
-## Compile a Hook
+For editable development builds:
 
 ```sh
-python -m kara_templater examples/karaoke.ass build/out.hook
+python setup.py build_ext --inplace
 ```
 
-Use `--help` to see the preset options, or pass `--effect examples/basic_wipe.py`
-to use a Python template. Effect scripts expose `build(document) -> Scene`.
-Use `--resources` with an output directory to export unpacked renderer
-resources. ASS provides lyric input in v2.0. Output is a Hook or renderer resources.
+See [development setup](contributing/setup.md) for Rust toolchain prerequisites.
 
-The equivalent building blocks in Python are `Document`, `Track`, and `Scene`:
+## Compile your first Hook
 
 ```python
 from kara_templater import Color, Document, Scene, Track, WipeHighlight
 
 doc = Document.load("examples/karaoke.ass")
 Scene(width=doc.width, height=doc.height).add(
-    Track(source=doc, highlight=WipeHighlight(color=Color.hex("#ff5c8a")))
+    Track(
+        source=doc,
+        font="sans-serif",
+        highlight=WipeHighlight(color=Color.hex("#ff5c8a")),
+    )
 ).export("build/out.hook")
 ```
 
-For in-memory lyrics, use [`Document.from_lyrics` and `LyricSource`](reference/documents.md).
-See the [fonts reference](reference/fonts.md) for choosing or registering faces
-that cover both the lyric and ruby scripts.
-
-## Play or render a Hook
+Play the generated Hook in `mpv`:
 
 ```sh
-mpv --vo=gpu-next --glsl-shader=build/out.hook video.mkv
+mpv --glsl-shader=build/out.hook video.mkv
 ```
 
-For FFmpeg, use a build with the `libplacebo` filter and a working Vulkan driver.
-This example assumes the input video has a constant rate of 24 fps:
+Or composite it with FFmpeg `libplacebo` (works out of the box thanks to `Scene`'s default `fps=60.0`):
 
 ```sh
-python -m kara_templater examples/karaoke.ass build/out.hook --fps 24
 ffmpeg -init_hw_device vulkan=vk -filter_hw_device vk -i video.mkv \
   -vf "format=rgba,hwupload,libplacebo=custom_shader_path=build/out.hook,hwdownload,format=rgba" \
   out.mp4
 ```
 
-Hooks use presentation timestamps when the renderer supplies them. For a
-renderer that supplies only frame numbers, set `--fps` or `Scene(fps=...)`
-to the actual constant frame rate. The fallback defaults to 60 fps.
+## Runnable examples
 
-## Run the examples
-
-Run `python examples/basic_wipe.py` from the checkout root after installing the
-package. All scripts below write under `build/`.
-
-| Script | Demonstrates |
-| --- | --- |
-| [basic_wipe.py](../examples/basic_wipe.py) | Sweep, scanline, glow, double outline, gradient, and transitions |
-| [bilingual_tracks.py](../examples/bilingual_tracks.py) | Two tracks sharing one lyric source in top and bottom regions |
-| [wgsl_material.py](../examples/wgsl_material.py) | Layout-driven ornaments with WGSL paint and motion |
-| [vertical_and_extrusion.py](../examples/vertical_and_extrusion.py) | Vertical lyrics, an extruded title, and sampled keyframes |
-| [prepared_preview.py](../examples/prepared_preview.py) | Export multiple Hook windows from a single prepared scene |
-| [path_transform.py](../examples/path_transform.py) | Continuous circle → square → star morph in a standalone Hook |
-| [text_transform.py](../examples/text_transform.py) | Morph the individual glyphs of two Chinese phrases using Noto Serif CJK SC |
-
-## Morph two vector paths
-
-Add a `Transform` for the interval during which the outline changes. Its endpoints
-can be inline `VectorPath` objects or names registered with `scene.register_path()`.
-
-```python
-from kara_templater import Scene, Transform, Vec2, VectorPath
-
-scene = Scene(width=640, height=360)
-scene.add(Transform(VectorPath.circle(90), VectorPath.rectangle(180, 180),
-                    start=0, end=1.5, position=Vec2(320, 180)))
-scene.export("build/morph.hook")
-```
-
-Use closed, filled contours. The compiler pairs subpaths in declaration order
-and subdivides corresponding cubic curves to a common segment count. It keeps
-the original first anchors and winding. Additional subpaths grow from or shrink
-to the last anchor on the shorter side. The Hook interpolates corresponding
-points at playback time. Geometry storage is independent of duration and frame rate.
-
-Use `VectorPath.from_text(text, font, size=...)` to shape a run with a single
-font. For a character-by-character morph, pair each glyph explicitly, as in
-the text example. A `PathDraw` before or after the transform holds an endpoint.
+- [basic_wipe.py](../examples/basic_wipe.py) — wipe highlight, scanline, glow, double outline, and gradient.
+- [bilingual_tracks.py](../examples/bilingual_tracks.py) — two coordinated vocal tracks in top/bottom regions.
+- [wgsl_material.py](../examples/wgsl_material.py) — layout-driven ornaments using custom WGSL `ShaderPaint` + `ShaderMotion`.
+- [vertical_and_extrusion.py](../examples/vertical_and_extrusion.py) — vertical track, 3D `Extrusion`, `DrawGradient`, and `sample_keyframes`.
+- [prepared_preview.py](../examples/prepared_preview.py) — snapshot once with `PreparedScene` and export multiple time windows.
