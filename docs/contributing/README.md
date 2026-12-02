@@ -10,7 +10,6 @@ Install the package and check tools using [Set up a development environment](set
 uv run ruff check .
 uv run ty check
 uv run python -m pytest
-uv run python -m tools.check_scene_types
 uv run python -m tools.check_docs
 ```
 
@@ -22,7 +21,7 @@ When you change an effect or rendering path, export a short representative lyric
 
 | Goal | Guide |
 | --- | --- |
-| Install Python, C++, Rust, and font prerequisites | [Set up a development environment](setup.md) |
+| Install Python, Rust, and font prerequisites | [Set up a development environment](setup.md) |
 | Find where lyrics, scenes, and exporters live | [Architecture](architecture.md) |
 | Run checks, tests, reference generation, and previews | [Checks and documentation](checks.md) |
 | Write bilingual docs, add gallery demos, and build the site | [Write and build the documentation site](documentation-site.md) |

@@ -16,6 +16,8 @@ recursive-include vendor/runtime-licenses *
 include THIRD_PARTY.md
 recursive-include examples *.ass *.py
 include skills/kara-templater/SKILL.md
-recursive-include docs *.md
+recursive-include docs *.md *.toml
+recursive-include docs/examples/assets *.gif *.png *.jpg
+include site/src/lib/compiler.worker.js
 prune .dev
 prune build

@@ -10,23 +10,15 @@ interface Props {
 const {locale} = Astro.props;
 const ui = getUi(locale);
 
-const sampleCode = `from kara_templater import (
-    Color, Document, KaraokeEffects, Layout, Line, Style, Track, Vec2, build_lyric_scene,
-)
+const sampleCode = `from kara_templater import Color, Document, Scene, Track, WipeHighlight
 
-song = Document.create(
-    width=640, height=360,
-    styles=(Style(fontsize=72, bold=True, outline=3, shadow=0),),
+song = Document.load("examples/karaoke.ass")
+lead = Track(
+    source=song,
+    highlight=WipeHighlight(color=Color.hex("#FFE09A"), reading_units=True),
 )
-song.records.append(
-    Line(start_time=0, end_time=3000, text=r"{\\k90}星|ほし{\\k45}に{\\k165}届け|とどけ")
-)
-gold = KaraokeEffects.duotone(
-    before_fill=Color.hex("#281C26"), after_fill=Color.hex("#FFE09A"),
-)
-vocal = Track(id="vocal", layout=Layout(position=Vec2(80, 180)), effects=(gold,))
-scene = build_lyric_scene(song, tracks=(vocal,))
-scene.preview()`;
+scene = Scene(width=song.width, height=song.height).add(lead)
+scene.export("build/chorus.hook")`;
 ---
 
 <StarlightPage

@@ -10,7 +10,6 @@
 uv run ruff check .
 uv run ty check
 uv run python -m pytest
-uv run python -m tools.check_scene_types
 uv run python -m tools.check_docs
 ```
 
@@ -22,7 +21,7 @@ uv run python -m tools.check_docs
 
 | 目标 | 指南 |
 | --- | --- |
-| 安装 Python、C++、Rust 和字体等前置依赖 | [配置开发环境](setup.md) |
+| 安装 Python、Rust 和字体等前置依赖 | [配置开发环境](setup.md) |
 | 查找歌词、场景与导出器对应的模块 | [架构概览](architecture.md) |
 | 运行检查套件、测试、API 参考生成与视觉预览 | [检查与文档验证](checks.md) |
 | 编写双语文档、添加画廊示例并构建站点 | [编写与构建文档站点](documentation-site.md) |

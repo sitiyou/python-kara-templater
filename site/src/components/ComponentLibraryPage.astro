@@ -46,7 +46,7 @@ const groups = Object.entries(copy.groups).map(([id, label]) => ({
 	hint: copy.groupHints[id],
 	description: copy.groupDetails[id],
 	items: components.filter((entry) => entry.group === id),
-}));
+})).filter(group => group.items.length);
 const unknownGroup = components.find((entry) => !(entry.group in copy.groups));
 if (unknownGroup) throw new Error(`Unknown component group: ${unknownGroup.group}`);
 

@@ -1,4 +1,4 @@
-name: Documentation check
+name: Documentation site
 
 on:
   pull_request:
@@ -12,10 +12,18 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      pages: read
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/configure-pages@v5
+        id: pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      - uses: actions/setup-node@v6
         with:
           node-version: "24"
           cache: npm
@@ -25,7 +33,11 @@ jobs:
           python-version: "3.14"
       - uses: astral-sh/setup-uv@v7
       - name: Install Rust toolchain
-        run: rustup default 1.87.0
+        run: |
+          rustup default 1.87.0
+          rustup target add wasm32-unknown-unknown
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg mesa-vulkan-drivers fonts-dejavu-core fonts-noto-cjk
       - name: Build library and verify documentation
         env:
           KARA_SKIP_WASM: "1"
@@ -34,7 +46,32 @@ jobs:
           uv run --no-sync python -m tools.check_docs
       - name: Build the documentation site
         env:
-          DOCS_BASE: /python-kara-templater/
+          DOCS_BASE: ${{ steps.pages.outcome == 'success' && format('{0}/', steps.pages.outputs.base_path) || format('/{0}/', github.event.repository.name) }}
+          DOCS_SITE: ${{ steps.pages.outputs.origin }}
         run: |
+          uv run --no-sync python -m tools.build_wasm
           npm --prefix site ci
           npm --prefix site run build
+          uv run --no-sync python -m tools.check_docs_site
+          node site/check-previews.mjs
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: build/docs-site/dist
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

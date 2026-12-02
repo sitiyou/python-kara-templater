@@ -1,15 +1,29 @@
 import {defineConfig} from "astro/config";
 import starlight from "@astrojs/starlight";
 
+// Keep bookmarks to v1 chapters useful after the v2 guide reorganization.
+const moved = {
+  "reference/animation": "reference/motion",
+  "reference/text": "v1/reference/text",
+  "reference/native": "v1/reference/native",
+  "reference/particles": "v1/reference/particles",
+  "reference/cues": "v1/reference/cues",
+};
+const base = (process.env.DOCS_BASE || "/").replace(/\/$/, "");
+const redirects = Object.fromEntries(["/", "/zh-cn/"].flatMap(lang =>
+  Object.entries(moved).map(([from, to]) => [lang + from, base + lang + to + "/"])));
+
 export default defineConfig({
   output: "static",
+  redirects,
   site: process.env.DOCS_SITE || "https://sitiyou.github.io",
   base: process.env.DOCS_BASE || "/",
-  publicDir: "../build/docs-site/public",
+  publicDir: "../build/docs-site/assets",
   outDir: "../build/docs-site/dist",
   integrations: [
     starlight({
       title: "kara-templater",
+      description: "Compile timed lyrics and WGSL effects into standalone libplacebo Hooks.",
       favicon: "/favicon.png",
       logo: {src: "./favicon.png"},
       disable404Route: true,
@@ -26,7 +40,6 @@ export default defineConfig({
         Hero: "./src/components/HomeHero.astro",
         PageTitle: "./src/components/PageTitle.astro",
       },
-      description: "Design animated karaoke in Python with WGSL materials, real-time browser previews, and shader exports.",
       social: [
         {
           icon: "github",
@@ -48,9 +61,8 @@ export default defineConfig({
             {label: "Overview", translations: {"zh-CN": "文档总览"}, slug: "guide"},
             {label: "Quickstart", translations: {"zh-CN": "快速上手"}, slug: "getting-started"},
             {label: "Core concepts", translations: {"zh-CN": "核心概念"}, slug: "concepts"},
-            {label: "Effect gallery", translations: {"zh-CN": "特效画廊"}, link: "/gallery/"},
-            {label: "Component library", translations: {"zh-CN": "组件库"}, link: "/components/"},
             {label: "Example scripts", translations: {"zh-CN": "示例脚本"}, slug: "examples"},
+            {label: "Component coverage", translations: {"zh-CN": "组件预览对照"}, slug: "examples/component-coverage"},
           ],
         },
         {
@@ -147,6 +159,12 @@ export default defineConfig({
               slug: "guides/particles",
             },
             {
+              label: "Fast text transitions", translations: {"zh-CN": "快速字形转场"}, slug: "guides/effects",
+            },
+            {
+              label: "WGSL and extensions", translations: {"zh-CN": "WGSL 与扩展"}, slug: "guides/wgsl-and-extensions",
+            },
+            {
               label: "Command line",
               translations: {"zh-CN": "命令行工具"},
               slug: "guides/cli",
@@ -164,8 +182,8 @@ export default defineConfig({
               slug: "output/hook",
             },
             {
-              label: "Export standard ASS",
-              translations: {"zh-CN": "导出标准 ASS"},
+              label: "Deliver timed ASS",
+              translations: {"zh-CN": "交付计时 ASS"},
               slug: "output/ass",
             },
             {
@@ -177,20 +195,17 @@ export default defineConfig({
         },
         {
           label: "Python API",
-          translations: {"zh-CN": "Python API"},
           collapsed: true,
           items: [
-            {label: "API overview", translations: {"zh-CN": "API 总览"}, slug: "reference"},
-            {label: "Documents & lyrics", slug: "reference/documents"},
-            {label: "Tracks & effects", slug: "reference/tracks"},
-            {label: "Text & layout", slug: "reference/text"},
-            {label: "Scenes & compilation", slug: "reference/scenes"},
-            {label: "Animation & timing", slug: "reference/animation"},
-            {label: "Colors & appearance", slug: "reference/paint"},
-            {label: "Geometry & paths", slug: "reference/geometry"},
-            {label: "Lyric cues", slug: "reference/cues"},
-            {label: "Particles & copies", slug: "reference/particles"},
-            {label: "Raster previews", slug: "reference/native"},
+            {label: "API reference", translations: {"zh-CN": "API 参考"}, slug: "reference"},
+            "reference/documents",
+            "reference/tracks",
+            "reference/scenes",
+            "reference/fonts",
+            "reference/paint",
+            "reference/motion",
+            "reference/geometry",
+            "reference/types",
           ],
         },
         {
@@ -210,6 +225,7 @@ export default defineConfig({
             {label: "Releases", translations: {"zh-CN": "发布构建"}, slug: "contributing/releasing"},
           ],
         },
+        {label: "v1.2.2 archive", translations: {"zh-CN": "v1.2.2 旧版文档"}, slug: "v1"},
       ],
     }),
   ],

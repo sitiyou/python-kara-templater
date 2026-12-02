@@ -6,7 +6,7 @@ Author bilingual guides, add gallery and component previews, and build the Astro
 
 English source pages live in `docs/`. Simplified Chinese mirrors them file-for-file in `docs/zh-cn/` with identical relative paths. The generated [API reference](../reference/README.md) (`docs/reference/`) is English-only; Starlight serves English fallback pages under `/zh-cn/reference/`.
 
-`uv run --no-sync python -m tools.check_docs` fails if an English page lacks a Chinese counterpart or vice versa, in addition to checking links, heading anchors, Python snippet syntax, and generated reference freshness.
+`uv run --no-sync python -m tools.check_docs` fails if an English page lacks a Chinese counterpart or vice versa, in addition to checking local link targets and generated reference freshness.
 
 Use relative Markdown links ending in `.md`:
 
@@ -35,7 +35,7 @@ Use GitHub alert syntax for callouts; the site converts them into Starlight asid
 - **Audience**: someone making karaoke subtitles who knows timed ASS (`\k` tags) and basic Python, not necessarily graphics programming.
 - **Style**: second person, imperative, present tense ("Add a `Track`", not "One may add"). Lead with the result, then the code, then what to change; explain *why* only where a reader would otherwise make a mistake.
 - **Clarity**: one idea per paragraph (≤ 4 sentences; sentences ≤ ~25 words). Define terms on first use or link to [Core concepts](../concepts.md). Avoid internal jargon (`lowering`, `frontend`, `provenance`, `semantic`, `contract`, `allocator`) in user-facing pages unless the public API uses the term, and then explain it plainly.
-- **API and defaults**: format public symbols in code font (`Track`, `Scene.export`) and do not capitalize ordinary words for emphasis. Introduce WGSL material authoring, Naga translation, and live preview before naming playback targets. Describe libplacebo where the `.hook` package is used. Keep compatibility limits on [Export standard ASS](../output/ass.md). Omit optional arguments in examples unless the argument is the point. Keep docs independent of specific editors and production workflows.
+- **API and defaults**: format public symbols in code font (`Track`, `Scene.export`) and do not capitalize ordinary words for emphasis. Introduce WGSL material authoring, Naga translation, and live preview before naming playback targets. Describe libplacebo where the `.hook` package is used. Keep compatibility limits on [Deliver timed ASS](../output/ass.md). Omit optional arguments in examples unless the argument is the point. Keep docs independent of specific editors and production workflows.
 - **Formatting**: use tables for options and comparisons, lists for steps, and prose for reasoning. Write descriptive link text (such as "Lay out vocal tracks"), never "here" or "this page".
 
 ### Chinese voice
@@ -80,85 +80,30 @@ Use GitHub alert syntax for callouts; the site converts them into Starlight asid
 
 ## Build and preview locally
 
-You need Node.js 24 (`site/package.json` requires Node `>=22.23.4`), `uv`, the [native build dependencies](setup.md), and [DejaVu Sans](https://dejavu-fonts.github.io/) plus [Noto Sans CJK JP](https://github.com/notofonts/noto-cjk) for gallery previews (`fonts-dejavu-core`, `fonts-dejavu-extra` and `fonts-noto-cjk` on Ubuntu).
-
-Card previews are rendered during the build. Install FFmpeg with `libplacebo`, `libx264` and `libass`, and provide a Vulkan device. The GitHub Actions build uses Mesa's software Vulkan driver.
-
-From the checkout root:
+Install the [development tools](setup.md), Node.js 22.23.4 or later, DejaVu Sans, Noto Sans CJK JP, and FFmpeg with libplacebo, libx264 and Vulkan. The archive uses the Git history at v1.2.2. CI checks out the full history.
 
 ```sh
-uv sync --locked --group checks
 uv run --no-sync python -m tools.check_docs
-npm ci --prefix site
-npm run build --prefix site
+uv run --no-sync python -m tools.build_wasm
+npm --prefix site ci
+npm --prefix site run build
 uv run --no-sync python -m tools.check_docs_site
-npm run preview --prefix site
+npm --prefix site run preview
 ```
 
-Open the URL printed by Astro. To edit Astro components and CSS with live reload, run `npm run dev --prefix site`. Restart the dev server after changing Markdown pages or Python examples so its `predev` hook re-runs `tools.build_docs_site`.
-
-The build writes static output to `build/docs-site/dist/`. Cards use silent video loops with JPEG fallback images. Gallery details use WebGL 2 for scrubbing and editing `PaintInput` values. `tools.check_docs_site` checks rendered Markdown, links and anchors, bilingual cards and media, source downloads, and shader resources.
+The output in `build/docs-site/dist/` is static. Serve that directory locally to check the published layout. Use the dev server for live edits to Astro and CSS. Restart it after changing guides or example scenes to stage them again.
 
 ## Add a combination to the gallery
 
-The gallery presents combinations that work together in rendered output. Use a shared lyric or clock to show how the effects support each other. Check their timing, readability, and transitions in the standalone Hook. Use a component card for an individual effect and a guide example for an API or layout comparison.
-
-Create a self-contained runnable script in `examples/` with a `build()` function that returns a `Scene` and a CLI entry point that exports a standalone Hook.
-
-Add an entry to [gallery.toml](../examples/gallery.toml) with both English fields and a `[demo.zh-cn]` table for Chinese text (`title`, `category`, `summary`, `details`, and optional `labels` matching any `PaintInput` names):
-
-```toml
-[[demo]]
-id = "example-slug"
-components = ["sweep-color", "glow"]
-title = "Short English title"
-category = "Timing"
-summary = "One-sentence card summary."
-details = "Tell the reader which moment to watch."
-source = "example_script.py"
-guide = "guides/karaoke-effects/"
-accent = "#c5a2ff"
-duration = 4.2
-still = 2.6
-
-[demo.labels]
-strength = "Effect strength"
-
-[demo.zh-cn]
-title = "简短中文标题"
-category = "计时"
-summary = "一句话卡片简介。"
-details = "提示读者观察哪个时间点。"
-
-[demo.zh-cn.labels]
-strength = "特效强度"
-```
-
-List the component card IDs in `components`. The site uses this list to include the example in the gallery and link to the individual effects. A guide demo can omit the list and keep its runnable preview page. Choose `still` (in seconds) for the card poster and initial paused frame, and set `duration` to cover the combination. The builder renders the card with FFmpeg and calls `scene.export_resources()` for the interactive WebGL preview. Play the card and scrub the example in the browser after building. See [Play and render a Hook](../output/hook.md).
+Add the scene factory to [component_previews.py](../../examples/component_previews.py) and its gallery registry. In [gallery.toml](../../docs/examples/gallery.toml) give the entry an ID, component IDs, poster time, guide and bilingual descriptions. The builder generates the downloadable script, Hook-rendered card, portable scene and font subset. Check the code and scrub the result in both languages.
 
 ## Add a component
 
-The [component manifest](../examples/components.toml) supplies bilingual labels for every public `KaraokeEffects` preset. The builder takes the preset values from their public types and requires a label for each value.
-
-For a reusable visual component, add an entry with an ID, a category, English and Chinese titles, and a reference anchor. Keep the sample lyric and timing consistent across comparisons and vary one behavior or parameter at a time. Add a case in [component_previews.py](../../examples/component_previews.py), or set `gallery` to reuse an existing clip that demonstrates the same feature. Pick a short playback window and a poster that shows the effect. Use standalone Hook rendering where available. Label evaluator samples and standard ASS previews in the manifest so readers can identify how they were rendered. See [component coverage](../examples/component-coverage.md) for Cue, paint, geometry, and motion examples.
-
-```sh
-uv run python -m examples.component_previews entry-wave-in build/wave.hook
-```
-
-For a local media export, run the same card builder directly from the checkout:
-
-```sh
-uv run --no-sync python -m tools.build_component_library --card entry-wave-in
-```
-
-Omit `--card` for the full catalog or pass `--editable` for cards linked from editable components. The export defaults to `build/component-catalog/previews/`. It contains `components.json` and its referenced JPG/MP4 files. The document build shares the card render cache in `build/component-catalog/cache/`.
+Add one bilingual record to [components.toml](../../docs/examples/components.toml) and a matching build case. Keep the text and its timing the same between variants. Compare the poster with the loop before publishing. See [component coverage](../examples/component-coverage.md).
 
 ## Deploy to GitHub Pages
 
-In the repository's **Settings → Pages**, set the build and deployment source to **GitHub Actions**. The workflow in `.github/workflows/docs.yml` runs `tools.check_docs`, builds the site, and runs `tools.check_docs_site` on every pull request, then publishes `build/docs-site/dist/` on pushes to `main`.
-
-The workflow reads the Pages base path and origin from GitHub so links work on both a project site and a custom domain. To reproduce a project-site base path locally, build and check with `DOCS_BASE=/python-kara-templater`.
+The docs workflow runs on pull requests and checks the static site before publishing pushes to main. Configure GitHub Pages to use Actions. Set `DOCS_BASE=/python-kara-templater/` on both the build and the site check to reproduce a project-site path locally.
 
 ## Next steps
 
