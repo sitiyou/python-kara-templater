@@ -1,6 +1,6 @@
 # Component previews and gallery combinations
 
-Each card isolates a change on shared text and timing. Use the gallery to see which settings work together. The table gives the settings and entry points for each effect.
+Compare related presets on the same lyric or inspect a drawing in its own preview. Use the gallery to see which settings work together. The table gives the settings and entry points for each effect.
 
 ## Compare one component
 
@@ -9,6 +9,8 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 ```
 
 Try another entry or exit on the same letters. Pause on the front to compare band width or softness. Compare ruby with the body at the same note. The [catalogue](../../docs/examples/components.toml) contains the IDs accepted by the preview script.
+
+The settings below include Python arguments such as `enter="wave_in"` and portable scene fields such as `layout.track.transitions.entry`. The [JavaScript example](../output/hook.md#edit-a-track-in-javascript) shows where these fields go inside a track.
 
 ## Entry
 
@@ -27,13 +29,13 @@ Try another entry or exit on the same letters. Pause on the front to compare ban
 | Character shear | [`enter="char_drip"`](../reference/motion.md#transitionpreset) |
 | Tilt and pop | [`enter="tilt_pop"`](../reference/motion.md#transitionpreset) |
 | Spin flip | [`enter="spin_flip"`](../reference/motion.md#transitionpreset) |
-| Particle assembly | [`track.transitions.entry = assemble_in`](../reference/tracks.md#track) |
-| Starburst | [`track.transitions.entry = sparkle`](../reference/tracks.md#track) |
-| Ripples | [`track.transitions.entry = ripple`](../reference/tracks.md#track) |
-| Musical notes | [`track.transitions.entry = note`](../reference/tracks.md#track) |
-| Petals | [`track.transitions.entry = petal`](../reference/tracks.md#track) |
-| Open snowflakes | [`track.transitions.entry = snow`](../reference/tracks.md#track) |
-| Solid snowflakes | [`track.transitions.entry = snow_solid`](../reference/tracks.md#track) |
+| Particle assembly | [`layout.track.transitions.entry = assemble_in`](../reference/tracks.md#track) |
+| Starburst | [`layout.track.transitions.entry = sparkle`](../reference/tracks.md#track) |
+| Ripples | [`layout.track.transitions.entry = ripple`](../reference/tracks.md#track) |
+| Musical notes | [`layout.track.transitions.entry = note`](../reference/tracks.md#track) |
+| Petals | [`layout.track.transitions.entry = petal`](../reference/tracks.md#track) |
+| Open snowflakes | [`layout.track.transitions.entry = snow`](../reference/tracks.md#track) |
+| Solid snowflakes | [`layout.track.transitions.entry = snow_solid`](../reference/tracks.md#track) |
 
 ## Exit
 
@@ -51,13 +53,13 @@ Try another entry or exit on the same letters. Pause on the front to compare ban
 | Spin flip | [`exit="spin_flip"`](../reference/motion.md#transitionpreset) |
 | Radial scatter | [`exit="scatter_out"`](../reference/motion.md#transitionpreset) |
 | Converge | [`exit="converge_out"`](../reference/motion.md#transitionpreset) |
-| Particle dissolve | [`track.transitions.exit = dissolve_out`](../reference/tracks.md#track) |
-| Starburst | [`track.transitions.exit = sparkle`](../reference/tracks.md#track) |
-| Ripples | [`track.transitions.exit = ripple`](../reference/tracks.md#track) |
-| Musical notes | [`track.transitions.exit = note`](../reference/tracks.md#track) |
-| Petals | [`track.transitions.exit = petal`](../reference/tracks.md#track) |
-| Open snowflakes | [`track.transitions.exit = snow`](../reference/tracks.md#track) |
-| Solid snowflakes | [`track.transitions.exit = snow_solid`](../reference/tracks.md#track) |
+| Particle dissolve | [`layout.track.transitions.exit = dissolve_out`](../reference/tracks.md#track) |
+| Starburst | [`layout.track.transitions.exit = sparkle`](../reference/tracks.md#track) |
+| Ripples | [`layout.track.transitions.exit = ripple`](../reference/tracks.md#track) |
+| Musical notes | [`layout.track.transitions.exit = note`](../reference/tracks.md#track) |
+| Petals | [`layout.track.transitions.exit = petal`](../reference/tracks.md#track) |
+| Open snowflakes | [`layout.track.transitions.exit = snow`](../reference/tracks.md#track) |
+| Solid snowflakes | [`layout.track.transitions.exit = snow_solid`](../reference/tracks.md#track) |
 
 ## Highlight
 
@@ -67,7 +69,7 @@ Try another entry or exit on the same letters. Pause on the front to compare ban
 | Change colour at note onset | [`SwitchHighlight`](../reference/tracks.md#switchhighlight) |
 | Utopia | [`pulse="utopia"`](../reference/tracks.md#wipehighlight) |
 | Zoom on held note | [`pulse="zoom"`](../reference/tracks.md#wipehighlight) |
-| Default karaoke recipe | [`Track / WipeHighlight`](../reference/tracks.md#wipehighlight) |
+| Wipe with a note pulse | [`Track / WipeHighlight`](../reference/tracks.md#wipehighlight) |
 | Two-colour fill and outline | [`Track / WipeHighlight`](../reference/tracks.md#wipehighlight) |
 | Outline flash at note onset | [`output.strokeFlash`](../reference/tracks.md#track) |
 | Soft, tinted wipe front | [`WipeHighlight(feather=…)`](../reference/tracks.md#wipehighlight) |
@@ -129,7 +131,7 @@ Try another entry or exit on the same letters. Pause on the front to compare ban
 
 | Card | Setting or type |
 | --- | --- |
-| Sans and serif | [`family`](../reference/tracks.md#track) |
+| Sans and serif | [`Track.font`](../reference/tracks.md#track) |
 | Font size | [`size`](../reference/tracks.md#track) |
 | Regular and bold | [`bold`](../reference/tracks.md#track) |
 | Upright and italic | [`italic`](../reference/tracks.md#track) |
@@ -144,8 +146,8 @@ Try another entry or exit on the same letters. Pause on the front to compare ban
 | Card | Setting or type |
 | --- | --- |
 | Solid-colour scanline | [`Scanline.color`](../reference/tracks.md#scanline) |
-| Narrow and wide bands | [`Scanline.width`](../reference/tracks.md#scanline) |
-| Hard and soft band edges | [`Scanline.softness`](../reference/tracks.md#scanline) |
+| 32 px scanline | [`Scanline.width`](../reference/tracks.md#scanline) |
+| Scanline with an 8 px soft edge | [`Scanline.softness`](../reference/tracks.md#scanline) |
 | Scanline tint strength | [`Scanline.strength`](../reference/tracks.md#scanline) |
 | Feathered wipe edge | [`WipeHighlight.feather`](../reference/tracks.md#wipehighlight) |
 | Tilted sweep front | [`WipeHighlight.angle`](../reference/tracks.md#wipehighlight) |
@@ -167,8 +169,8 @@ Try another entry or exit on the same letters. Pause on the front to compare ban
 | Moving path trail | [`VectorPath / ShaderPaint`](../reference/geometry.md#vectorpath) |
 | Writing stroke by stroke | [`VectorPath / ShaderPaint`](../reference/geometry.md#vectorpath) |
 | Morph between vector silhouettes | [`Transform`](../reference/scenes.md#transform) |
-| Reveal from the centre with a callback | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |
-| Deform a vector path with a callback | [`Transform`](../reference/scenes.md#transform) |
+| Reveal from the centre with a WGSL mask | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |
+| Shear a triangle by morphing its vertices | [`Transform`](../reference/scenes.md#transform) |
 | Reveal through a circular mask | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |
 
 ## Motion
@@ -185,19 +187,19 @@ Try another entry or exit on the same letters. Pause on the front to compare ban
 | Scale pulse around a pivot | [`Motion / Keyframe`](../reference/motion.md#keyframe) |
 | Curved entrance | [`Motion / Keyframe`](../reference/motion.md#keyframe) |
 | Drift, shrink and fade | [`Motion / Keyframe`](../reference/motion.md#keyframe) |
-| Seeded glyph scatter | [`Motion / Keyframe`](../reference/motion.md#keyframe) |
+| Seeded glyph scatter | [`TransitionPreset(exit="scatter_out")`](../reference/motion.md#transitionpreset) |
 | Two-stage position and scale tween | [`Motion / Keyframe`](../reference/motion.md#keyframe) |
 | Motion along a curve | [`Motion / Keyframe`](../reference/motion.md#keyframe) |
 | Sequence fade, jump and release | [`Motion / Keyframe`](../reference/motion.md#keyframe) |
-| Pulse opacity with a callback | [`Motion / Keyframe`](../reference/motion.md#keyframe) |
+| Pulse opacity with sampled keyframes | [`Motion / Keyframe`](../reference/motion.md#keyframe) |
 
 ## Particles
 
 | Card | Setting or type |
 | --- | --- |
-| Particles following the wipe front | [`Track.particles`](../reference/tracks.md#track) |
+| Star bursts at timed glyphs | [`Track.particles`](../reference/tracks.md#track) |
 | Fluttering petals | [`Track.particles`](../reference/tracks.md#track) |
-| Curved ribbon particle | [`VectorPath / ShaderPaint`](../reference/geometry.md#vectorpath) |
+| Moving section of a curved ribbon | [`VectorPath / ShaderPaint`](../reference/geometry.md#vectorpath) |
 | Copies at note onset | [`TextDraw / Motion`](../reference/scenes.md#textdraw) |
 | Copies trailing the original motion | [`TextDraw / Motion`](../reference/scenes.md#textdraw) |
 | Follow another object's path with delay | [`Motion / Keyframe`](../reference/motion.md#keyframe) |

@@ -39,7 +39,7 @@ LengthExpr(
 
 ## `TimeExpr`
 
-Portable duration expression in seconds or musical beats.
+Portable duration expression in seconds or multiples of the current note duration.
 
 ```python
 TimeExpr(
@@ -90,7 +90,7 @@ def seconds(value: 'float') -> 'TimeExpr'
 
 ## `beats`
 
-Express a duration in beats (requires BPM on the Document or Track).
+Multiply the current note duration by the given value.
 
 ```python
 def beats(value: 'float') -> 'TimeExpr'

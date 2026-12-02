@@ -14,7 +14,7 @@
 
 | 想做的效果 | 从这里开始 |
 | --- | --- |
-| 正文与两层描边一起扫色 | [走字与描边](../guides/karaoke-effects.md)，以及下方的 `gradient-outline-wipe` 画廊示例 |
+| 为双重描边的歌词填充扫色 | [走字与描边](../guides/karaoke-effects.md)，以及下方的 `gradient-outline-wipe` 画廊示例 |
 | 分配声部、轮换歌词行、预留倒数 | [设计整曲歌词布局](../tutorials/karaoke-design.md) |
 | 用图标标示起音，或让文字从固定切口滑入 | [计时与入场配方](../tutorials/effect-recipes.md) |
 | 在同一句歌词上比较八种动作 | [动态研究](../tutorials/lyric-studies.md) |
@@ -53,7 +53,7 @@ CLI 把文档传入 `build`。用整曲 ASS 替换示例文件，就能给所有
 
 ### 更多计时与动态脚本
 
-[特效配方](../tutorials/effect-recipes.md) 给出了固定狭缝入场、无扫色起音标记、打字光标和尾字碎裂的写法。[动态研究](../tutorials/lyric-studies.md) 可用于比较这些动作在长音上的表现。
+[特效配方](../tutorials/effect-recipes.md) 给出了固定狭缝入场、无扫色起音标记、打字光标和尾字碎裂的写法。[动态研究](../tutorials/lyric-studies.md) 可用于比较脉冲、散开和残影在长音上的表现。
 
 ## 倒数与提示
 

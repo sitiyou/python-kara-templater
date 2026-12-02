@@ -29,7 +29,7 @@ Compare one quick note with the held ending. For emphasis, use a highlight pulse
 
 ## Copies, staggered exits, and reveal-only text
 
-To reveal text as it is sung, give the track a transparent waiting fill and a visible sung fill. Set waiting outline and shadow alpha to zero too if the letter must be completely hidden. For echoes, keep the original on its baseline and animate a translucent copy. [Particles and echoes](../guides/particles.md)
+To reveal text as it is sung, give the track a transparent waiting fill and a visible sung fill. To hide the entire letter, also give the waiting outline and shadow a transparent colour, such as `Color.hex("#00000000")`. For echoes, keep the original on its baseline and animate a translucent copy. [Particles and echoes](../guides/particles.md)
 
 ## Independent ornament and text clocks
 

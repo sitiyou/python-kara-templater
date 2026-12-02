@@ -12,7 +12,7 @@ lead = Track(source=song, highlight=WipeHighlight(color=Color.hex("#68d8ff")),
 scene = Scene(width=song.width, height=song.height).add(lead)
 ```
 
-Try `ripple` for rings, `petal` for falling petals or `snow` for flakes. The default size is 0.4 of the glyph em. The optional `rate` selects emissions per second of sung time. Start with the default onset schedule to hear how short syllables and held vowels differ.
+Try `ripple` for rings, `petal` for falling petals or `snow` for flakes. The default size is 0.4 of the glyph em. For stars and petals, `rate` scales the number emitted at onset by the note duration. Rings use a fixed stagger. Compare the burst on a short syllable with one on a held vowel.
 
 ## Build a separate ornament
 
@@ -29,17 +29,16 @@ This star exists for 0.6 seconds. Anchor its position and birth to a measured ly
 Use a second `TextDraw` with a short window, an offset and fading opacity for an onset echo. Put it behind the main draw if the original letter should stay sharp. A delayed copy of animated text also needs a delayed motion clock. Compare the stationary and moving layers at the same instant.
 
 ```sh
-python -m examples.component_previews sweep-particles build/stars.hook
+python -m examples.component_previews lyric-echo build/echo.hook
 ```
 
 ## Follow objects and create historical copies
 
-For a delayed echo, evaluate the same path a little earlier than the leading copy. For a rigid offset, put both draws in one moving group. On a bend, the first technique traces the path while the second keeps the follower at a fixed displacement from the leader. Compare the two-object and trail previews with the same cubic curve.
+For a delayed echo, evaluate the same path a little earlier than the leading copy. For a rigid offset, give both draws the same translation motion and offset their starting positions. On a bend, the first technique traces the path while the second keeps the follower at a fixed displacement from the leader. Compare the two-object and trail previews with the same cubic curve.
 
 ```sh
 python -m examples.component_previews follow-object build/follower.hook
 python -m examples.component_previews trail-path build/trail.hook
-python -m examples.component_previews lyric-echo build/echo.hook
 ```
 
 ## Next steps

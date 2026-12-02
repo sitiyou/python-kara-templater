@@ -77,7 +77,6 @@ export interface UiStrings {
     matches: string;
     noMatches: string;
     sampled: string;
-    assPreview: string;
     reference: string;
     componentSource: string;
     galleryExample: string;
@@ -138,14 +137,14 @@ export function getUi(locale: Locale): UiStrings {
             step: "01",
             symbol: "Document",
             title: "导入带时间轴的歌词",
-            body: "读取含 \\k 计时与注音标记的 ASS 文件，保留精确音节边界与来源位置。",
+            body: "读取含 \\k 计时与注音标记的 ASS 文件，按字幕中的时长安排音节。",
             href: url("guides/documents/", locale),
           },
           {
             step: "02",
             symbol: "Track",
             title: "编排声部与排版",
-            body: "为主唱、和声与倒数提示分配独立轨道、字体度量与振假名间距。",
+            body: "分别放置主唱与和声，再用轨道字体度量对齐注音和倒数提示。",
             href: url("guides/tracks/", locale),
           },
           {
@@ -165,12 +164,12 @@ export function getUi(locale: Locale): UiStrings {
         ],
         codeEyebrow: "极简模板",
         codeTitle: "带注音的双色走字",
-        codeBody: "常用卡拉 OK 行为均内置合理默认值：字体度量、振假名对齐与音节边界自动计算，只需专注于色彩、节奏与版式。",
+        codeBody: "走字使用歌词文件中的音节时间。排版器测量正文和注音的宽度，让两者按同一段时间扫色。",
         codeAction: "查看完整快速上手",
         codeFeatures: [
           {label: "自动度量", detail: "原生文本整形计算每个音节与振假名的准确像素范围。"},
           {label: "浏览器实时预览", detail: "在画廊中播放场景，拖动时间轴比较每一帧。"},
-          {label: "无损复现", detail: "按时间戳纯函数求值，拖拽进度条与连续播放完全一致。"},
+          {label: "按时间定位", detail: "拖到指定时间，对照同一音节的扫色进度。"},
         ],
         pathsEyebrow: "按目标阅读",
         pathsTitle: "接下来你想做什么？",
@@ -196,7 +195,7 @@ export function getUi(locale: Locale): UiStrings {
           {
             badge: "参考",
             title: "查阅 Python API 签名",
-            body: "按模块与字母检索所有公开类、函数、字段类型与默认值（英文参考）。",
+            body: "按主题查看公开 API 的构造参数、方法签名和默认值（英文参考）。",
             href: url("reference/", locale),
           },
         ],
@@ -222,7 +221,7 @@ export function getUi(locale: Locale): UiStrings {
       },
       components: {
         title: "组件库",
-        description: "按类别预览内置预设和可组合的 Python 组件。入场、退场、走字和装饰使用同一句带时间轴的歌词，方便对比。",
+        description: "按类别预览内置预设和可组合的 Python 组件。同一组入退场预设复用计时歌词，方便对比动作。",
         navigation: "选择组件类别",
         groups: {
           entry: "入场",
@@ -260,7 +259,6 @@ export function getUi(locale: Locale): UiStrings {
         matches: "找到 {count} 个组件",
         noMatches: "没有找到匹配的组件。",
         sampled: "逐帧求值预览",
-        assPreview: "标准 ASS 预览",
         reference: "API 参考",
         componentSource: "下载预设与组件示例",
         galleryExample: "运行示例",
@@ -352,7 +350,7 @@ export function getUi(locale: Locale): UiStrings {
       codeFeatures: [
         {label: "Native glyph metrics", detail: "Measures real shaped advances for CJK, Latin, and ruby readings."},
         {label: "Live browser preview", detail: "Play and scrub a gallery scene directly in your browser."},
-        {label: "Seek-safe evaluation", detail: "Pure timestamp evaluation keeps scrubbing identical to continuous playback."},
+        {label: "Seek-safe evaluation", detail: "Seek to a timestamp to inspect the wipe on a particular syllable."},
       ],
       pathsEyebrow: "Explore the docs",
       pathsTitle: "Pick where to start",
@@ -378,7 +376,7 @@ export function getUi(locale: Locale): UiStrings {
         {
           badge: "Reference",
           title: "Look up the Python API",
-          body: "Browse every public class, function, field type, and default grouped by topic.",
+          body: "Browse public constructors, method signatures and defaults by topic.",
           href: url("reference/", locale),
         },
       ],
@@ -404,7 +402,7 @@ export function getUi(locale: Locale): UiStrings {
     },
     components: {
       title: "Component library",
-      description: "Browse built-in presets and reusable Python components. Entrances, exits, highlights, and timing ornaments use the same timed lyric for comparison.",
+      description: "Browse built-in presets and reusable Python components. Compare entrance and exit presets on a shared timed lyric.",
       navigation: "Choose a component category",
       groups: {
         entry: "Entrances",
@@ -442,7 +440,6 @@ export function getUi(locale: Locale): UiStrings {
       matches: "{count} matching components",
       noMatches: "No matching components.",
       sampled: "Frame-sampled preview",
-      assPreview: "Standard ASS preview",
       reference: "API reference",
       componentSource: "Download presets and component examples",
       galleryExample: "Runnable example",

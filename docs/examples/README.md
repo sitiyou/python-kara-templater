@@ -14,7 +14,7 @@ Choose a template by the effect you want, then run its command from the reposito
 
 | Visual goal | Where to start |
 | --- | --- |
-| Sweep the face and both outlines together | [Outline and fill](../guides/karaoke-effects.md) and the `gradient-outline-wipe` gallery example below |
+| Sweep the fill of a lyric with two outlines | [Outline and fill](../guides/karaoke-effects.md) and the `gradient-outline-wipe` gallery example below |
 | Coordinate singers, alternating rows and pickups | [Design a song layout](../tutorials/karaoke-design.md) |
 | Mark attacks with a symbol or reveal letters through a fixed cut | [Timing and entrance recipes](../tutorials/effect-recipes.md) |
 | Compare eight approaches on identical lyrics | [Motion studies](../tutorials/lyric-studies.md) |
@@ -53,7 +53,7 @@ At each onset, switch the whole syllable to amber and move a diamond to its meas
 
 ### More timing and motion scripts
 
-[Effect recipes](../tutorials/effect-recipes.md) includes a screen-space slit reveal, an onset marker without a wipe, a typewriter caret and a final glyph that breaks into bands. [Motion studies](../tutorials/lyric-studies.md) compares how these choices read on held notes.
+[Effect recipes](../tutorials/effect-recipes.md) includes a screen-space slit reveal, an onset marker without a wipe, a typewriter caret and a final glyph that breaks into bands. [Motion studies](../tutorials/lyric-studies.md) compares pulses, scatter, and echoes on held notes.
 
 ## Count-ins and cues
 

@@ -3,7 +3,7 @@
 从源码构建需要 Python 3.12 或更高版本、Rust 1.87 或更高版本，以及平台链接器。
 Linux 上安装 C 工具链，Windows 上安装包含 C++ 工作负载的 Visual Studio Build
 Tools，macOS 上安装 Xcode Command Line Tools。运行多语言示例和测试需要
-DejaVu Sans 和 Noto Sans CJK。Rust 编译器负责字体查找与整形，无需外部 C 字体库。
+DejaVu Sans 和 Noto Sans CJK。项目的 Rust 核心负责字体查找与整形，无需外部 C 字体库。
 
 在仓库根目录添加 WebAssembly 目标，并以可编辑方式安装项目和检查依赖：
 

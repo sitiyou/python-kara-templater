@@ -80,7 +80,7 @@ class LyricUnit:
 
 @dataclass(frozen=True, slots=True)
 class LyricCue:
-    """Inline cue marker attached to a structured lyric line."""
+    """Cue marker on a structured lyric line with independent placement by default."""
 
     id: str
     preset: str

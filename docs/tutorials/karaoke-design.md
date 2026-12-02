@@ -44,7 +44,7 @@ scene.export("build/song-layout.hook")
 
 ## Add a rhythmic count-in
 
-The lead starts at 1.0 s, so this cue starts at zero and finishes at the first sung note. To reuse the design on an ASS song, put the marker in the appropriate line and keep the same preset name in the template. [Cue syntax](../guides/text-and-cues.md)
+The lead starts at 1.0 s, so this cue starts at zero and finishes at the onset of the first sung note. To reuse the design on an ASS song, put the marker in the appropriate line and keep the same preset name in the template. [Cue syntax](../guides/text-and-cues.md)
 
 ## Put the whole song together
 

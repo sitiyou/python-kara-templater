@@ -47,7 +47,6 @@
 
 - [预览与导出](output/README.md)
 - [播放与渲染 Hook](output/hook.md)
-- [随 Hook 交付计时 ASS](output/ass.md)
 - [故障排查](output/troubleshooting.md)
 - [参与贡献](contributing/README.md)
 

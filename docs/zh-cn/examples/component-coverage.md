@@ -1,6 +1,6 @@
 # 组件预览与画廊搭配
 
-组件卡片在相同文字和时间上单独展示一项改动。画廊可以观察多项设置搭配后的效果。下表列出每项效果对应的参数与类型。
+可以在同一句歌词上对比同组预设，也可以单独查看某个图形的效果。画廊可以观察多项设置搭配后的效果。下表列出每项效果对应的参数与类型。
 
 ## 对比单个组件
 
@@ -9,6 +9,8 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 ```
 
 保持文字不变再切换入场或退场。比较带宽和柔度时停在同一走字位置，比较注音时选同一个音节。[组件清单](../../../docs/examples/components.toml) 列出了预览脚本可接受的 ID。
+
+下表既有 `enter="wave_in"` 等 Python 参数，也有 `layout.track.transitions.entry` 等便携场景字段。[JavaScript 示例](../output/hook.md#在-javascript-中调整轨道)演示了这些字段在轨道中的位置。
 
 ## 入场
 
@@ -27,13 +29,13 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 逐字倾斜 | [`enter="char_drip"`](../../reference/motion.md#transitionpreset) |
 | 倾斜弹入 | [`enter="tilt_pop"`](../../reference/motion.md#transitionpreset) |
 | 旋转翻转 | [`enter="spin_flip"`](../../reference/motion.md#transitionpreset) |
-| 粒子聚合 | [`track.transitions.entry = assemble_in`](../../reference/tracks.md#track) |
-| 星光迸发 | [`track.transitions.entry = sparkle`](../../reference/tracks.md#track) |
-| 涟漪 | [`track.transitions.entry = ripple`](../../reference/tracks.md#track) |
-| 音符 | [`track.transitions.entry = note`](../../reference/tracks.md#track) |
-| 花瓣 | [`track.transitions.entry = petal`](../../reference/tracks.md#track) |
-| 镂空雪花 | [`track.transitions.entry = snow`](../../reference/tracks.md#track) |
-| 实心雪花 | [`track.transitions.entry = snow_solid`](../../reference/tracks.md#track) |
+| 粒子聚合 | [`layout.track.transitions.entry = assemble_in`](../../reference/tracks.md#track) |
+| 星光迸发 | [`layout.track.transitions.entry = sparkle`](../../reference/tracks.md#track) |
+| 涟漪 | [`layout.track.transitions.entry = ripple`](../../reference/tracks.md#track) |
+| 音符 | [`layout.track.transitions.entry = note`](../../reference/tracks.md#track) |
+| 花瓣 | [`layout.track.transitions.entry = petal`](../../reference/tracks.md#track) |
+| 镂空雪花 | [`layout.track.transitions.entry = snow`](../../reference/tracks.md#track) |
+| 实心雪花 | [`layout.track.transitions.entry = snow_solid`](../../reference/tracks.md#track) |
 
 ## 退场
 
@@ -51,13 +53,13 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 旋转翻转 | [`exit="spin_flip"`](../../reference/motion.md#transitionpreset) |
 | 径向散开 | [`exit="scatter_out"`](../../reference/motion.md#transitionpreset) |
 | 向中心合拢 | [`exit="converge_out"`](../../reference/motion.md#transitionpreset) |
-| 粒子消散 | [`track.transitions.exit = dissolve_out`](../../reference/tracks.md#track) |
-| 星光迸发 | [`track.transitions.exit = sparkle`](../../reference/tracks.md#track) |
-| 涟漪 | [`track.transitions.exit = ripple`](../../reference/tracks.md#track) |
-| 音符 | [`track.transitions.exit = note`](../../reference/tracks.md#track) |
-| 花瓣 | [`track.transitions.exit = petal`](../../reference/tracks.md#track) |
-| 镂空雪花 | [`track.transitions.exit = snow`](../../reference/tracks.md#track) |
-| 实心雪花 | [`track.transitions.exit = snow_solid`](../../reference/tracks.md#track) |
+| 粒子消散 | [`layout.track.transitions.exit = dissolve_out`](../../reference/tracks.md#track) |
+| 星光迸发 | [`layout.track.transitions.exit = sparkle`](../../reference/tracks.md#track) |
+| 涟漪 | [`layout.track.transitions.exit = ripple`](../../reference/tracks.md#track) |
+| 音符 | [`layout.track.transitions.exit = note`](../../reference/tracks.md#track) |
+| 花瓣 | [`layout.track.transitions.exit = petal`](../../reference/tracks.md#track) |
+| 镂空雪花 | [`layout.track.transitions.exit = snow`](../../reference/tracks.md#track) |
+| 实心雪花 | [`layout.track.transitions.exit = snow_solid`](../../reference/tracks.md#track) |
 
 ## 高亮
 
@@ -67,7 +69,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 起音时整音节换色 | [`SwitchHighlight`](../../reference/tracks.md#switchhighlight) |
 | Utopia | [`pulse="utopia"`](../../reference/tracks.md#wipehighlight) |
 | 长音渐进缩放 | [`pulse="zoom"`](../../reference/tracks.md#wipehighlight) |
-| 默认卡拉 OK 预设 | [`Track / WipeHighlight`](../../reference/tracks.md#wipehighlight) |
+| 带起音脉冲的走字 | [`Track / WipeHighlight`](../../reference/tracks.md#wipehighlight) |
 | 填充与描边双色走字 | [`Track / WipeHighlight`](../../reference/tracks.md#wipehighlight) |
 | 起音时描边闪光 | [`output.strokeFlash`](../../reference/tracks.md#track) |
 | 带边缘染色的羽化走字 | [`WipeHighlight(feather=…)`](../../reference/tracks.md#wipehighlight) |
@@ -129,7 +131,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 
 | 卡片 | 参数或类型 |
 | --- | --- |
-| 无衬线与衬线字体 | [`family`](../../reference/tracks.md#track) |
+| 无衬线与衬线字体 | [`Track.font`](../../reference/tracks.md#track) |
 | 字号 | [`size`](../../reference/tracks.md#track) |
 | 常规字重与粗体 | [`bold`](../../reference/tracks.md#track) |
 | 正体与斜体 | [`italic`](../../reference/tracks.md#track) |
@@ -144,8 +146,8 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 卡片 | 参数或类型 |
 | --- | --- |
 | 单色扫描线 | [`Scanline.color`](../../reference/tracks.md#scanline) |
-| 窄色带与宽色带 | [`Scanline.width`](../../reference/tracks.md#scanline) |
-| 扫描线硬边与柔边 | [`Scanline.softness`](../../reference/tracks.md#scanline) |
+| 32 px 宽的扫描线 | [`Scanline.width`](../../reference/tracks.md#scanline) |
+| 带 8 px 柔边的扫描线 | [`Scanline.softness`](../../reference/tracks.md#scanline) |
 | 扫描线着色强度 | [`Scanline.strength`](../../reference/tracks.md#scanline) |
 | 羽化走字前沿 | [`WipeHighlight.feather`](../../reference/tracks.md#wipehighlight) |
 | 倾斜的走字前沿 | [`WipeHighlight.angle`](../../reference/tracks.md#wipehighlight) |
@@ -167,8 +169,8 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 沿路径行进的拖尾 | [`VectorPath / ShaderPaint`](../../reference/geometry.md#vectorpath) |
 | 按笔顺逐笔书写 | [`VectorPath / ShaderPaint`](../../reference/geometry.md#vectorpath) |
 | 矢量轮廓之间的变形 | [`Transform`](../../reference/scenes.md#transform) |
-| 用回调让文字从中间显现 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |
-| 用回调改变矢量路径的形状 | [`Transform`](../../reference/scenes.md#transform) |
+| 用 WGSL 遮罩从中央显现 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |
+| 对三角形的顶点做剪切形变 | [`Transform`](../../reference/scenes.md#transform) |
 | 用圆形遮罩露出文字 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |
 
 ## 动作
@@ -185,19 +187,19 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 绕支点缩放弹动 | [`Motion / Keyframe`](../../reference/motion.md#keyframe) |
 | 沿曲线入场 | [`Motion / Keyframe`](../../reference/motion.md#keyframe) |
 | 漂移、缩小并淡出 | [`Motion / Keyframe`](../../reference/motion.md#keyframe) |
-| 逐字散开，轨迹可复现 | [`Motion / Keyframe`](../../reference/motion.md#keyframe) |
+| 逐字散开，轨迹可复现 | [`TransitionPreset(exit="scatter_out")`](../../reference/motion.md#transitionpreset) |
 | 位置与缩放的双阶段补间 | [`Motion / Keyframe`](../../reference/motion.md#keyframe) |
 | 沿曲线路径移动 | [`Motion / Keyframe`](../../reference/motion.md#keyframe) |
 | 依次淡入、跳起、淡出 | [`Motion / Keyframe`](../../reference/motion.md#keyframe) |
-| 用回调实现透明度脉冲 | [`Motion / Keyframe`](../../reference/motion.md#keyframe) |
+| 用采样关键帧改变透明度 | [`Motion / Keyframe`](../../reference/motion.md#keyframe) |
 
 ## 粒子与残影
 
 | 卡片 | 参数或类型 |
 | --- | --- |
-| 跟随走字前沿的星光粒子 | [`Track.particles`](../../reference/tracks.md#track) |
+| 字形起音处的星光 | [`Track.particles`](../../reference/tracks.md#track) |
 | 翻转飘落的花瓣 | [`Track.particles`](../../reference/tracks.md#track) |
-| 弧形光带粒子 | [`VectorPath / ShaderPaint`](../../reference/geometry.md#vectorpath) |
+| 沿弧形光带移动的亮段 | [`VectorPath / ShaderPaint`](../../reference/geometry.md#vectorpath) |
 | 起音时生成的回声副本 | [`TextDraw / Motion`](../../reference/scenes.md#textdraw) |
 | 沿原始动作拖出的延时副本 | [`TextDraw / Motion`](../../reference/scenes.md#textdraw) |
 | 延时跟随另一个对象的轨迹 | [`Motion / Keyframe`](../../reference/motion.md#keyframe) |

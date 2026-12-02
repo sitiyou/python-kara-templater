@@ -21,7 +21,7 @@ jump = Motion((Keyframe(0, easing="smooth"), Keyframe(0.25, y=-18, easing="smoot
 scene.add(PathDraw(VectorPath.circle(8), 0, 2, position=Vec2(160, 90), motion=jump))
 ```
 
-The first key sets the resting pose. The second raises the dot by 18 pixels. The third returns it to baseline. Easing on a key controls the segment leaving that key. Place the same movement on a group to move its children together.
+Keyframe times are scene seconds. If the dot first appears at 2 seconds, start its movement with `Keyframe(2)`. The first key sets the resting pose. The second raises the dot by 18 pixels. The third returns it to baseline. Easing on a key controls the segment leaving that key. To move several drawings together, give each child the same translation motion.
 
 ### Easing curves
 

@@ -34,7 +34,7 @@ Keep the outline and size hierarchy consistent across verses. A different sung c
 
 ## Choose a highlight mode
 
-![Three synchronized rows show the default wipe with a pulse, a steady wipe, and a whole-syllable color change at note onset.](../examples/assets/highlight-motion.gif)
+![Three synchronized rows show the wipe with a pulse, a steady wipe, and a whole-syllable color change at note onset.](../examples/assets/highlight-motion.gif)
 
 | Look | Setting |
 | --- | --- |
@@ -51,10 +51,12 @@ lead = replace(lead, transitions=TransitionPreset(
     enter="wave_in", exit="scatter_out", exit_duration=0.35, seed=4))
 ```
 
+A Python `Track` with no transitions cuts at its display boundaries. Adding `TransitionPreset()` gives it a 0.25-second fade at each end.
+
 | Entry | Exit | Appearance |
 | --- | --- | --- |
 | `none` | `none` | Plain cut at the display boundaries |
-| `fade` | `fade` | Whole-line opacity fade (default) |
+| `fade` | `fade` | Whole-line opacity fade |
 | `slide_in` | `slide_out` | Whole-line horizontal slide with opacity |
 | `rise` | `rise` | Whole-line upward drift |
 | `char_fade` | `char_fade` | Staggered per-character opacity |

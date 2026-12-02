@@ -46,7 +46,7 @@ Set `angle=0` for a vertical boundary or lean the front with `angle=12`. Compare
 
 Keep the row readable during its entry. A short whole-row fade can finish before the first pulse. On a held note, adjust pulse and band width independently so the letter remains legible through the middle of the sweep.
 
-## Continue a sweep through a glyph replacement
+## Place a glyph transition between sung intervals
 
 A path transform draws the paired contours during its own handoff. Schedule it between the outgoing and incoming sung intervals, preserving the row’s original lyric clock. The [fast text transition](../guides/effects.md) shows the endpoint holds and explains how body and reading are paired in the song example.
 

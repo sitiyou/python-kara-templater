@@ -29,21 +29,25 @@ lead = replace(lead, transitions=TransitionPreset(enter="wave_in", exit="fade"),
 在起音处切换整个音节的颜色。菱形位置取自排版后的音节中心，显示到当前片段结束。
 
 ```python
-from kara_templater import Color, Document, PathDraw, Scene, SwitchHighlight, Track, Vec2, VectorPath
+from kara_templater import Brush, Color, Document, PathDraw, Scene, SwitchHighlight, Track, Vec2, VectorPath
 
 doc = Document.load("examples/karaoke.ass")
 track = Track(source=doc, include_targets=True,
               highlight=SwitchHighlight(color=Color.hex("#ffe09a")))
 scene = Scene(width=doc.width, height=doc.height).add(track)
+diamond = VectorPath.polygon([(0, -6), (6, 0), (0, 6), (-6, 0)])
+amber = Brush(color=Color.hex("#ffbf55"))
 for row in scene.layout()["tracks"][0]["lines"]:
     rx, ry = row["position"]
-    for item in row["targets"]["targets"]:
-        if item["role"] == "syllable":
-            x, y = item["position"]
-            for a, b in item["timing"]:
+    targets = row["targets"]["targets"]
+    positions = {t["id"]: t["position"] for t in targets if t["role"] == "syllable"}
+    for segment in targets:
+        if segment["role"] == "segment":
+            x, y = positions[segment["nodeId"]]
+            for a, b in segment["timing"]:
                 if b > a:
-                    scene.add(PathDraw(VectorPath.star(4, 6, 3), a, b,
-                                       position=Vec2(rx+x, ry+y-44)))
+                    scene.add(PathDraw(diamond, a, b, brush=amber,
+                                       position=Vec2(rx + x, ry + y - 44)))
 scene.export("build/onsets.hook")
 ```
 
@@ -71,14 +75,15 @@ for i, ch in enumerate("星の庭へ"):
 scene.export("build/slit.hook")
 ```
 
-## 让固定位置的歌词对焦入场与失焦退场
+## 用辉光残影衬托固定位置的歌词
 
-保持基线纹丝不动，入场时从柔和模糊收敛到清晰，整个演唱期间保持锐利，退场时再重新虚化淡出。
+入场和退场时，每个字形左右会出现辉光残影，中央正文保持清晰。
 
 ```python
 from kara_templater import TransitionPreset
-focus = TransitionPreset(enter="glow_in", exit="glow_out",
-                         enter_duration=0.36, exit_duration=0.36)
+glow = TransitionPreset(enter="glow_in", exit="glow_out",
+                        enter_duration=0.36, exit_duration=0.36)
+lead = replace(lead, transitions=glow)
 ```
 
 ## 逐字打字显现并在唱后擦除
@@ -119,6 +124,7 @@ arrivals = [Motion((Keyframe(0, x=x, y=y, easing="smooth"), Keyframe(0.35)))
 
 ```python
 lead = replace(lead, outline_color=Color.hex("#65d6f7"),
+               shadow=Vec2(2, 2), shadow_color=Color.hex("#22192d"),
                highlight=WipeHighlight(color=Color.hex("#3757a5"),
                                        outline_color=Color.hex("#fffaf2")))
 ```

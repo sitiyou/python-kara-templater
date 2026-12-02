@@ -47,7 +47,6 @@
 
 - [Preview and export](output/README.md)
 - [Play and render a Hook](output/hook.md)
-- [Deliver timed ASS alongside a Hook](output/ass.md)
 - [Troubleshooting](output/troubleshooting.md)
 - [Contribute](contributing/README.md)
 

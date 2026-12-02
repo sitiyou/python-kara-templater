@@ -31,11 +31,11 @@ def paw_countdown(
     dot = VectorPath.circle(1)
     paws = []
     for i in range(4):
-        beat = i * step_seconds
-        stop = start + beat + step_seconds
+        beat = start + i * step_seconds
+        stop = beat + step_seconds
         motion = Motion(
             (
-                Keyframe(0),
+                Keyframe(start),
                 Keyframe(beat + 0.44 * step_seconds),
                 Keyframe(beat + 0.50 * step_seconds, scale_x=1.22, scale_y=0.84),
                 Keyframe(beat + 0.63 * step_seconds),
@@ -44,13 +44,15 @@ def paw_countdown(
         paws.append(
             Group(
                 tuple(
-                    PathDraw(dot, start, stop, position=Vec2(x, y), scale=Vec2(rx, ry))
+                    PathDraw(
+                        dot, start, stop, position=Vec2(x, y), scale=Vec2(rx, ry),
+                        motion=motion,
+                    )
                     for x, y, rx, ry in pad_and_toes
                 ),
                 position=Vec2(position.x + i * 30, position.y),
                 start=start,
                 end=stop,
-                motion=motion,
             )
         )
     return tuple(paws)

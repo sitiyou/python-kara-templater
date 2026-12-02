@@ -57,7 +57,7 @@ for x, before, after in [(280, "山", "星"), (360, "河", "海")]:
 scene.export("build/fast-text-morph.hook")
 ```
 
-导出的 Hook 可以在支持 libplacebo 用户着色器的渲染器中运行。想用自己惯用的播放器观看，
+想用自己惯用的播放器观看，
 可以用带 `libplacebo` 滤镜的 FFmpeg 和 Vulkan 将这两秒转场导出为 MP4。
 
 ```sh

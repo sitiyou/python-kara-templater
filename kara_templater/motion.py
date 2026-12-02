@@ -12,7 +12,7 @@ from .types import Curve, encode_curve
 
 @dataclass(frozen=True, slots=True)
 class Keyframe:
-    """Pose keyframe on a draw's local or scene clock (seconds)."""
+    """Pose keyframe at a time in scene seconds."""
 
     time: float
     x: float = 0.0
@@ -26,7 +26,7 @@ class Keyframe:
 
 @dataclass(frozen=True, slots=True)
 class Motion:
-    """Declarative keyframe or shader-driven motion for a draw or group."""
+    """Declarative keyframe or shader-driven motion for a draw."""
 
     keyframes: tuple[Keyframe, ...] = ()
     program: str | None = None

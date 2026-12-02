@@ -64,7 +64,6 @@ for x, before, after in [(280, "山", "星"), (360, "河", "海")]:
 scene.export("build/fast-text-morph.hook")
 ```
 
-The exported Hook runs in any renderer that supports libplacebo user shaders.
 To watch the example in your usual video player, render a two-second MP4 with
 FFmpeg's `libplacebo` filter and Vulkan.
 

@@ -20,10 +20,10 @@ Use relative Markdown links ending in `.md`:
 
 ## Write documentation
 
-Every Markdown page in `docs/` and `docs/zh-cn/` follows a fixed shape that the site builder depends on:
+Start each Markdown page with a title. For a new guide, use this structure:
 
 1. **Line 1**: `# Title` — short, task-shaped, sentence case in English (`Lay out vocal tracks`), or a concise verb-object phrase without a trailing period in Chinese (`布置声部轨道`).
-2. **Line 3**: one plain-prose lead paragraph (1–2 sentences, no links, inline code, lists, or images) stating what the reader achieves and when to use the page. The site lifts this paragraph into the page header and uses it as the meta description.
+2. **Line 3**: one plain-prose lead paragraph (1–2 sentences, no links, inline code, lists, or images) stating what the reader achieves and when to use the page. The builder lifts a plain opening paragraph of up to 420 characters into the page description. Longer or formatted introductions stay in the body.
 3. **Body**: `##` sections (prefer 3–7 sections; avoid `####`).
 4. **Closing** (optional): `## Next steps` (Chinese: `## 下一步`) with 2–4 links.
 
@@ -39,7 +39,7 @@ Use GitHub alert syntax for callouts; the site converts them into Starlight asid
 - **Audience**: someone making karaoke subtitles who knows timed ASS (`\k` tags) and basic Python, not necessarily graphics programming.
 - **Style**: second person, imperative, present tense ("Add a `Track`", not "One may add"). Lead with the result, then the code, then what to change; explain *why* only where a reader would otherwise make a mistake.
 - **Clarity**: one idea per paragraph (≤ 4 sentences; sentences ≤ ~25 words). Define terms on first use or link to [Core concepts](../concepts.md). Avoid internal jargon (`lowering`, `frontend`, `provenance`, `semantic`, `contract`, `allocator`) in user-facing pages unless the public API uses the term, and then explain it plainly.
-- **API and defaults**: format public symbols in code font (`Track`, `Scene.export`) and do not capitalize ordinary words for emphasis. Introduce WGSL material authoring, Naga translation, and live preview before naming playback targets. Describe libplacebo where the `.hook` package is used. Keep compatibility limits on [Deliver timed ASS](../output/ass.md). Omit optional arguments in examples unless the argument is the point. Keep docs independent of specific editors and production workflows.
+- **API and defaults**: format public symbols in code font (`Track`, `Scene.export`) and do not capitalize ordinary words for emphasis. Introduce WGSL material authoring, Naga translation, and live preview before naming playback targets. Describe libplacebo where the `.hook` package is used. Cover ASS input syntax in [Import timed lyrics](../guides/documents.md). Omit optional arguments in examples unless the argument is the point. Keep docs independent of specific editors and production workflows.
 - **Formatting**: use tables for options and comparisons, lists for steps, and prose for reasoning. Write descriptive link text (such as "Lay out vocal tracks"), never "here" or "this page".
 
 ### Chinese voice

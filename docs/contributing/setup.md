@@ -4,7 +4,7 @@ Source builds require Python 3.12 or later, Rust 1.87 or later, and a platform
 linker. Install a C toolchain on Linux, Visual Studio Build Tools with the C++
 workload on Windows, or Xcode Command Line Tools on macOS. Install DejaVu Sans
 and Noto Sans CJK to run the multilingual examples and tests. The Rust
-compiler handles font discovery and shaping without external C font libraries.
+core handles font discovery and shaping without external C font libraries.
 
 From the repository root, add the WebAssembly target and install the editable
 package with the check dependencies:

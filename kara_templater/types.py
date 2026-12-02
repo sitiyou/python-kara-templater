@@ -205,7 +205,7 @@ class LengthExpr:
 
 @dataclass(frozen=True, slots=True)
 class TimeExpr:
-    """Portable duration expression in seconds or musical beats."""
+    """Portable duration expression in seconds or multiples of the current note duration."""
 
     value: float
     unit: Literal["s", "beats"] = "s"
@@ -236,7 +236,7 @@ def seconds(value: float) -> TimeExpr:
 
 
 def beats(value: float) -> TimeExpr:
-    """Express a duration in beats (requires BPM on the Document or Track)."""
+    """Multiply the current note duration by the given value."""
     return TimeExpr(value, "beats")
 
 

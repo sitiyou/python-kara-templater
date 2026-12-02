@@ -169,11 +169,6 @@ export default defineConfig({
               slug: "output/hook",
             },
             {
-              label: "Deliver timed ASS",
-              translations: {"zh-CN": "交付计时 ASS"},
-              slug: "output/ass",
-            },
-            {
               label: "Troubleshooting",
               translations: {"zh-CN": "故障排查"},
               slug: "output/troubleshooting",

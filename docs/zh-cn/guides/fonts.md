@@ -39,12 +39,12 @@ lead = Track(source=song, font="Noto Sans CJK JP", palt=True, spacing=0)
 
 ## 为日语歌词搭配中文翻译字体
 
-先确定日语歌词所用的字体与字重，再按翻译使用的简繁体挑选中文搭档，并将两行放在一起预览。下表摘录了《中日字体匹配推荐表》中的几组起始搭配（附工作簿与 Sheet1 行号供查证）：
+先确定日语歌词所用的字体与字重，再按翻译使用的简繁体挑选中文搭档，并将两行放在一起预览。下表摘录了《中日字体匹配推荐表》中的几组起始搭配，行号对应各工作簿的 Sheet1。[匹配表原件](https://github.com/Seekladoom/Japanese-Chinese-Fonts-adaptation)
 
 | 日语歌词字体 | 简体中文候选 | 繁体中文候选 | 来源表格与行号 |
 | --- | --- | --- | --- |
 | Morisawa A-OTF A1 Mincho Std Bold | 方正标雅宋简体 | 華康中明體(P)（台湾） | Morisawa v1.01，第 3 行 |
-| DynaFont DFHSMincho Std/StdN W5 | 方正准雅宋简体 | 華康中明體(P)（台湾） | DynaFont OpenType v1.00，第 7 行 |
+| DynaFont DFHSMincho Std/StdN W5 | 方正准雅宋简体 | 華康中明體(P)（台湾） | DynaFont OpenType 初稿，第 7 行 |
 | Fontworks FOT-Rodin Pro L | 思源黑体字族 | 思源黑體字族 | Fontworks v1.05，第 207 行 |
 
 先对比共有汉字（例如“光”）的笔画粗细与字面率，再把日语假名与翻译里的繁复汉字、标点放在一起看节奏是否协调。第二项核对对特色假名字体尤为关键——例如 Fontworks 表中的 RodinBokutoh（第 219 行）虽然给出了汉字配对，但极具个性的假名风格仍需肉眼把关。

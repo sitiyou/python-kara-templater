@@ -1,6 +1,6 @@
 # 预览与导出
 
-按观看方式选择输出。Hook 可以叠加在视频上播放；文档画廊播放器从静态资源加载，在浏览器内完成编译和渲染。
+ASS 用于导入歌词和时间轴。编排好的场景可导出为 Hook 或独立渲染资源。
 
 ## 着色器如何生成
 
@@ -29,5 +29,4 @@ mpv --vo=gpu-next --sid=no --glsl-shader=build/song.hook video.mp4
 ## 下一步
 
 - [播放与渲染 Hook](hook.md)
-- [交付计时 ASS](ass.md)
 - [故障排查](troubleshooting.md)

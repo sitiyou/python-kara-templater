@@ -516,17 +516,15 @@ def draw_study(effect: str) -> Scene:
             4,
             brush=Brush(filled=False, border=3, outline_color=PINK),
         )
+        pulse = Motion((
+            Keyframe(0),
+            Keyframe(1.5, scale_x=1.23, scale_y=1.23),
+            Keyframe(3),
+        ))
         return scene.add(
             Group(
-                (ring, replace(label, position=Vec2())),
+                (replace(ring, motion=pulse), replace(label, position=Vec2(), motion=pulse)),
                 position=label.position,
-                motion=Motion(
-                    (
-                        Keyframe(0),
-                        Keyframe(1.5, scale_x=1.23, scale_y=1.23),
-                        Keyframe(3),
-                    )
-                ),
             )
         )
     for i in (3, 2, 1, 0):

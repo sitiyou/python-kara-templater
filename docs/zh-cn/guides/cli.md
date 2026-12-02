@@ -28,7 +28,7 @@ python -m kara_templater examples/karaoke.ass build/lead.hook --max-bytes 800000
 python -m kara_templater --help
 ```
 
-`--resources` 将着色器、纹理和元数据写入目录。`--max-bytes` 限制打包后的 Hook 字节数。对于使用帧号的宿主，`--fps` 提供换算时间所需的帧率。
+`--resources` 将着色器、纹理和元数据写入新目录。先创建父目录，每次导出都使用新的目标路径。`--max-bytes` 限制打包后的 Hook 字节数。对于使用帧号的宿主，`--fps` 提供换算时间所需的帧率。
 
 ## 下一步
 

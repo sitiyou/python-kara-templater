@@ -22,7 +22,7 @@ for i in range(4):
 scene.export("build/sparks.hook")
 ```
 
-## How the motion and factory work
+## How the motion clock works
 
 The argument `p` rises from zero to one over two seconds. It covers one full sine cycle while x travels 100 script pixels. The draw’s position provides the starting point. Staggering both the draw window and the motion clock prevents the next star from appearing halfway through the first star’s wave.
 

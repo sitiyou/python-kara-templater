@@ -18,9 +18,9 @@ The plate is centred at the group origin. The label is added second and paints o
 
 ## Group hierarchies and pivots
 
-Children use group-local coordinates. Move the group to place the whole badge. For an offset pivot, place the child away from the group origin and rotate the parent. Child scale, rotation and opacity then compose with the parent.
+Children use group-local coordinates. Move the group to place the whole badge. For an offset pivot, place the child away from the group origin and rotate the parent. Child scale, rotation and opacity compose with the parent. The renderer currently ignores `Group.motion`. Bind the motion to the child draws for animation.
 
-## Copy objects and evaluate world state
+## Reuse a group at a second position
 
 ```python
 from dataclasses import replace
@@ -28,7 +28,7 @@ echo = replace(badge, position=Vec2(320, 250), opacity=0.4)
 scene.add(echo)
 ```
 
-The two placements share the same immutable drawing definitions. Give a copy its own motion or time window to make it drift away. Overlay the resulting Hook on a video containing separate dialogue when you need both layers.
+The two placements share the same immutable drawing definitions. Give the copied group its own display window or animate the draws inside it. Overlay the resulting Hook on a video containing separate dialogue when you need both layers.
 
 ## Next steps
 

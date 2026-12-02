@@ -220,7 +220,10 @@ class Transform:
 
 @dataclass(frozen=True, slots=True)
 class Group:
-    """Painter-order group applying a shared transform, opacity, or motion to child draws."""
+    """Place child draws in painter order with a shared transform, opacity and visibility window.
+
+    The renderer ignores the group motion field. Bind Motion to child draws to animate them.
+    """
 
     draws: tuple[SceneItem, ...]
     position: Vec2 = Vec2()
@@ -355,11 +358,10 @@ class Scene:
         *,
         fonts: Sequence[FontSource | bytes | tuple[bytes, int]] = (),
     ) -> dict[str, object]:
-        """Run Rust layout_tracks on all Track entries in this Scene.
+        """Measure the top-level Track objects in this scene.
 
-        Returns exact placed line/syllable/glyph coordinates, display windows,
-        and cross-track conflicts so callers can generate custom PathDraw or
-        TextDraw decorations on the same pipeline.
+        Returns row positions, display windows and cross-track conflicts. Set
+        include_targets=True on a track to request syllable and glyph positions.
         """
         tracks = [item for item in self._items if isinstance(item, Track)]
         if not tracks:

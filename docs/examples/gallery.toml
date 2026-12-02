@@ -26,7 +26,7 @@ scanline_color = "颜色"
 
 [[demo]]
 id = "ruby-sweep"
-components = ["ruby", "sweep-ruby"]
+components = ["ruby", "highlight-none"]
 title = "Timed ruby readings"
 category = "Timing"
 summary = "The body and the readings follow the same syllable timing."
@@ -90,7 +90,7 @@ details = "将时间拖到 0.8 秒查看行内提示灯。第一拍在 1.2 秒�
 
 [[demo]]
 id = "wgsl-ribbon"
-components = ["shader-paint", "sweep-width"]
+components = ["shader-paint", "material-effect"]
 title = "Adjustable WGSL ribbon"
 category = "Materials"
 summary = "Pause and change the band colour, width, softness or strength."

@@ -23,7 +23,6 @@ interface Component {
 	zh_details?: string;
 	gallery?: string;
 	sampled?: boolean;
-	ass?: boolean;
 	live?: {width: number; height: number; still: number};
 	poster: string;
 }
@@ -107,8 +106,7 @@ function folder(entry: Component): string {
 										{item.live && <button type="button" class="component-trial" data-trial={item.id} data-title={title}>
 											{trial}
 										</button>}
-										{item.ass ? <p class="component-note">{copy.assPreview}</p> :
-											item.sampled && <p class="component-note">{copy.sampled}</p>}
+										{item.sampled && <p class="component-note">{copy.sampled}</p>}
 									</div>
 								</article>
 							);

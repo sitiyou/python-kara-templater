@@ -2,7 +2,7 @@
 
 ## `Motion`
 
-Declarative keyframe or shader-driven motion for a draw or group.
+Declarative keyframe or shader-driven motion for a draw.
 
 ```python
 Motion(
@@ -21,7 +21,7 @@ Motion(
 
 ## `Keyframe`
 
-Pose keyframe on a draw's local or scene clock (seconds).
+Pose keyframe at a time in scene seconds.
 
 ```python
 Keyframe(

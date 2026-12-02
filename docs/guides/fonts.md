@@ -39,12 +39,12 @@ Compare rendered ink height at the target resolution. Start with the source size
 
 ## Pair Japanese lyrics with a Chinese translation
 
-Start from the Japanese face and weight you chose for the song, pick a Chinese companion for the translation's script, and preview both tracks together. The table below lists starting pairs from the *中日字体匹配推荐表* workbooks (Sheet1 row numbers noted for reference):
+Start from the Japanese face and weight you chose for the song, pick a Chinese companion for the translation's script, and preview both tracks together. The table below lists starting pairs from the *中日字体匹配推荐表* workbooks. Row numbers refer to Sheet1. [Source workbooks](https://github.com/Seekladoom/Japanese-Chinese-Fonts-adaptation)
 
 | Japanese lyric face | Simplified Chinese candidate | Traditional Chinese candidate | Workbook and row |
 | --- | --- | --- | --- |
 | Morisawa A-OTF A1 Mincho Std Bold | 方正标雅宋简体 | 華康中明體(P) (Taiwan) | Morisawa v1.01, row 3 |
-| DynaFont DFHSMincho Std/StdN W5 | 方正准雅宋简体 | 華康中明體(P) (Taiwan) | DynaFont OpenType v1.00, row 7 |
+| DynaFont DFHSMincho Std/StdN W5 | 方正准雅宋简体 | 華康中明體(P) (Taiwan) | DynaFont OpenType draft, row 7 |
 | Fontworks FOT-Rodin Pro L | 思源黑体 family | 思源黑體 family | Fontworks v1.05, row 207 |
 
 Compare a shared character such as `光` to match stroke weight and how much of the character box each face fills. Next, compare Japanese kana alongside dense characters and punctuation from the translation—distinctive kana designs (such as RodinBokutoh, Fontworks row 219) match kanji by table but need visual judgment for kana rhythm.

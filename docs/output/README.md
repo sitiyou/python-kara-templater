@@ -1,6 +1,6 @@
 # Preview and export
 
-Choose the output by where the scene will be shown. An exported Hook runs over video. The gallery player runs entirely in the browser from static assets.
+ASS supplies the lyrics and their timing. Export the composed scene as a Hook or as separate rendering resources.
 
 ## How the scene shader is built
 
@@ -29,5 +29,4 @@ Use FFmpeg for a regular video that can be viewed in another player. To retain s
 ## Next steps
 
 - [Play and render a Hook](hook.md)
-- [Deliver timed ASS](ass.md)
 - [Troubleshooting](troubleshooting.md)

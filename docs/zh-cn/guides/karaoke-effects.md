@@ -34,7 +34,7 @@ harmony = replace(lead, size=36, anchor="top",
 
 ## 选择高亮模式
 
-![三行同步预览对比了带脉冲的默认走字、平稳走字，以及起音时整个音节一起变色的效果。](../../examples/assets/highlight-motion.gif)
+![三行同步预览对比了带脉冲的走字、平稳走字，以及起音时整个音节一起变色的效果。](../../examples/assets/highlight-motion.gif)
 
 | 视觉效果 | 设置 |
 | --- | --- |
@@ -51,10 +51,12 @@ lead = replace(lead, transitions=TransitionPreset(
     enter="wave_in", exit="scatter_out", exit_duration=0.35, seed=4))
 ```
 
-| 入场（`entry`） | 退场（`exit`） | 视觉效果 |
+Python 的 `Track` 省略 `transitions` 时会在显示边界直接切换。传入 `TransitionPreset()` 后，入场和退场各淡化 0.25 秒。
+
+| 入场（`enter`） | 退场（`exit`） | 视觉效果 |
 | --- | --- | --- |
 | `none` | `none` | 在显示边界直接切入或切出 |
-| `fade` | `fade` | 整行透明度淡入淡出（默认） |
+| `fade` | `fade` | 整行透明度淡入淡出 |
 | `slide_in` | `slide_out` | 整行水平滑动配合透明度变化 |
 | `rise` | `rise` | 整行向上浮动 |
 | `char_fade` | `char_fade` | 逐字错开的透明度淡入淡出 |

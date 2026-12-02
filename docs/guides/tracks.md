@@ -4,7 +4,7 @@ Use one track for each voice you want to place or style independently. Set the c
 
 ## Build a scene with Track
 
-A track turns selected lines into a stream with its own font, cues and effects. The same source can be placed twice. With no region specified, the track uses the scene canvas. Keep the ASS script dimensions when creating the scene so placement and measurements use the original coordinate system.
+A track turns selected lines into a stream with its own font, cues and effects. The same source can be placed twice. With no region specified, a document track uses the source document’s dimensions. Keep the ASS script dimensions when creating the scene so placement and measurements use the original coordinate system.
 
 ```python
 from kara_templater import Document, Scene, Track
@@ -28,6 +28,8 @@ scene = Scene(width=w, height=h).add(lead, harmony)
 layout = scene.layout()
 print(layout["conflicts"])
 ```
+
+`Scene.layout()` measures top-level `Track` objects. When measuring structured lyrics on a custom canvas, create their document with `Document.from_lyrics(..., width=w, height=h)`. This gives measurement and export the same source dimensions.
 
 Match style and actor names to the ASS events in your song. A voice with no matching events contributes no lines. To compare two styles on exactly the same input, omit both filters, as in the [two-track example](../../examples/bilingual_tracks.py).
 
@@ -62,7 +64,7 @@ for line in layout["tracks"][0]["lines"]:
 
 ### Attach a drawing to a timed word
 
-Set `include_targets=True` to request measured syllables. Their offsets are local to the row. Add the row origin once to draw a mark on the canvas. A repeated syllable can have several timing intervals, so visit each interval separately.
+Set `include_targets=True` to request measured syllables. Their offsets are local to the row. Add the row origin once to draw a mark on the canvas. The `syllable` target spans the first segment through the last, including any rest between them. For individual note windows, use `segment` targets. Their `nodeId` identifies the parent syllable.
 
 ```python
 from dataclasses import replace
@@ -93,8 +95,11 @@ Export the last sung note of one line and the pickup of the next in a single win
 
 ```python
 from pathlib import Path
+
+out = Path("build/handoff.hook")
+out.parent.mkdir(parents=True, exist_ok=True)
 with scene.prepare() as prepared:
-    Path("build/handoff.hook").write_bytes(prepared.export_hook(start=0.75, end=1.75))
+    out.write_bytes(prepared.export_hook(start=0.75, end=1.75))
 ```
 
 ## Next steps

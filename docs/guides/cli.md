@@ -28,7 +28,7 @@ python -m kara_templater examples/karaoke.ass build/lead.hook --max-bytes 800000
 python -m kara_templater --help
 ```
 
-`--resources` writes the shader, textures and metadata to a directory. `--max-bytes` sets a budget for a packed Hook. `--fps` supplies the fallback rate for hosts that use frame numbers.
+`--resources` writes the shader, textures and metadata to a new directory. Create its parent first and choose a fresh destination for each export. `--max-bytes` sets a budget for a packed Hook. `--fps` supplies the fallback rate for hosts that use frame numbers.
 
 ## Next steps
 

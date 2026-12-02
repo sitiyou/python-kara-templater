@@ -4,7 +4,7 @@
 
 ## 用 Track 构建场景
 
-每条轨道从输入中选取一组歌词，并分别设置字体、提示和特效。同一组歌词也可以放置两次。省略区域时，轨道使用整个画布。创建场景时沿用 ASS 的脚本分辨率，排版和测量就能使用原来的坐标。
+每条轨道从输入中选取一组歌词，并分别设置字体、提示和特效。同一组歌词也可以放置两次。省略区域时，文档轨道使用源文档的尺寸。创建场景时沿用 ASS 的脚本分辨率，排版和测量就能使用原来的坐标。
 
 ```python
 from kara_templater import Document, Scene, Track
@@ -28,6 +28,8 @@ scene = Scene(width=w, height=h).add(lead, harmony)
 layout = scene.layout()
 print(layout["conflicts"])
 ```
+
+`Scene.layout()` 测量直接加入场景的 `Track` 对象。在自定义尺寸的画布上测量结构化歌词时，用 `Document.from_lyrics(..., width=w, height=h)` 指定文档尺寸，让测量和导出使用相同的坐标系。
 
 样式名和演员名要与歌曲中的 ASS 事件一致。没有匹配的事件时，对应声部为空。若要用同一份歌词对比两种样式，两个轨道都可以省略筛选器，见[双轨示例](../../../examples/bilingual_tracks.py)。
 
@@ -62,7 +64,7 @@ for line in layout["tracks"][0]["lines"]:
 
 ### 将图形挂接到计时音节
 
-设置 `include_targets=True` 取得实测音节位置。音节使用行内坐标，加一次行原点即可放到画布上。同一音节可能有多个演唱区间，应分别处理。
+设置 `include_targets=True` 取得实测音节位置。音节使用行内坐标，加一次行原点即可放到画布上。`syllable` 的时段从首段起点延伸到末段终点，包含中间的休止。需要逐段计时时，读取 `segment` 目标，通过其 `nodeId` 找到所属音节。
 
 ```python
 from dataclasses import replace
@@ -93,8 +95,11 @@ for row in measured.layout()["tracks"][0]["lines"]:
 
 ```python
 from pathlib import Path
+
+out = Path("build/handoff.hook")
+out.parent.mkdir(parents=True, exist_ok=True)
 with scene.prepare() as prepared:
-    Path("build/handoff.hook").write_bytes(prepared.export_hook(start=0.75, end=1.75))
+    out.write_bytes(prepared.export_hook(start=0.75, end=1.75))
 ```
 
 ## 下一步
