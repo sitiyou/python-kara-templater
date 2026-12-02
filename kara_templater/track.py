@@ -9,7 +9,7 @@ from typing import Literal
 from .ass import Document, LyricSource, SourceFilter
 from .motion import TransitionPreset
 from .paint import Glow, Gradient, SecondaryOutline
-from .types import Color, FontSpec, LengthExpr, Rect, Vec2
+from .types import DEFAULT_LYRIC_SIZE, Color, FontSpec, LengthExpr, Rect, Vec2
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,10 +125,10 @@ Highlight = SwitchHighlight | WipeHighlight
 
 @dataclass(frozen=True, slots=True)
 class Track:
-    """Declarative vocal lyric track compiled natively by Rust portable_scene."""
+    """Vocal lyric track. Body text defaults to 100 script px and ruby to half the body size."""
 
     source: Document | Sequence[LyricSource] | str | Mapping[str, object]
-    size: float = 48.0
+    size: float = DEFAULT_LYRIC_SIZE
     font: str | FontSpec | None = None
     ruby_font: str | FontSpec | None = None
     ruby_size: float | None = None

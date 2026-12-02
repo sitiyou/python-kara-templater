@@ -6,9 +6,11 @@
 
 ```sh
 python -m kara_templater examples/karaoke.ass build/lead.hook \
-  --font "Noto Sans CJK JP" --size 52 --before '#ffffff' --after '#ffcf78' \
+  --font "Noto Sans CJK JP" --size 100 --before '#ffffff' --after '#ffcf78' \
   --highlight wipe --pulse zoom --fade-in-ms 180 --fade-out-ms 250
 ```
+
+CLI 优先使用第一条 ASS 样式指定的字号。省略字号时，正文为 100 脚本像素，注音为 50 脚本像素。用 `--size` 可覆盖正文字号，注音随之取一半。
 
 `--highlight switch` 在起音时一次切换整个音节的颜色；选 `none` 则一直显示唱前样式。终端里的十六进制色值要加引号，避免井号被解释为注释。
 

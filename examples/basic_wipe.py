@@ -22,7 +22,6 @@ def build(document: Document) -> Scene:
     track = Track(
         source=document,
         font="sans-serif",
-        size=52.0,
         border=2.5,
         outline_color=Color.hex("#111827"),
         highlight=WipeHighlight(

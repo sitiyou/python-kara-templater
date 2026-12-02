@@ -4,12 +4,14 @@ Pick readable typefaces for main vocals, harmonies, and ruby, adjust proportiona
 
 ## Choose a typeface for lyrics
 
+Lead and harmony tracks start at 100 script px for body text and 50 for ruby. When you change `Track.size`, ruby follows at half that size unless you set `ruby_size`.
+
 Audition candidate fonts on real lines from your song rather than generic test words. For Japanese lyrics, include a dense kanji, a run of kana, and your longest line; if the song mixes scripts, include an English phrase and punctuation from the same line. Compare candidates at final playback size with the real outline and background.
 
 | Lyric role | Starting point | What to check in playback |
 | --- | --- | --- |
 | Main vocal | Medium or bold Japanese Gothic for even strokes, or Mincho for a lighter, print-like voice. | Pause midway through a held note. Both before and after fills must stay legible; check thin horizontal strokes and tight counters inside dense kanji. |
-| Harmony | Smaller size in the main family, or a contrasting family for a distinct voice. | Play both voices together. Check lowercase letters at the smaller size and confirm the longest harmony line fits its row. |
+| Harmony | Use the lead’s size. A contrasting family can distinguish the voice. | Play both voices together. Check lowercase letters at playback size and confirm the longest harmony line fits its row. |
 | Ruby | Plain face with open, clear kana at the final reading size. | Check small kana (`ゃ`, `っ`) and voicing marks (`゛`, `゜`) over a busy frame with outlines enabled. |
 
 For a fair comparison—for example, Noto Serif CJK JP versus Noto Sans CJK JP—keep size, outline, color, and timing fixed on the first pass. Then adjust weight and size for your winner, because two families at the same nominal size can occupy different widths and visual heights.

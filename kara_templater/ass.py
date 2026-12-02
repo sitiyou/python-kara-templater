@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import cast
 
 from . import _core
+from .types import DEFAULT_LYRIC_SIZE
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,7 +218,7 @@ class Document:
                     AssStyle(
                         name=str(vals.get("name", "Default")),
                         fontname=str(vals.get("fontname", "sans-serif")),
-                        fontsize=_as_float(vals.get("fontsize"), 48.0),
+                        fontsize=_as_float(vals.get("fontsize"), DEFAULT_LYRIC_SIZE),
                         bold=_as_bool(vals.get("bold")),
                         italic=_as_bool(vals.get("italic")),
                         outline=_as_float(vals.get("outline"), 0.0),

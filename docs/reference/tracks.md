@@ -2,12 +2,12 @@
 
 ## `Track`
 
-Declarative vocal lyric track compiled natively by Rust portable_scene.
+Vocal lyric track. Body text defaults to 100 script px and ruby to half the body size.
 
 ```python
 Track(
     source: Document | Sequence[LyricSource] | str | Mapping[str, object],
-    size: float = 48.0,
+    size: float = 100.0,
     font: str | FontSpec | None = None,
     ruby_font: str | FontSpec | None = None,
     ruby_size: float | None = None,

@@ -19,7 +19,6 @@ def build(document: Document) -> Scene:
     lead = Track(
         source=document,
         font="sans-serif",
-        size=48.0,
         anchor="bottom",
         region=Rect(60.0, document.height * 0.65, document.width - 120.0, document.height * 0.30),
         highlight=WipeHighlight(color=Color.hex("#38bdf8"), ruby_color=Color.hex("#f472b6")),
@@ -28,7 +27,6 @@ def build(document: Document) -> Scene:
     backing = Track(
         source=document,
         font="sans-serif",
-        size=34.0,
         anchor="top",
         region=Rect(60.0, 40.0, document.width - 120.0, document.height * 0.25),
         color=Color.hex("#cbd5e1"),

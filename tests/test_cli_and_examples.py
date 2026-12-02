@@ -6,12 +6,32 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
-from kara_templater import Document, Scene, wasm_assets_dir
+from kara_templater import Document, Scene, Track, wasm_assets_dir
+from kara_templater.__main__ import _build_parser, _default_scene
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
+
+
+def test_default_lyric_sizes_and_ass_overrides():
+    song = Document.load(EXAMPLES / "multi_reading.ass")
+    implicit = Scene(width=song.width, height=song.height).add(Track(source=song))
+    explicit = Scene(width=song.width, height=song.height).add(Track(source=song, size=100, ruby_size=50))
+    assert implicit.compile_hook() == explicit.compile_hook()
+
+    styles = "[V4+ Styles]\nFormat: Name, Fontname"
+    for doc, options, size in (
+        (Document(), [], 100),
+        (Document.parse(styles + "\nStyle: Lead,Arial"), [], 100),
+        (Document.parse(styles + ", Fontsize\nStyle: Lead,Arial,72"), [], 72),
+        (song, ["--size", "80"], 80),
+    ):
+        args = _build_parser().parse_args(["song.ass", "out.hook", *options])
+        scene = _default_scene(doc, args)
+        draws = cast(list[dict[str, Any]], scene.to_portable()["draws"])
+        assert draws[0]["track"]["layout"]["size"] == size
 
 
 def test_cli_compiles_default_preset_hook(tmp_path: Path):

@@ -7,6 +7,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Self
 
+DEFAULT_LYRIC_SIZE = 100.0
+
 EasingName = Literal[
     "linear",
     "smooth",

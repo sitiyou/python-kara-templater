@@ -13,7 +13,7 @@ from .ass import Document
 from .motion import TransitionPreset
 from .scene import Scene
 from .track import Highlight, SwitchHighlight, Track, WipeHighlight
-from .types import Color
+from .types import DEFAULT_LYRIC_SIZE, Color
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -57,7 +57,7 @@ def _build_parser() -> argparse.ArgumentParser:
 def _default_scene(doc: Document, args: argparse.Namespace) -> Scene:
     font_size = args.size
     if font_size is None:
-        font_size = doc.styles[0].fontsize if doc.styles else 48.0
+        font_size = doc.styles[0].fontsize if doc.styles else DEFAULT_LYRIC_SIZE
     highlight: Highlight | None
     if args.highlight == "none":
         highlight = None

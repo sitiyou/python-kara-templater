@@ -12,7 +12,7 @@ line = LyricSource("lead-1", 1, 3, "星の声", (
     LyricUnit(1, 2, (LyricSegment(1.5, 1.7),)),
     LyricUnit(2, 3, (LyricSegment(1.7, 3, "こえ"),)),
 ))
-song = Document.from_lyrics([line], width=640, height=360)
+song = Document.from_lyrics([line], width=1920, height=1080)
 ```
 
 ## Add ruby readings
@@ -21,8 +21,8 @@ song = Document.from_lyrics([line], width=640, height=360)
 from dataclasses import replace
 from kara_templater import Color, LyricCue, Rect, Scene, Track, TransitionPreset, WipeHighlight
 lead_line = replace(line, cues=(LyricCue("pickup", "lamps", placement="inline"),))
-lead = Track(source=(lead_line,), font="Noto Sans CJK JP", size=52, ruby_size=22, rows=1,
-             region=Rect(32, 160, 576, 180),
+lead = Track(source=(lead_line,), font="Noto Sans CJK JP", rows=1,
+             region=Rect(96, 480, 1728, 540),
              highlight=WipeHighlight(color=Color.hex("#ffe09a"), reading_units=True),
              transitions=TransitionPreset(enter="fade", exit="fade"),
              cues={"lamps": {"type": "signal", "duration": 1.0, "lead": 1.0}})
@@ -35,7 +35,7 @@ answer = LyricSource("answer", 1.7, 3, "こえ", (
     LyricUnit(0, 2, (LyricSegment(1.7, 3),)),
 ))
 harmony = Track(source=(answer,), font="Noto Sans CJK JP", anchor="top", rows=1,
-                region=Rect(32, 32, 576, 100), size=32,
+                region=Rect(96, 96, 1728, 300),
                 highlight=WipeHighlight(color=Color.hex("#cbacff")))
 scene = Scene(width=song.width, height=song.height).add(lead, harmony)
 print(scene.layout()["conflicts"])

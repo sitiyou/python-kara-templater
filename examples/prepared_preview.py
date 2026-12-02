@@ -12,7 +12,6 @@ def export_windows(ass_path: Path, out_dir: Path) -> list[Path]:
         Track(
             source=doc,
             font="sans-serif",
-            size=48.0,
             highlight=WipeHighlight(color=Color.hex("#38bdf8")),
         )
     )

@@ -9,7 +9,7 @@ Read the lyric phrasing and mood, listen for rhythmic accents and section change
 
 Use the default two-row layout for horizontal lyrics unless the user requests a change. Inherit library defaults and pass optional arguments only for deliberate design choices. Preserve the supplied lyric text, readings and timing.
 
-When pairing typefaces, calibrate each font's `size` against its rendered ink height. When multiple tracks share a region, inspect `scene.layout()["conflicts"]` and verify the handoffs in playback.
+Lead and harmony tracks default to 100 script px for the lyrics and 50 for ruby. When pairing typefaces, calibrate each font's `size` against its rendered ink height. When multiple tracks share a region, inspect `scene.layout()["conflicts"]` and verify the handoffs in playback.
 
 Use the [quickstart](../../docs/getting-started.md) for the CLI and a minimal Python template. Template scripts can define `build(document) -> Scene` for use with `--effect`.
 

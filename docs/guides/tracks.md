@@ -13,6 +13,8 @@ song = Document.load("examples/karaoke.ass")
 scene = Scene(width=song.width, height=song.height).add(Track(source=song))
 ```
 
+Both voices use the track defaults of 100 script px for lyrics and 50 script px for ruby.
+
 ## Separate multiple vocal tracks
 
 ```python
@@ -23,7 +25,7 @@ w, h = song.width, song.height
 lead = Track(source=song, select=SourceFilter(styles=("Default",)),
              region=Rect(0, h * 0.55, w, h * 0.45), rows=2)
 harmony = Track(source=song, select=SourceFilter(actors=("Harmony",)),
-                region=Rect(0, 0, w, h * 0.35), anchor="top", size=36)
+                region=Rect(0, 0, w, h * 0.35), anchor="top")
 scene = Scene(width=w, height=h).add(lead, harmony)
 layout = scene.layout()
 print(layout["conflicts"])
