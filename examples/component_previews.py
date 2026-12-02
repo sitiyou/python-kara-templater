@@ -13,7 +13,6 @@ from kara_templater import (
     Extrusion,
     Glow,
     Gradient,
-    Group,
     Keyframe,
     LyricCue,
     LyricSegment,
@@ -323,13 +322,17 @@ def motion_study(effect: str) -> Scene:
             frame(i / 12, opacity=0.5 + 0.5 * cos(i * pi / 8)) for i in range(49)
         ),
     }
-    return Scene(width=WIDTH, height=HEIGHT, end=4).add(
-        replace(word(), motion=Motion(motions[effect]))
-    )
+    keys = motions[effect]
+    return Scene(
+        width=WIDTH,
+        height=HEIGHT,
+        start=max(0, keys[0].time - 0.1),
+        end=min(4, keys[-1].time + 0.15),
+    ).add(replace(word(), motion=Motion(keys)))
 
 
 def path_study(effect: str) -> Scene:
-    scene = Scene(width=WIDTH, height=HEIGHT, end=4)
+    scene = Scene(width=WIDTH, height=HEIGHT, end=3.3)
     center = Vec2(WIDTH / 2, HEIGHT / 2)
     if effect in {"morph-path", "path-function"}:
         points = (
@@ -342,6 +345,7 @@ def path_study(effect: str) -> Scene:
             if effect == "morph-path"
             else [(x, y + x / 2) for x, y in points]
         )
+        scene.start, scene.end = 0.3, 2.65
         a, b = VectorPath.polygon(points), VectorPath.polygon(dest)
         return scene.add(
             PathDraw(a, 0, 0.4, position=center),
@@ -349,6 +353,7 @@ def path_study(effect: str) -> Scene:
             PathDraw(b, 2.5, 4, position=center),
         )
     if effect == "write-path":
+        scene.start, scene.end = 0.1, 2.15
         stem = VectorPath.rectangle(12, 110, centered=False)
         cross = VectorPath.rectangle(106, 12, centered=False)
         for shape, pos, axis, at in (
@@ -381,6 +386,7 @@ fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {{
         )
 
     if effect in {"move-along", "follow-object"}:
+        scene.end = 2.8 if effect == "follow-object" else 2.55
         for delay, dy, radius, color in [(0.0, 0, 12, CYAN)] + (
             [(0.24, 25, 8, PINK)] if effect == "follow-object" else []
         ):
@@ -435,7 +441,9 @@ fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {
 
 
 def mask_study(effect: str) -> Scene:
-    scene = Scene(width=WIDTH, height=HEIGHT, end=4)
+    scene = Scene(
+        width=WIDTH, height=HEIGHT, end=2.15 if effect == "vector-clip" else 2.55
+    )
     masks = {
         "rectangle-clip": "1.0-smoothstep(0.0,1.0,x-(195.0+250.0*p))",
         "rectangle-function": "1.0-smoothstep(0.0,1.0,abs(x-320.0)-140.0*p)",
@@ -461,7 +469,7 @@ fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {{
 
 
 def band_study(effect: str) -> Scene:
-    scene = Scene(width=WIDTH, height=HEIGHT, end=4)
+    scene = Scene(width=WIDTH, height=HEIGHT, start=1.2, end=2.85)
     inks = {
         "sweep-brighten": "mix(base, vec3<f32>(1.0), 0.5)",
         "sweep-follow-before": "waiting",
@@ -510,25 +518,35 @@ def draw_study(effect: str) -> Scene:
             replace(label, position=Vec2(480, 120), scale=Vec2(0.78, 1.32)),
         )
     if effect == "object-group":
+        scene.end = 1.8
+        shape = VectorPath.circle(88)
+        scene.register_path("ring", shape)
         ring = PathDraw(
-            VectorPath.circle(88),
-            0,
-            4,
-            brush=Brush(filled=False, border=3, outline_color=PINK),
+            shape, 0, 1.8, brush=Brush(filled=False, border=3, outline_color=PINK)
         )
+        # One group timeline scales both children around their common origin.
+        clips = [
+            {
+                "at": at,
+                "duration": 0.8,
+                "hold": True,
+                "motion": {"type": "tween", "target": {"scale": [scale, scale]}},
+            }
+            for at, scale in ((0.05, 1.25), (0.9, 1.0))
+        ]
         return scene.add(
-            Group(
-                (ring, replace(label, position=Vec2())),
-                position=label.position,
-                motion=Motion(
-                    (
-                        Keyframe(0),
-                        Keyframe(1.5, scale_x=1.23, scale_y=1.23),
-                        Keyframe(3),
-                    )
-                ),
-            )
+            {
+                "group": {
+                    "base": {"position": label.position.to_list()},
+                    "timeline": {"clips": clips},
+                    "draws": [
+                        ring.to_portable("ring"),
+                        replace(label, position=Vec2()).to_portable(),
+                    ],
+                }
+            }
         )
+    scene.start, scene.end = 0.3, 2.8
     for i in (3, 2, 1, 0):
         delay = i * 0.12
         scene.add(
@@ -549,13 +567,19 @@ def draw_study(effect: str) -> Scene:
 
 
 def build(effect: str) -> Scene:
+    if effect == "scatter-out":
+        effect = "exit-scatter-out"
     if effect in {"glyph-transform", "path-draw"}:
-        return morph_scene()
+        scene = morph_scene()
+        # The PathDraw example holds the resolved outline on either side of the morph.
+        scene.start, scene.end = (1.5, 2.6) if effect == "path-draw" else (1.7, 2.3)
+        return scene
     if effect == "linear-gradient":
         return moving_gradient()
     if effect in GALLERY:
         return GALLERY[effect]()
-    scene = Scene(width=WIDTH, height=HEIGHT, end=4)
+    # Most lyric components demonstrate the sung passage from 1.2 to 3.2 seconds.
+    scene = Scene(width=WIDTH, height=HEIGHT, start=1.1, end=3.35)
     if effect in {
         "transform",
         "fade-in",
@@ -593,11 +617,17 @@ def build(effect: str) -> Scene:
     if effect in {"type-scale", "object-group", "echoes", "extrusion"}:
         return draw_study(effect)
     if effect == "material-effect":
-        return ribbon_scene()
+        scene = ribbon_scene()
+        scene.start, scene.end = 0.8, 3.2
+        return scene
     if effect == "ruby":
-        return timed_ruby()
+        scene = timed_ruby()
+        scene.start, scene.end = 1.1, 3.35
+        return scene
     if effect == "shader-paint":
-        return ribbon_scene("Sing", "DejaVu Sans")
+        scene = ribbon_scene("Sing", "DejaVu Sans")
+        scene.start, scene.end = 1.4, 2.6
+        return scene
     if effect == "shader-motion":
         return moving_gradient("Sing")
     cue = effect.removesuffix("-cue") if effect.endswith("-cue") else ""
@@ -613,6 +643,7 @@ def build(effect: str) -> Scene:
     track = base
     band = Scanline(color=GOLD, width=16, softness=5)
     if effect == "karaoke-rows":
+        scene.start, scene.end = 0.5, 2.95
         lines = (
             sample_line(("Here ", 0.38), ("we", 0.65), start=0.6),
             sample_line(("go", 1.1), start=1.7, line_id="reply"),
@@ -631,6 +662,7 @@ def build(effect: str) -> Scene:
             }
         )
     if effect == "lyric-echo":
+        scene.end = 3.5
         scene.add(replace(base, include_targets=True))
         tracks = cast(list[dict[str, Any]], scene.layout()["tracks"])
         row = tracks[0]["lines"][0]
@@ -709,6 +741,8 @@ def build(effect: str) -> Scene:
                 )
             scene.add({"track": entry})
         return scene
+    if cue or effect == "cue-wipe-stepped":
+        scene.start, scene.end = 0.1, 1.33
     if effect == "cue-wipe-stepped":
         return scene.add(
             replace(
@@ -748,15 +782,6 @@ def build(effect: str) -> Scene:
                 ),
             )
         )
-    if effect == "scatter-out":
-        return scene.add(
-            replace(
-                base,
-                transitions=TransitionPreset(
-                    enter="none", exit="scatter_out", exit_duration=0.65
-                ),
-            )
-        )
     if effect in {
         "highlight-scanline",
         "highlight-utopia-scanline",
@@ -778,6 +803,27 @@ def build(effect: str) -> Scene:
         )
     if effect.startswith(("entry-", "exit-")):
         side, name = effect.split("-", 1)
+        if side == "entry":
+            scene.start, scene.end = {
+                "none": (0, 0.45),
+                "glow-in": (0.1, 0.65),
+                "fade": (0.1, 0.85),
+                "note": (0.1, 1.5),
+                "petal": (0.1, 1.5),
+            }.get(name, (0.1, 1.15))
+            if name in {"note", "petal"}:
+                # Let the last particles settle without starting a colour wipe.
+                base = replace(base, highlight=WipeHighlight(color=base.color))
+        else:
+            scene.start, scene.end = 3.15, 3.95
+            if name == "glow-out":
+                scene.end = 3.7
+            elif name == "none":
+                scene.start, scene.end = 3.6, 4
+            elif name == "utopia":
+                # Each character departs after its note. Keep the first departure in view.
+                scene.start = 1.7
+                base = replace(base, color=CYAN)
         if name in {
             "assemble-in",
             "dissolve-out",
@@ -832,6 +878,7 @@ def build(effect: str) -> Scene:
             else None,
         )
     elif effect == "highlight-no-wipe":
+        scene.end = 2.55  # The last syllable switches colour at its onset.
         track = replace(base, highlight=SwitchHighlight(color=CYAN))
     elif effect.startswith("sweep-"):
         wipe = WipeHighlight(color=CYAN)

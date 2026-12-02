@@ -18,6 +18,7 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 
 from examples import component_previews as examples
+from kara_templater import Scene
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
@@ -200,11 +201,16 @@ def stage_docs(stage: Path, base: str, source_ref: str) -> None:
     shutil.copyfile(ROOT / "site" / "favicon.png", stage / "assets/favicon.png")
 
 
-def render(effect: str, still: float):
-    scene = examples.build(effect)
+def render(effect: str, scene: Scene, still: float, *, animated: bool = True) -> Path:
+    if scene.end is None or not scene.start <= still < scene.end:
+        raise ValueError(f"{effect}: poster time {still} outside the preview window")
+    start = scene.start if animated else still
+    end = scene.end if animated else still + 1 / FPS
     with scene.prepare() as prepared:
-        hook = prepared.export_hook()
-        key = hashlib.sha256(hook + f"{SIZE}/{FPS}/{still}/2".encode()).hexdigest()
+        # FFmpeg's libplacebo can use the Hook's frame-number fallback.
+        hook = prepared.export_hook(start=start, end=end, fps=FPS)
+        settings = f"{SIZE}/{FPS}/{start}/{end}/{still}/{animated}/4"
+        key = hashlib.sha256(hook + settings.encode()).hexdigest()
         cache = CACHE / key
         if cache.exists():
             return cache
@@ -215,6 +221,21 @@ def render(effect: str, still: float):
             folder.mkdir()
             (work / "scene.hook").write_bytes(hook)
             ffmpeg = ["ffmpeg", "-nostdin", "-v", "error", "-y"]
+            output = (
+                [
+                    "-c:v",
+                    "libx264",
+                    "-threads",
+                    "2",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-movflags",
+                    "+faststart",
+                    str(folder / "card.mp4"),
+                ]
+                if animated
+                else ["-frames:v", "1", "-q:v", "2", str(folder / "card.jpg")]
+            )
             subprocess.run(
                 [
                     *ffmpeg,
@@ -225,38 +246,33 @@ def render(effect: str, still: float):
                     "-f",
                     "lavfi",
                     "-i",
-                    f"color=c=0x172032:s={SIZE}:r={FPS}:d=4",
+                    f"color=c=0x172032:s={SIZE}:r={FPS}:d={end - start:.6f}",
                     "-vf",
-                    "format=rgba,hwupload,libplacebo=custom_shader_path=scene.hook:"
-                    "format=rgba,hwdownload,format=rgba",
-                    "-c:v",
-                    "libx264",
-                    "-threads",
-                    "2",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-movflags",
-                    "+faststart",
-                    str(folder / "card.mp4"),
+                    # Use scene time in the shader and local time in the resulting MP4.
+                    f"settb=AVTB,setpts=PTS+round({start}/TB),format=rgba,hwupload,"
+                    "libplacebo=custom_shader_path=scene.hook:format=rgba,"
+                    "hwdownload,format=rgba,setpts=PTS-STARTPTS",
+                    *output,
                 ],
                 cwd=work,
                 check=True,
             )
-            subprocess.run(
-                [
-                    *ffmpeg,
-                    "-ss",
-                    str(still),
-                    "-i",
-                    str(folder / "card.mp4"),
-                    "-frames:v",
-                    "1",
-                    "-q:v",
-                    "2",
-                    str(folder / "card.jpg"),
-                ],
-                check=True,
-            )
+            if animated:
+                subprocess.run(
+                    [
+                        *ffmpeg,
+                        "-ss",
+                        f"{still - start:.6f}",
+                        "-i",
+                        str(folder / "card.mp4"),
+                        "-frames:v",
+                        "1",
+                        "-q:v",
+                        "2",
+                        str(folder / "card.jpg"),
+                    ],
+                    check=True,
+                )
             folder.rename(cache)
     return cache
 
@@ -333,9 +349,9 @@ def main() -> None:
     shutil.copyfile(ROOT / "site/public-licenses/Noto-OFL.txt", fonts / "Noto-OFL.txt")
     font_files: dict[tuple[str, int, str], str] = {}
 
-    def stage_scene(effect: str, dest: Path) -> None:
+    def stage_scene(example: Scene, dest: Path) -> None:
         dest.mkdir(parents=True, exist_ok=True)
-        scene, faces = examples.build(effect).export_portable()
+        scene, faces = example.export_portable()
         # A printable ASCII base covers Latin labels and generated cue numbers.
         # Include every non-ASCII character in the scene, including ruby readings.
         scene_chars = set(json.dumps(scene, ensure_ascii=False)) if faces else set()
@@ -375,24 +391,27 @@ def main() -> None:
     cards = {}
     for card in components:
         cid = card["id"]
-        still = (
-            0.55
-            if card["group"] == "entry"
-            else 3.48
-            if card["group"] == "exit"
-            else 2.0
+        example = examples.build(cid)
+        assert example.end is not None
+        # Outgoing glyphs are clearest early in the fade or scatter.
+        fraction = 0.22 if card["group"] == "exit" or cid == "scatter-out" else 0.5
+        still = card.get(
+            "still", example.start + fraction * (example.end - example.start)
         )
-        if cid.endswith("-cue") or cid == "cue-wipe-stepped":
-            still = 0.8
-        media = render(cid, card.get("still", still))
+        if card["group"] == "typography":
+            still = example.start
+        animated = (
+            card["group"] != "typography"
+            and not cid.startswith("cue-icon-")
+            and cid != "extrusion"
+        )
+        media = render(cid, example, still, animated=animated)
         directory = Path("component-previews") / cid
         dest = ASSETS / directory
-        dest.mkdir()
-        for name in ("card.mp4", "card.jpg"):
-            shutil.copyfile(media / name, dest / name)
-        card.update(
-            poster=str(directory / "card.jpg"), video=str(directory / "card.mp4")
-        )
+        shutil.copytree(media, dest)
+        card["poster"] = str(directory / "card.jpg")
+        if animated:
+            card["video"] = str(directory / "card.mp4")
         if cid in {
             "shader-paint",
             "sweep-width",
@@ -400,18 +419,19 @@ def main() -> None:
             "sweep-strength",
             "sweep-color",
         }:
-            stage_scene(cid, dest / "live")
+            stage_scene(example, dest / "live")
             card["live"] = {
                 "width": examples.WIDTH,
                 "height": examples.HEIGHT,
-                "still": 2,
+                "still": still - example.start,
             }
         cards[cid] = card
     for demo in gallery:
         slug = demo["id"]
         folder = ASSETS / "previews" / slug
-        media = render(slug, demo["still"])
-        stage_scene(slug, folder)
+        example = examples.GALLERY[slug]()
+        media = render(slug, example, demo["still"])
+        stage_scene(example, folder)
         for name in ("card.jpg", "card.mp4"):
             shutil.copyfile(media / name, folder / name)
         filename = slug.replace("-", "_") + ".py"

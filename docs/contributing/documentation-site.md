@@ -103,7 +103,7 @@ Add the scene factory to [component_previews.py](../../examples/component_previe
 
 ## Add a component
 
-Add one bilingual record to [components.toml](../../docs/examples/components.toml) and a matching build case. Keep the text and its timing the same between variants. Compare the poster with the loop before publishing. See [component coverage](../examples/component-coverage.md).
+Add one bilingual record to [components.toml](../../docs/examples/components.toml) and a matching build case. Keep the text and its timing the same between variants. Set the component scene’s `start` and `end` around the demonstrated action, allowing a brief hold to read each pose. Keep the full timeline in its gallery recipe. An optional `still` in the catalogue selects the poster in absolute scene seconds. Compare the poster with the loop before publishing. See [component coverage](../examples/component-coverage.md).
 
 ## Deploy to GitHub Pages
 

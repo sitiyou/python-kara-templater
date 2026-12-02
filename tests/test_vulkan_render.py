@@ -252,3 +252,29 @@ def test_transform_interpolates_geometry_and_holes_in_a_clipped_window(tmp_path:
     assert red(frames[0], 306, 180) < 64
     assert red(frames[6], 366, 180) > 220
     assert frames[-1][((180 + 42) * W + 390 + 42) * 3] > 220  # square corner
+
+
+def test_slide_out_card_shows_the_exit_at_video_frame_rate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from tools import build_docs_site as site
+
+    monkeypatch.setattr(site, "CACHE", tmp_path)
+    scene = site.examples.build("exit-slide-out")
+    media = site.render("exit-slide-out", scene, still=3.35)
+    width, height = 160, 60
+    raw = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-i", str(media / "card.mp4"),
+        "-vf", f"scale={width}:{height},format=gray", "-f", "rawvideo", "-",
+    ])
+    size = width * height
+    frames = [raw[i:i + size] for i in range(0, len(raw), size)]
+
+    def ink_columns(frame: bytes) -> list[int]:
+        return [i % width for i, value in enumerate(frame) if value > 64]
+
+    first = ink_columns(frames[0])
+    moving = ink_columns(frames[site.FPS // 5])
+    assert len(frames) < site.FPS
+    assert first and moving and min(moving) < min(first)
+    assert not ink_columns(frames[-1])
