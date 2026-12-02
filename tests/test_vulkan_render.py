@@ -261,7 +261,8 @@ def test_slide_out_card_shows_the_exit_at_video_frame_rate(
 
     monkeypatch.setattr(site, "CACHE", tmp_path)
     scene = site.examples.build("exit-slide-out")
-    media = site.render("exit-slide-out", scene, still=3.35)
+    hold = site.COMPONENT_HOLD_FRAMES
+    media = site.render("exit-slide-out", scene, still=3.35, hold_frames=hold)
     width, height = 160, 60
     raw = subprocess.check_output([
         "ffmpeg", "-v", "error", "-i", str(media / "card.mp4"),
@@ -274,7 +275,9 @@ def test_slide_out_card_shows_the_exit_at_video_frame_rate(
         return [i % width for i, value in enumerate(frame) if value > 64]
 
     first = ink_columns(frames[0])
-    moving = ink_columns(frames[site.FPS // 5])
-    assert len(frames) < site.FPS
+    moving = ink_columns(frames[hold + site.FPS // 5])
+    assert scene.end is not None
+    assert len(frames) == round((scene.end - scene.start) * site.FPS) + 2 * hold
     assert first and moving and min(moving) < min(first)
-    assert not ink_columns(frames[-1])
+    assert all(abs(min(ink_columns(f)) - min(first)) <= 1 for f in frames[:hold + 1])
+    assert all(not ink_columns(f) for f in frames[-hold:])

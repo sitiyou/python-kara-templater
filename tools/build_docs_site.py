@@ -28,6 +28,7 @@ CACHE = BUILD / "card-cache"
 SOURCE = Path(examples.__file__)
 SIZE = f"{examples.WIDTH}x{examples.HEIGHT}"
 FPS = 30
+COMPONENT_HOLD_FRAMES = round(0.25 * FPS)
 
 
 def document_path(source: Path) -> Path:
@@ -201,7 +202,14 @@ def stage_docs(stage: Path, base: str, source_ref: str) -> None:
     shutil.copyfile(ROOT / "site" / "favicon.png", stage / "assets/favicon.png")
 
 
-def render(effect: str, scene: Scene, still: float, *, animated: bool = True) -> Path:
+def render(
+    effect: str,
+    scene: Scene,
+    still: float,
+    *,
+    animated: bool = True,
+    hold_frames: int = 0,
+) -> Path:
     if scene.end is None or not scene.start <= still < scene.end:
         raise ValueError(f"{effect}: poster time {still} outside the preview window")
     start = scene.start if animated else still
@@ -210,6 +218,8 @@ def render(effect: str, scene: Scene, still: float, *, animated: bool = True) ->
         # FFmpeg's libplacebo can use the Hook's frame-number fallback.
         hook = prepared.export_hook(start=start, end=end, fps=FPS)
         settings = f"{SIZE}/{FPS}/{start}/{end}/{still}/{animated}/4"
+        if hold_frames:
+            settings += f"/hold={hold_frames}"
         key = hashlib.sha256(hook + settings.encode()).hexdigest()
         cache = CACHE / key
         if cache.exists():
@@ -236,6 +246,14 @@ def render(effect: str, scene: Scene, still: float, *, animated: bool = True) ->
                 if animated
                 else ["-frames:v", "1", "-q:v", "2", str(folder / "card.jpg")]
             )
+            filters = (
+                # Use scene time in the shader and local time in the resulting MP4.
+                f"settb=AVTB,setpts=PTS+round({start}/TB),format=rgba,hwupload,"
+                "libplacebo=custom_shader_path=scene.hook:format=rgba,"
+                "hwdownload,format=rgba,setpts=PTS-STARTPTS"
+            )
+            if hold_frames:
+                filters += f",tpad=start={hold_frames}:stop={hold_frames}:start_mode=clone:stop_mode=clone"
             subprocess.run(
                 [
                     *ffmpeg,
@@ -248,10 +266,7 @@ def render(effect: str, scene: Scene, still: float, *, animated: bool = True) ->
                     "-i",
                     f"color=c=0x172032:s={SIZE}:r={FPS}:d={end - start:.6f}",
                     "-vf",
-                    # Use scene time in the shader and local time in the resulting MP4.
-                    f"settb=AVTB,setpts=PTS+round({start}/TB),format=rgba,hwupload,"
-                    "libplacebo=custom_shader_path=scene.hook:format=rgba,"
-                    "hwdownload,format=rgba,setpts=PTS-STARTPTS",
+                    filters,
                     *output,
                 ],
                 cwd=work,
@@ -262,7 +277,7 @@ def render(effect: str, scene: Scene, still: float, *, animated: bool = True) ->
                     [
                         *ffmpeg,
                         "-ss",
-                        f"{still - start:.6f}",
+                        f"{still - start + hold_frames / FPS:.6f}",
                         "-i",
                         str(folder / "card.mp4"),
                         "-frames:v",
@@ -405,7 +420,13 @@ def main() -> None:
             and not cid.startswith("cue-icon-")
             and cid != "extrusion"
         )
-        media = render(cid, example, still, animated=animated)
+        media = render(
+            cid,
+            example,
+            still,
+            animated=animated,
+            hold_frames=COMPONENT_HOLD_FRAMES if animated else 0,
+        )
         directory = Path("component-previews") / cid
         dest = ASSETS / directory
         shutil.copytree(media, dest)

@@ -103,7 +103,7 @@ npm --prefix site run preview
 
 ## 添加组件
 
-在 [components.toml](../../../docs/examples/components.toml) 添加双语条目，并在示例脚本中实现同一 ID。对照变体沿用相同的文字和计时。用组件场景的 `start` 和 `end` 框住目标动作，首尾稍作停留，方便看清姿态。组合画廊保留完整编排。目录中的可选字段 `still` 按场景的绝对秒数选取封面。发布前检查静态封面与循环动画是否一致。见[组件预览](../examples/component-coverage.md)。
+在 [components.toml](../../../docs/examples/components.toml) 添加双语条目，并在示例脚本中实现同一 ID。对照变体沿用相同的文字和计时。用组件场景的 `start` 和 `end` 框住目标动作。卡片视频会在首帧和末帧各停留约四分之一秒。组合画廊保留完整编排。目录中的可选字段 `still` 按场景的绝对秒数选取封面。发布前检查静态封面与循环动画是否一致。见[组件预览](../examples/component-coverage.md)。
 
 ## 部署到 GitHub Pages
 
