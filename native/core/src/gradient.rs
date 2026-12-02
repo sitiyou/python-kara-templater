@@ -20,10 +20,10 @@ enum Space {
 type Stop = (f64, [u8; 3]);
 #[derive(Clone, Deserialize, PartialEq)]
 pub(super) struct Gradient {
-    fill: Option<Vec<Stop>>,
-    outline: Option<Vec<Stop>>,
+    pub(crate) fill: Option<Vec<Stop>>,
+    pub(crate) outline: Option<Vec<Stop>>,
     #[serde(default)]
-    axis: Axis,
+    pub(crate) axis: Axis,
     #[serde(default)]
     space: Space,
 }

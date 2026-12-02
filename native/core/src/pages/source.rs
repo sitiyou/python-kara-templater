@@ -1,5 +1,5 @@
 //! Prepare a timed ASS track, including measured lyrics, page windows and row placement.
-use super::{place, schedule, Geometry, Options, PageLine, PagePlacement, Placed, Region};
+use super::{place, schedule_pages, Geometry, Options, PagePlacement, Placed, Region};
 use crate::cues::source::{self as cue_source, Binding as CueBinding};
 use crate::source_records;
 use crate::transitions::preset::{PlaybackSet, Preset};
@@ -182,10 +182,19 @@ impl TrackLine {
     }
 }
 #[derive(Serialize)]
+pub(crate) struct RowMorph {
+    pub source: String,
+    pub target: String,
+    pub window: [f64; 2],
+}
+
+#[derive(Serialize)]
 pub(crate) struct TrackLayout {
     pub width: u32,
     pub height: u32,
     pub lines: Vec<TrackLine>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub morphs: Vec<RowMorph>,
     #[serde(skip)]
     pub vertical: bool,
     #[serde(skip)]
@@ -245,6 +254,13 @@ impl Track {
             || self.tail.is_some_and(|v| v < 0.)
         {
             return Err("invalid track rows, section gap, lane gap or padding".into());
+        }
+        let morph = self.transitions.as_ref().and_then(|p| p.morph);
+        if morph.is_some_and(|d| d <= 0.) {
+            return Err("morph duration must be positive".into());
+        }
+        if morph.is_some() && !self.rotation.pages() {
+            return Err("row morph requires page layout".into());
         }
         let bpm = self.bpm.or(match &self.source {
             Source::Mixed { bpm, .. } => *bpm,
@@ -412,6 +428,51 @@ impl Track {
         {
             self.particles = Some(Default::default());
         }
+        let flags = [
+            vertical,
+            self.reset_on_lead,
+            self.sync_entry,
+            self.sync_ending,
+            self.sync_each_page,
+            self.fill_section,
+        ]
+        .iter()
+        .enumerate()
+        .fold(0, |n, (i, &v)| n | u32::from(v) << i);
+        let opts = Options::new(
+            rows,
+            self.anchor as u32,
+            flags,
+            morph.unwrap_or(self.lane_gap),
+        );
+        let boundary = |i: usize| {
+            i > 0
+                && ((self.reset_on_lead && events[i].lead)
+                    || (morph.is_some() && events[i].chapter != events[i - 1].chapter)
+                    || (self.section_gap > 0.
+                        && events[i].timing[0] - events[i - 1].timing[1] > self.section_gap))
+        };
+        let mut edges = vec![[true; 2]; events.len()];
+        let mut pairs = Vec::new();
+        let pagination = self
+            .rotation
+            .pages()
+            .then(|| super::paginate(events.len(), &opts, boundary, |i| events[i].lead));
+        if let (Some(_), Some((pages, sections))) = (morph, &pagination) {
+            for section in sections {
+                let mut previous = vec![None::<usize>; rows as usize];
+                for page in &pages[section.clone()] {
+                    for (offset, i) in page.range.clone().enumerate() {
+                        if let Some(j) = previous[page.offset + offset].replace(i) {
+                            edges[j][1] = false;
+                            edges[i][0] = false;
+                            pairs.push((j, i));
+                        }
+                    }
+                }
+            }
+        }
+        let mut morphs = Vec::with_capacity(pairs.len());
         let mut inputs = Vec::new();
         let mut boxes = Vec::new();
         let mut schedules = Vec::new();
@@ -439,9 +500,8 @@ impl Track {
                         &e.measured,
                         e.timing,
                         [preview, tail],
-                        self.tail.is_none(),
-                        vertical,
-                        self.zoom && !vertical,
+                        [self.tail.is_none(), vertical, self.zoom && !vertical],
+                        edges[i],
                     )
                 })
                 .transpose()?
@@ -496,24 +556,17 @@ impl Track {
             } else {
                 tail.max(end + release)
             };
-            let boundary = i > 0
-                && ((self.reset_on_lead && e.lead)
-                    || (self.section_gap > 0.
-                        && start - events[i - 1].timing[1] > self.section_gap));
-            inputs.push(PageLine {
-                line: Line {
-                    start,
-                    end,
-                    preview: pre.min(required_start),
-                    tail: post.max(required_end).max(particle_stop),
-                    required_start,
-                    required_end,
-                    entrance: schedule.enter,
-                    exit: schedule.exit,
-                    lead: f64::from(e.lead),
-                    adaptive: f64::from(self.tail.is_none()),
-                },
-                boundary: if boundary { 2. } else { 0. },
+            inputs.push(Line {
+                start,
+                end,
+                preview: pre.min(required_start),
+                tail: post.max(required_end).max(particle_stop),
+                required_start,
+                required_end,
+                entrance: schedule.enter,
+                exit: schedule.exit,
+                lead: f64::from(e.lead),
+                adaptive: f64::from(self.tail.is_none()),
             });
             schedules.push((schedule, particles));
             let [left, top, width, height] = e.measured.bounds;
@@ -532,19 +585,7 @@ impl Track {
                 ruby,
             });
         }
-        let flags = [
-            vertical,
-            self.reset_on_lead,
-            self.sync_entry,
-            self.sync_ending,
-            self.sync_each_page,
-            self.fill_section,
-        ]
-        .iter()
-        .enumerate()
-        .fold(0, |n, (i, &v)| n | u32::from(v) << i);
-        let placed = if self.rotation.pages() {
-            let opts = Options::new(rows, self.anchor as u32, flags, self.lane_gap);
+        let placed = if let Some((pages, sections)) = pagination {
             let mut windows = vec![PagePlacement::default(); inputs.len()];
             let mut placed = Vec::new();
             placed.resize_with(inputs.len(), || Placed {
@@ -553,12 +594,34 @@ impl Track {
                 y: 0.,
             });
             if !inputs.is_empty() {
-                schedule(&inputs, &mut windows, &opts).map_err(|(j, i)| {
-                    format!(
-                        "record {}: required window overlaps record {}",
-                        events[i].index, events[j].index
-                    )
-                })?;
+                schedule_pages(&inputs, &mut windows, &opts, &pages, &sections).map_err(
+                    |(j, i)| {
+                        format!(
+                            "record {}: required window overlaps record {}",
+                            events[i].index, events[j].index
+                        )
+                    },
+                )?;
+                if let Some(duration) = morph {
+                    for (j, i) in pairs {
+                        let earliest = inputs[j].required_end;
+                        let latest = inputs[i].required_start;
+                        let available = (latest - earliest).max(0.);
+                        let length = duration.min(available);
+                        let end = inputs[i].preview.max(earliest + length).min(latest);
+                        let start = earliest.max(end - length);
+                        windows[j].end = start;
+                        windows[i].start = end;
+                        // Preserve the allocated endpoints during cross-track coordination.
+                        inputs[j].required_end = start;
+                        inputs[i].required_start = end;
+                        morphs.push(RowMorph {
+                            source: events[j].id.clone(),
+                            target: events[i].id.clone(),
+                            window: [start, end],
+                        });
+                    }
+                }
                 place(
                     &inputs,
                     &boxes,
@@ -619,7 +682,7 @@ impl Track {
                     ),
                     particles,
                     schedule: s,
-                    occupancy: input.line,
+                    occupancy: input,
                     id: e.id,
                     record: e.index,
                     source: e.source,
@@ -637,6 +700,7 @@ impl Track {
             width: w,
             height: h,
             lines,
+            morphs,
             particle_preset: self.particles,
             lane_gap: if self.rotation.pages() {
                 self.lane_gap

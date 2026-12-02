@@ -59,7 +59,7 @@ ShaderMotion(
 
 ## `TransitionPreset`
 
-Built-in enter/exit transition preset for a lyric Track.
+Lyric entrances and exits, with optional same-row morph duration in seconds.
 
 ```python
 TransitionPreset(
@@ -71,6 +71,7 @@ TransitionPreset(
     enter_unit: TransitionUnit = 'preset',
     exit_unit: TransitionUnit = 'preset',
     seed: int = 0,
+    morph: float | None = None,
 )
 ```
 

@@ -1,6 +1,7 @@
 //! Compile a paginated timed ASS track with template-selected text paint.
 mod cues;
 mod gradient;
+pub(super) mod morph;
 mod ornaments;
 mod paint;
 mod pulse;
@@ -271,11 +272,12 @@ impl Output {
         self,
         mut plan: TrackLayout,
         feathers: [f64; 2],
-        body_fonts: Vec<usize>,
-        reading_fonts: Vec<usize>,
+        font_stacks: [Vec<usize>; 2],
+        endpoints: &mut morph::Endpoints,
         external_cues: bool,
         fonts: &[&Font],
     ) -> Result<Scene, Error> {
+        let [body_fonts, reading_fonts] = font_stacks;
         if let Some(Highlight::Wipe(w)) = &self.highlight {
             if w.pulse.is_some() && !plan.vertical {
                 for line in &mut plan.lines {
@@ -382,6 +384,16 @@ impl Output {
                 brush.outline_color = color;
             }
         }
+        endpoints.capture(&plan, [&body, &reading], rims, glows, fonts)?;
+        let mut row_endpoints = morph::Endpoints::default();
+        let row_links: Vec<_> = plan.morphs.iter()
+            .filter(|m| m.window[1] > m.window[0])
+            .map(|m| morph::Link { source: m.source.clone(), target: m.target.clone() })
+            .collect();
+        for link in &row_links {
+            row_endpoints.request(link);
+        }
+        row_endpoints.capture(&plan, [&body, &reading], rims, glows, fonts)?;
         let mut bands = Vec::new();
         if let Some(Highlight::Wipe(w)) = &self.highlight {
             [body.feather, reading.feather] = feathers;
@@ -574,6 +586,9 @@ impl Output {
                 )?;
             }
         }
+        for link in &row_links {
+            draws.extend(row_endpoints.transition(link)?);
+        }
         draws.extend(stars);
         draws.retain(|draw| draw.opacity > 0.);
         let mut materials = std::collections::BTreeMap::new();
@@ -622,12 +637,17 @@ pub(super) struct Prepared {
     reading_fonts: Vec<usize>,
 }
 impl Prepared {
-    pub fn lower(self, external_cues: bool, fonts: &[&Font]) -> Result<Scene, Error> {
+    pub fn lower(
+        self,
+        external_cues: bool,
+        fonts: &[&Font],
+        endpoints: &mut morph::Endpoints,
+    ) -> Result<Scene, Error> {
         self.output.lower(
             self.plan,
             self.feathers,
-            self.body_fonts,
-            self.reading_fonts,
+            [self.body_fonts, self.reading_fonts],
+            endpoints,
             external_cues,
             fonts,
         )
@@ -744,7 +764,7 @@ pub unsafe extern "C" fn kara_export_ass_track(
                 (0..body_count).collect(),
                 (body_count..count).collect(),
             )?
-            .lower(false, fonts)?;
+            .lower(false, fonts, &mut Default::default())?;
         compile(
             &scene,
             &[],

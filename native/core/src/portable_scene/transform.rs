@@ -42,6 +42,7 @@ impl Transform {
             get(&self.target)?,
             duration,
             self.easing.map_or(7, Rate::shader_code),
+            0.,
         )?;
         let [x, y, w, h] = geom.bounds;
         draw.planes.push(Plane {

@@ -3,7 +3,7 @@
 import json
 import math
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -18,6 +18,10 @@ from kara_templater import (
     Gradient,
     Group,
     Keyframe,
+    LyricCue,
+    LyricSegment,
+    LyricSource,
+    LyricUnit,
     MaterialClip,
     Motion,
     PaintInput,
@@ -92,6 +96,18 @@ def test_track_ruby_size_actually_changes_layout_and_hook():
         Track(source=doc, font="sans-serif", size=44.0, ruby_size=34.0)
     ).compile_hook()
     assert small != large
+
+
+@pytest.mark.parametrize("kind", ["signal", "wipe", "volume"])
+def test_graphic_cue_size_follows_track_font(kind):
+    unit = LyricUnit(0, 1, (LyricSegment(1, 2),))
+    line = LyricSource("line", 1, 2, "A", (unit,), cues=(LyricCue("start", "pickup"),))
+    fixed_size_key = "height" if kind == "volume" else "size"
+    for options, height in [({}, 36), ({"sizeRatio": 0.5}, 18), ({"sizeRatio": 0.5, fixed_size_key: 12}, 12)]:
+        track = Track(source=(line,), size=36, font="sans-serif", cues={"pickup": {"type": kind, **options}})
+        tracks = cast(list[dict[str, Any]], layout_tracks([track])["tracks"])
+        cue = tracks[0]["lines"][0]["cuePlan"]["cues"][0]
+        assert cue["size"][1] == height
 
 
 def test_text_and_path_draw_gradients_compile_and_differ_from_solid():
@@ -345,3 +361,46 @@ def test_font_outline_transform_handles_different_contour_counts():
     assert len(first.contours) == 1 and len(last.contours) == 3
     assert any(len(s) == 6 for c in last.contours for s in c.segments)
     assert b"//!HOOK MAIN" in Scene().add(Transform(first, last, 0, 1)).compile_hook()
+
+
+def test_section_row_morphs_use_one_window_and_keep_boundary_transitions():
+    def lyric(name: str, start: float, end: float, chapter: str) -> LyricSource:
+        unit = LyricUnit(0, 1, (LyricSegment(start, end, "a"),))
+        return LyricSource(name, start, end, "A", (unit,), chapter=chapter)
+
+    sources = (
+        lyric("a", 2, 3, "verse"), lyric("b", 3, 4, "verse"),
+        lyric("c", 4, 5, "verse"), lyric("d", 5, 6, "verse"),
+        lyric("e", 7, 8, "verse"), lyric("solo", 10.5, 11.5, "bridge"),
+        lyric("after-rest", 20, 21, "bridge"),
+    )
+    preset = TransitionPreset(enter="fade", exit="fade", enter_duration=1, exit_duration=1, morph=0.35)
+    scene = Scene().add(Track(source=sources, rows=2, tail=0, preview=0, transitions=preset))
+    layout = cast(list[dict[str, Any]], scene.layout()["tracks"])[0]
+    pairs = {(m["source"], m["target"]): m["window"] for m in layout["morphs"]}
+    assert set(pairs) == {("a", "c"), ("b", "d"), ("c", "e")}
+    rows = {line["id"]: line for line in layout["lines"]}
+    for (first, following), (start, end) in pairs.items():
+        assert rows[first]["display"][1] == start
+        assert rows[following]["display"][0] == end
+        assert end - start == pytest.approx(0.35)
+        assert end == rows[following]["timing"][0]
+    assert rows["a"]["display"][0] <= 1
+    assert rows["d"]["display"][1] >= 7
+    assert rows["solo"]["display"] == pytest.approx([9.5, 12.5])
+
+
+@pytest.mark.parametrize("room", [0.0, 0.125, 1.0])
+def test_row_morph_protects_singing_before_preview(room: float):
+    def lyric(name: str, start: float, end: float) -> LyricSource:
+        return LyricSource(name, start, end, "A", (LyricUnit(0, 1, (LyricSegment(start, end),)),))
+
+    track = Track(
+        source=(lyric("a", 2, 3), lyric("b", 3 + room, 5)),
+        rows=1, preview=5, transitions=TransitionPreset(morph=0.35),
+    )
+    scene = Scene().add(track)
+    layout = cast(list[dict[str, Any]], scene.layout()["tracks"])[0]
+    assert layout["morphs"][0]["window"] == pytest.approx([3, 3 + min(0.35, room)])
+    with scene.prepare() as prepared:
+        assert prepared.export_hook(start=2.8, end=3.5)

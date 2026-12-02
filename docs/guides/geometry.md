@@ -37,6 +37,10 @@ For a fixed reveal, gate the material alpha with `ctx.screen` or `ctx.local`. A 
 
 For a morph, declare source and target subpaths in corresponding order with similar winding and starting anchors. The compiler aligns segment counts and the GPU interpolates points. Draw an endpoint outside the interval when it should stay on screen. For words, pair glyphs individually to control where each one lands.
 
+For automatic handoffs across a track, set [the morph duration on its transition preset](effects.md). For a manually paired lyric handoff, add the tracks to the scene, then call `scene.morph_lines("verse-1", "verse-3")` with the outgoing and incoming line IDs. Choose two lines with a positive gap between their display windows. The morph uses the measured body and ruby glyphs and carries their sung and waiting colours, gradients, outlines, shadows and glow through the gap.
+
+When the lengths differ, each extra glyph branches from a glyph in the shorter line or merges back into one. Body and ruby are paired separately.
+
 ## Next steps
 
 - [Scene objects and groups](objects.md)

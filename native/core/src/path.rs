@@ -308,6 +308,18 @@ fn numbers(result: Result<Vec<f64>>, out: &mut usize) -> *mut u8 {
 
 // Keep font contours in the native path representation across rasterization.
 impl Contour {
+    pub(crate) fn placed(mut self, [a, b, c, d, x, y]: [f64; 6]) -> Self {
+        let map = |p: &mut Point| *p = Point(a * p.0 + c * p.1 + x, b * p.0 + d * p.1 + y);
+        map(&mut self.start);
+        for segment in &mut self.segments {
+            match segment {
+                Segment::Line(p) => map(p),
+                Segment::Cubic(points) => points.iter_mut().for_each(map),
+            }
+        }
+        self
+    }
+
     pub(super) fn rectangle([width, height]: [f64; 2], rounded: bool) -> Result<Self> {
         if width <= 0. || height <= 0. {
             return Err("rectangle dimensions must be positive");

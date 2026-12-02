@@ -7,12 +7,6 @@ use super::Line;
 use std::ops::Range;
 
 #[repr(C)]
-pub struct PageLine {
-    line: Line,
-    boundary: f64, // 0 continuous, 1 page, 2 section
-}
-
-#[repr(C)]
 #[derive(Default, Clone, Copy)]
 pub struct PagePlacement {
     page: f64,
@@ -53,9 +47,9 @@ impl Options {
         }
     }
 
-    fn page(&self, lines: &[PageLine], range: Range<usize>) -> Page {
+    fn page(&self, lead: bool, range: Range<usize>) -> Page {
         let spare = self.rows - range.len();
-        let offset = if self.vertical || self.reset_on_lead && lines[range.start].line.lead != 0. {
+        let offset = if self.vertical || self.reset_on_lead && lead {
             0
         } else {
             match self.anchor {
@@ -69,14 +63,14 @@ impl Options {
 }
 
 fn handoff(
-    lines: &[PageLine],
+    lines: &[Line],
     windows: &mut [PagePlacement],
     j: usize,
     i: usize,
     gap: f64,
 ) -> Result<(), (usize, usize)> {
-    let old = &lines[j].line;
-    let new = &lines[i].line;
+    let old = &lines[j];
+    let new = &lines[i];
     let left = old.required_end;
     let right = new.required_start;
     if left > right {
@@ -103,34 +97,49 @@ fn handoff(
     Ok(())
 }
 
-fn schedule(
-    lines: &[PageLine],
-    windows: &mut [PagePlacement],
+fn paginate(
+    len: usize,
     opts: &Options,
-) -> Result<(), (usize, usize)> {
+    boundary: impl Fn(usize) -> bool,
+    lead: impl Fn(usize) -> bool,
+) -> (Vec<Page>, Vec<Range<usize>>) {
     let mut pages = Vec::new();
     let mut sections = Vec::new();
+    if len == 0 {
+        return (pages, sections);
+    }
     let mut begin = 0;
     let mut section = 0;
-    for i in 1..lines.len() {
-        if lines[i].boundary != 0. || i - begin == opts.rows {
-            pages.push(opts.page(lines, begin..i));
+    for i in 1..len {
+        let boundary = boundary(i);
+        if boundary || i - begin == opts.rows {
+            pages.push(opts.page(lead(begin), begin..i));
             begin = i;
         }
-        if lines[i].boundary == 2. {
+        if boundary {
             sections.push(section..pages.len());
             section = pages.len();
         }
     }
-    pages.push(opts.page(lines, begin..lines.len()));
+    pages.push(opts.page(lead(begin), begin..len));
     sections.push(section..pages.len());
-    for page in &pages {
+    (pages, sections)
+}
+
+fn schedule_pages(
+    lines: &[Line],
+    windows: &mut [PagePlacement],
+    opts: &Options,
+    pages: &[Page],
+    sections: &[Range<usize>],
+) -> Result<(), (usize, usize)> {
+    for page in pages {
         for (lane, i) in page.range.clone().enumerate() {
             windows[i] = PagePlacement {
                 page: page.range.start as f64,
                 row: (page.offset + lane) as f64,
-                start: lines[i].line.preview,
-                end: lines[i].line.tail,
+                start: lines[i].preview,
+                end: lines[i].tail,
             };
         }
     }
@@ -138,7 +147,7 @@ fn schedule(
     let mut successors = vec![None; lines.len()];
     let mut occupants = vec![None::<usize>; opts.rows];
     for section in sections {
-        let pages = &pages[section];
+        let pages = &pages[section.clone()];
         for pair in pages.windows(2) {
             let (before, after) = (&pair[0], &pair[1]);
             for i in after.range.clone() {
@@ -158,7 +167,7 @@ fn schedule(
             let first = page
                 .range
                 .clone()
-                .map(|i| lines[i].line.preview)
+                .map(|i| lines[i].preview)
                 .fold(f64::INFINITY, f64::min);
             let last = page
                 .range
@@ -208,7 +217,7 @@ fn schedule(
         for i in (page.range.start..page.range.end - 1).rev() {
             windows[i].end = windows[i]
                 .end
-                .min(lines[i].line.required_end.max(windows[i + 1].end));
+                .min(lines[i].required_end.max(windows[i + 1].end));
         }
     }
     Ok(())
@@ -255,7 +264,7 @@ fn alignment(rows: usize, lane: usize) -> usize {
 }
 
 fn place(
-    lines: &[PageLine],
+    lines: &[Line],
     boxes: &[Geometry],
     windows: &[PagePlacement],
     region: &Region,
@@ -323,7 +332,7 @@ fn place(
     let width = region.width - 2. * inset;
     for group in windows.chunk_by(|a, b| a.page == b.page) {
         let start = group[0].page as usize;
-        let lead = options.reset_on_lead && lines[start].line.lead != 0.;
+        let lead = options.reset_on_lead && lines[start].lead != 0.;
         let offset = if options.anchor == 2 && !lead {
             rows - group.len()
         } else {

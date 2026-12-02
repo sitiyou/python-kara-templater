@@ -19,6 +19,8 @@ Use the [quickstart](../../docs/getting-started.md) for the CLI and a minimal Py
 | --- | --- |
 | Quick start, CLI & Hook playback | [Getting started](../../docs/getting-started.md) and [basic wipe example](../../examples/basic_wipe.py) |
 | Vocal tracks, ruby & alternating rows | [Tracks reference](../../docs/reference/tracks.md) and [bilingual tracks example](../../examples/bilingual_tracks.py) |
+| Morphing from one styled lyric line to the next | Set `TransitionPreset(enter=..., exit=..., morph=0.35)` on one track for automatic same-row handoffs within each section. See [row timing](../../docs/guides/effects.md). For a single hand-authored pair use `Scene.morph_lines(outgoing_id, incoming_id)` in its display gap. See [Shapes and morphing](../../docs/guides/geometry.md). |
+| Count-ins beside, above or below a lyric | [Cue placement and sizes](../../docs/guides/text-and-cues.md). Attach a `LyricCue` so the track reserves space around the text and ruby. |
 | Sweep colours, scanlines, glow, gradients & transitions | [Effects & highlights guide](../../docs/guides/effects.md) and [vertical & extrusion example](../../examples/vertical_and_extrusion.py) |
 | Custom WGSL fragment shaders (`ShaderPaint` + `PaintInput`) and WGSL motion (`ShaderMotion`) | [WGSL & extensions guide](../../docs/guides/wgsl-and-extensions.md) and [WGSL material example](../../examples/wgsl_material.py) |
 | Fast multi-window preview & `PreparedScene` | [Scenes reference](../../docs/reference/scenes.md) and [prepared preview example](../../examples/prepared_preview.py) |

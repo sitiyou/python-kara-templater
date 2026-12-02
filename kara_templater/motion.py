@@ -158,7 +158,7 @@ TransitionUnit = Literal["preset", "character"]
 
 @dataclass(frozen=True, slots=True)
 class TransitionPreset:
-    """Built-in enter/exit transition preset for a lyric Track."""
+    """Lyric entrances and exits, with optional same-row morph duration in seconds."""
 
     enter: TransitionKind = "fade"
     exit: TransitionKind = "fade"
@@ -168,10 +168,12 @@ class TransitionPreset:
     enter_unit: TransitionUnit = "preset"
     exit_unit: TransitionUnit = "preset"
     seed: int = 0
+    morph: float | None = None
 
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust transitions::preset::Preset wire format."""
         return {
+            **({"morph": self.morph} if self.morph is not None else {}),
             "entry": self.enter,
             "exit": self.exit,
             "entryDuration": self.enter_duration,

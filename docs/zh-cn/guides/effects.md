@@ -27,15 +27,25 @@
 默认协调轨道交接。用 `scene.layout()["conflicts"]` 检查无法通过调整显示时间
 消解的重叠。参见[双轨示例](../../../examples/bilingual_tracks.py)。
 
-## 同一行歌词的快速字形转场
+## 让每排歌词依次变形
 
-《Rewriter》的上行歌词会变成下一句排在上行的歌词，下行轮到换句时再变形。每次变形持续
-**0.35 秒（60 fps 下为 21 帧）**，以原来的换句时刻为中心。旧句保持到换句前
-0.175 秒，新句在换句后 0.175 秒定形。要加快切换，固定中心时刻，缩短变形时长即可。
+用 `morph` 指定换句的变形时长，单位为秒。每段里，各排第一句用 `enter` 入场，同排相邻的歌词通过变形交接，最后一句用 `exit` 退场。如果某排只有一句，这句同时使用入场和退场效果。省略 `morph` 时，每句各自入场和退场。
 
-可以用公开 API 在同一行的位置配对字形轮廓，先试这个速度。下面的两秒示例使用
-Noto Serif CJK SC 字体，在第 1 秒把「山河」变成「星海」。前后两段 `PathDraw`
-分别保持旧词和新词，中间的 `Transform` 负责变形。
+```python
+track = Track(
+    source=lyrics,
+    rows=2,
+    section_gap=5.0,
+    transitions=TransitionPreset(enter="wave_in", exit="char_drip", morph=0.35),
+)
+scene.add(track)
+```
+
+轨道按实际排好的行号，在每段内配对。章节切换或演唱间隔超过 `section_gap` 时开始新段；设为零可关闭按间隔分段。旧句会保持到变形开始，新句通常在预览起点定形。如果上一句还在唱，排版器会先推迟新句预览；剩余时间不足时缩短变形，两句演唱首尾相接时直接切换。同排两句的必需演唱时间重叠时会报告排版错误。
+
+用 `scene.layout()["tracks"][0].get("morphs", [])` 查看每次交接的前后两句 ID 和实际起止秒数。起止相同表示直接切换。手动指定字形或路径的用法见[形状与变形](geometry.md)。
+
+## 在指定时间变形矢量路径
 
 ```python
 from kara_templater import PathDraw, Scene, Transform, Vec2, VectorPath
@@ -72,7 +82,3 @@ ffmpeg -init_hw_device vulkan=vk -filter_hw_device vk \
 ```sh
 mpv --vo=gpu-next --glsl-shader=build/fast-text-morph.hook 'av://lavfi:color=s=640x360:r=60:d=2'
 ```
-
-整曲版使用定制 Hook，按实际排版位置分别配对正文和注音。交接期间只接管该行旧句和新句的文字，
-另一行歌词、跟唱扫色和节拍装饰仍由原模板控制。自动为同一行的歌词配对是这个 Hook 的专用逻辑。
-参见[逐字变形示例](../../../examples/text_transform.py)和 [`Transform` 参考](../../reference/scenes.md#transform)。

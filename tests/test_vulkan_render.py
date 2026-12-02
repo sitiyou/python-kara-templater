@@ -5,6 +5,7 @@ import subprocess
 from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -16,6 +17,9 @@ from kara_templater import (
     Gradient,
     Group,
     Keyframe,
+    LyricSegment,
+    LyricSource,
+    LyricUnit,
     MaterialClip,
     Motion,
     PaintInput,
@@ -320,3 +324,34 @@ def test_slide_out_card_shows_the_exit_at_video_frame_rate(
     assert first and moving and min(moving) < min(first)
     assert all(abs(min(ink_columns(f)) - min(first)) <= 1 for f in frames[:hold + 1])
     assert all(not ink_columns(f) for f in frames[-hold:])
+
+
+@pytest.mark.parametrize("automatic", [False, True])
+def test_row_morph_keeps_body_and_ruby_outline_in_the_display_gap(tmp_path: Path, automatic: bool):
+    def line(name, text, ruby, start):
+        unit = LyricUnit(0, 1, (LyricSegment(start, start + 0.6, ruby),))
+        return LyricSource(name, start, start + 0.6, text, (unit,))
+
+    # A saturated outline is easy to distinguish from the white face and dark background.
+    track = Track(
+        source=(line("out", "O", "o", 1), line("in", "D", "d", 2.4)),
+        font="DejaVu Sans", size=70, ruby_size=35, border=5, ruby_border=3,
+        outline_color=Color(0, 255, 0), rows=1, anchor="center", lane_gap=0.4,
+        preview=1, tail=2, transitions=TransitionPreset(enter="none", exit="none"),
+    )
+    if automatic:
+        track = replace(track, transitions=TransitionPreset(enter="fade", exit="fade", morph=0.4))
+    scene = Scene(width=W, height=H, end=4, fps=24).add(track)
+    if not automatic:
+        scene.morph_lines("out", "in")
+    rows = cast(list[dict[str, Any]], scene.layout()["tracks"])[0]["lines"]
+    first, stop = rows[0]["display"][1], rows[1]["display"][0]
+    split_y = round(rows[0]["position"][1])
+    hook = tmp_path / "row-morph.hook"
+    scene.export(hook)
+    frames = _render_frames(hook, fps=24, count=round(stop * 24) + 3)
+    for t in (first - 0.05, first + 0.05, (first + stop) / 2, stop - 0.05, stop + 0.05):
+        frame = frames[round(t * 24)]
+        for strip in (frame[:3 * W * split_y], frame[3 * W * split_y:]):
+            assert sum(g > 100 and g > r + 40 and g > b + 40
+                       for r, g, b in zip(strip[::3], strip[1::3], strip[2::3], strict=True)) > 40

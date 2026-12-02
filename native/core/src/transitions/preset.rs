@@ -19,6 +19,7 @@ fn stagger() -> f64 {
 pub(crate) struct Preset {
     #[serde(default = "none")]
     entry: String,
+    pub(crate) morph: Option<f64>,
     #[serde(default = "none")]
     exit: String,
     #[serde(default = "seconds")]
@@ -93,9 +94,8 @@ impl Preset {
         layout: &EventLayout,
         timing: [f64; 2],
         display: [f64; 2],
-        adaptive: bool,
-        vertical: bool,
-        zoom: bool,
+        [adaptive, vertical, zoom]: [bool; 3],
+        edges: [bool; 2],
     ) -> Result<Schedule, &'static str> {
         let kind = |name: &str, entering: bool| {
             if let Some(k) = transition_kind(name) {
@@ -152,8 +152,8 @@ impl Preset {
                 _ => return Err("unsupported source track transition"),
             })
         };
-        let entry = kind(&self.entry, true)?;
-        let exit = kind(&self.exit, false)?;
+        let entry = kind(if edges[0] { &self.entry } else { "none" }, true)?;
+        let exit = kind(if edges[1] { &self.exit } else { "none" }, false)?;
         let [entrance, departure, release] = durations(&Clock {
             entry: entry.into(),
             exit: exit.into(),

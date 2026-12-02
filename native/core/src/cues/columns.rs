@@ -20,9 +20,6 @@ fn four_columns() -> usize {
 fn transition() -> f64 {
     0.67
 }
-fn half() -> f64 {
-    0.5
-}
 fn quarter() -> f64 {
     0.25
 }
@@ -103,7 +100,7 @@ pub(super) struct Volume {
     height: Option<f64>,
     pub(super) border: Option<f64>,
     countdown: Option<f64>,
-    #[serde(default = "half")]
+    #[serde(default = "super::default_size_ratio")]
     size_ratio: f64,
     #[serde(default = "quarter")]
     column_width_ratio: f64,

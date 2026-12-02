@@ -11,6 +11,10 @@ type Point = [f64; 2];
 type Rect = [f64; 4];
 type Result<T> = std::result::Result<T, &'static str>;
 
+fn default_size_ratio() -> f64 {
+    1.0
+}
+
 fn thirds() -> Vec<f64> {
     vec![0., 1. / 3., 2. / 3., 1.]
 }

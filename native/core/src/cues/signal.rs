@@ -10,9 +10,6 @@ enum Direction {
     RightToLeft,
 }
 
-fn half() -> f64 {
-    0.5
-}
 fn transition() -> f64 {
     0.67
 }
@@ -26,7 +23,7 @@ pub(super) struct Signal {
     pub steps: Vec<f64>,
     pub lifetime: Option<Point>,
     size: Option<f64>,
-    #[serde(default = "half")]
+    #[serde(default = "super::default_size_ratio")]
     size_ratio: f64,
     pub host_size: Option<f64>,
     pub role_size: Option<f64>,

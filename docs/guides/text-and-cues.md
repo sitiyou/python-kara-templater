@@ -29,7 +29,18 @@ lead = Track(source=(marked,), cues={
 })
 ```
 
-The marker selects the preset by name. In this example the lamps occupy the second before the first unit. Use inline placement beside the body, or independent placement for a separate cue. Compare signal lamps, bars and text counts with the same pickup.
+The marker selects the preset by name. The lamps occupy the second before the first unit. Inline placement reserves space beside the text. To align the lamps above the start of a horizontal line, change the marker and its preset together:
+
+```python
+marked = replace(line, cues=(LyricCue("pickup", "lamps", placement="independent"),))
+lead = Track(source=(marked,), cues={
+    "lamps": {"type": "signal", "lineEdge": "above", "duration": 1.0, "lead": 1.0},
+})
+```
+
+Use `"below"` for the lower edge. The layout measures the body and readings under the lamps and leaves a gap. Use `gap` to adjust that clearance. A separate `PathDraw` has its own position and does not reserve lyric space.
+
+Signal lamps, wipe icons and the tallest volume column default to the body font size (`sizeRatio: 1.0`). Set `sizeRatio` to scale them with the lyrics. For a fixed size in pixels, use `size` for lamps and icons or `height` for volume columns. Text countdowns inherit the body font size unless you set `fontSize`. Compare all three placements in the `cue-placement` [component example](../examples/component-coverage.md).
 
 ### Choose a cue
 

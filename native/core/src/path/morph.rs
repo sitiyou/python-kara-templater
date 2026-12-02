@@ -101,6 +101,7 @@ pub(crate) fn prepare(
     b: &[Contour],
     duration: f32,
     easing: u32,
+    padding: f32,
 ) -> Result<Geometry> {
     if a.is_empty() && b.is_empty() {
         return Err("path transform needs a visible endpoint");
@@ -136,8 +137,9 @@ pub(crate) fn prepare(
         rings.push(ring);
     }
 
-    let (x, y) = (left.floor() - 1., top.floor() - 1.);
-    let (width, height) = (right.ceil() + 1. - x, bottom.ceil() + 1. - y);
+    let pad = f64::from(padding).ceil() + 1.;
+    let (x, y) = (left.floor() - pad, top.floor() - pad);
+    let (width, height) = (right.ceil() + pad - x, bottom.ceil() + pad - y);
     if ![width, height]
         .iter()
         .all(|&n| n >= 1. && n <= f64::from(u32::MAX))
@@ -160,7 +162,7 @@ pub(crate) fn prepare(
             let ys = [edge[0][1], edge[0][3], edge[1][1], edge[1][3]];
             let lo = ys.into_iter().fold(f32::INFINITY, f32::min);
             let hi = ys.into_iter().fold(f32::NEG_INFINITY, f32::max);
-            for bin in &mut bins[row(lo - 0.5)..=row(hi + 0.5)] {
+            for bin in &mut bins[row(lo - padding - 0.5)..=row(hi + padding + 0.5)] {
                 bin.push((start + 4 * i) as f32);
             }
         }

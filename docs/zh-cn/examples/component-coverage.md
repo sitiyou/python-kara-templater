@@ -97,6 +97,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 阶梯式倒数条 | [`Track.cues`](../../reference/documents.md#lyriccue) |
 | 行内脉动音量条 | [`Track.cues`](../../reference/documents.md#lyriccue) |
 | 逐个熄灭的圆形倒数灯 | [`Track.cues`](../../reference/documents.md#lyriccue) |
+| 同一句歌词的行内、行首上方与下方（`cue-placement`） | [`LyricCue`](../../reference/documents.md#lyriccue) |
 | 连续扫色 | [`Track.cues`](../../reference/documents.md#lyriccue) |
 | 分步扫色 | [`Track.cues`](../../reference/tracks.md#track) |
 | 圆形图标 | [`Track.cues`](../../reference/tracks.md#track) |

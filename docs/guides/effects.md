@@ -31,18 +31,25 @@ by default for Hook compilation. Inspect `scene.layout()["conflicts"]`
 for overlaps that cannot be reconciled by adjusting display windows.
 See the [two-track example](../../examples/bilingual_tracks.py).
 
-## Fast text morph in a lyric row
+## Morph successive lyrics in each row
 
-In *Rewriter*, the upper row morphs into the next lyric assigned to the upper row.
-The lower row changes on its own turn. Each morph lasts **0.35 seconds (21 frames
-at 60 fps)**, centered on the existing handoff. The outgoing lyric stays readable
-until 0.175 seconds before that point, and the incoming lyric settles 0.175 seconds
-after it. Shorten the duration around the same midpoint to make the switch faster.
+Set `morph` to the desired handoff duration in seconds. Each row starts its section with `enter`, morphs between successive lyrics and ends with `exit`. A row with one lyric uses both boundary effects. Omit `morph` to apply the entrance and exit to every lyric.
 
-To try the timing with the public API, pair glyph outlines at the row position.
-This two-second example changes 山河 into 星海 at the one-second mark. It uses
-the Noto Serif CJK SC font. The two `PathDraw` intervals hold the words on screen
-before and after the `Transform`.
+```python
+track = Track(
+    source=lyrics,
+    rows=2,
+    section_gap=5.0,
+    transitions=TransitionPreset(enter="wave_in", exit="char_drip", morph=0.35),
+)
+scene.add(track)
+```
+
+The track pairs the measured rows within each section. Chapter changes and rests longer than `section_gap` start a new section. Set the gap to zero to disable rest-based splitting. The outgoing lyric holds until the morph starts. The incoming lyric normally settles at its requested preview time. The scheduler delays that preview when necessary, shortens the morph to fit the available time and cuts directly when the singing windows touch. Required singing windows that overlap on the same row produce a layout error.
+
+Inspect `scene.layout()["tracks"][0].get("morphs", [])` for the source and target IDs and the actual window in seconds. A zero-length window identifies a cut. For manually paired glyphs and paths, see [Shapes and morphing](geometry.md).
+
+## Morph vector paths at an explicit time
 
 ```python
 from kara_templater import PathDraw, Scene, Transform, Vec2, VectorPath
@@ -79,10 +86,3 @@ If you use mpv, you can also preview the Hook directly.
 ```sh
 mpv --vo=gpu-next --glsl-shader=build/fast-text-morph.hook 'av://lavfi:color=s=640x360:r=60:d=2'
 ```
-
-The full-song version uses a custom Hook to pair body glyphs and ruby separately
-at their laid-out positions. It replaces the outgoing and incoming text for that
-row during the handoff, so the other row, sung highlights, and beat decorations
-can follow the original template. Automatic row pairing is specific to that Hook.
-See the [glyph-by-glyph example](../../examples/text_transform.py) and the
-[`Transform` reference](../reference/scenes.md#transform).

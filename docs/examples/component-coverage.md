@@ -97,6 +97,7 @@ The settings below include Python arguments such as `enter="wave_in"` and portab
 | Stepped countdown bars | [`Track.cues`](../reference/documents.md#lyriccue) |
 | Inline pulsing volume bars | [`Track.cues`](../reference/documents.md#lyriccue) |
 | Circular lamps that extinguish in sequence | [`Track.cues`](../reference/documents.md#lyriccue) |
+| Inline, above and below the same lyric (`cue-placement`) | [`LyricCue`](../reference/documents.md#lyriccue) |
 | Continuous color wipe | [`Track.cues`](../reference/documents.md#lyriccue) |
 | Stepped color wipe | [`Track.cues`](../reference/tracks.md#track) |
 | Circle icon | [`Track.cues`](../reference/tracks.md#track) |

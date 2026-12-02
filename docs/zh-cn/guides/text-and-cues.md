@@ -29,7 +29,18 @@ lead = Track(source=(marked,), cues={
 })
 ```
 
-标记按名称选择提示预设。这个例子在首个音节之前的一秒显示指示灯。行内提示排在正文旁，独立提示则可以放在另外的位置。用同一起唱时间对比灯、柱条和数字倒数。
+标记按名称选择提示预设。这个例子在首个音节之前的一秒显示指示灯，行内排版会在歌词旁为它留位。想让三盏灯在横排歌词的行首上方对齐，同时设置标记和预设：
+
+```python
+marked = replace(line, cues=(LyricCue("pickup", "lamps", placement="independent"),))
+lead = Track(source=(marked,), cues={
+    "lamps": {"type": "signal", "lineEdge": "above", "duration": 1.0, "lead": 1.0},
+})
+```
+
+改成 `"below"` 即可放在行首下方。排版器测量灯列覆盖范围内的正文和注音，自动留出间距。用 `gap` 可调整这段距离。单独添加的 `PathDraw` 使用自己的坐标，歌词不会为它留位。
+
+每盏指示灯、每个扫色图标和最高的音量柱默认都取正文字号（`sizeRatio: 1.0`）。调整 `sizeRatio` 可让它们按比例跟随正文字号。要固定像素大小，指示灯和图标用 `size`，音量柱用 `height`。文字倒数默认继承正文字号，可用 `fontSize` 调整。在[组件库示例](../examples/component-coverage.md)中用 `cue-placement` 对照三种摆位。
 
 ### 选择倒数形式
 

@@ -1,5 +1,5 @@
 //! Continuous row rotation with optional fixed spacing and per-row alignment.
-use super::{Geometry, PageLine, PagePlacement, Placed, Region};
+use super::{Geometry, Line, PagePlacement, Placed, Region};
 use crate::{lane_distances, schedule, Assignment, Occupant};
 use serde::Deserialize;
 
@@ -75,17 +75,16 @@ impl Settings {
     }
     pub(super) fn place(
         &self,
-        inputs: &[PageLine],
+        lines: &[Line],
         boxes: &[Geometry],
         region: &Region,
         rows: usize,
         reset_on_lead: bool,
         body: f64,
     ) -> Result<Vec<Placed>, (usize, usize)> {
-        let lines: Vec<_> = inputs.iter().map(|p| p.line).collect();
         let mut assignments = vec![Assignment::default(); lines.len()];
         let failed = schedule(
-            &lines,
+            lines,
             &mut assignments,
             rows.min(lines.len() + 1),
             matches!(self.policy, Policy::Available),
@@ -95,7 +94,7 @@ impl Settings {
         if failed > 0 {
             return Err((assignments[failed - 1].previous as usize, failed - 1));
         }
-        let mut offsets = vec![0.; inputs.len()];
+        let mut offsets = vec![0.; lines.len()];
         if let Some(gap) = self.gap {
             for (y, a) in offsets.iter_mut().zip(&assignments) {
                 *y = a.row * gap;

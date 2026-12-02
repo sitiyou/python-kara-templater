@@ -221,6 +221,12 @@ impl Composition<'_> {
                 .collect();
             handoffs::coordinate(&mut plans)?;
         }
+        let mut endpoints = track::morph::Endpoints::default();
+        for entry in &entries {
+            if let Input::LyricTransform(link) = entry {
+                endpoints.request(link);
+            }
+        }
         let mut shapes = super::shape_draws::Records::new(shape_draws)?;
         let end = entries.len();
         for (index, entry) in entries.into_iter().enumerate() {
@@ -235,9 +241,12 @@ impl Composition<'_> {
                     group.attach(&mut self.draws[first..], &self.definitions.animations)?;
                 }
                 Input::Track(layer) => {
-                    self.add_track(layer.prepare(self.fonts)?.lower(true, self.fonts)?, parent)?
+                    let track = layer.prepare(self.fonts)?;
+                    self.add_track(track.lower(true, self.fonts, &mut endpoints)?, parent)?
                 }
-                Input::Prepared(track) => self.add_track(track.lower(true, self.fonts)?, parent)?,
+                Input::Prepared(track) => {
+                    self.add_track(track.lower(true, self.fonts, &mut endpoints)?, parent)?
+                }
                 Input::StarBurst(burst) => {
                     self.draws.extend(burst.draws()?.map(|mut draw| {
                         draw.ancestry = parent.clone();
@@ -248,6 +257,11 @@ impl Composition<'_> {
                     if let Some(mut draw) = emission.draw()? {
                         draw.ancestry = parent.clone();
                         self.draws.push(draw);
+                    }
+                }
+                Input::LyricTransform(link) => {
+                    for draw in endpoints.transition(&link)? {
+                        self.push_draw(draw, parent)?;
                     }
                 }
                 Input::Transform(effect) => self.push_draw(effect.lower(&self.paths)?, parent)?,

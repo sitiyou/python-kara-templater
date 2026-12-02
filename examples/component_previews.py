@@ -199,6 +199,21 @@ def count_in() -> Scene:
     return Scene(width=WIDTH, height=HEIGHT, end=4).add(lead, harmony)
 
 
+def cue_placement() -> Scene:
+    line = sample_line(("夜空|よぞら", 0.40), ("に", 0.18), ("響|ひび", 0.32), ("く", 0.18), ("声|こえ", 0.92))
+    scene = Scene(width=WIDTH, height=HEIGHT, start=0.22, end=1.44)
+    # The inline example needs room for both the lamps and the lyric.
+    for edge, left, width in ((None, 0, 300), ("above", 300, 170), ("below", 470, 170)):
+        preset: dict[str, object] = {"type": "signal", "duration": 1, "lead": 1}
+        if edge:
+            preset["lineEdge"] = edge
+        marker = LyricCue("pickup", "lamps", placement="independent" if edge else "inline")
+        track = sample_track(replace(line, cues=(marker,)))
+        scene.add(replace(track, region=Rect(left, 0, width, HEIGHT),
+                          size=32, cues={"lamps": preset}))
+    return scene
+
+
 def gradient_outline() -> Scene:
     track = replace(
         sample_track(
@@ -553,6 +568,8 @@ def draw_study(effect: str) -> Scene:
 
 
 def build(effect: str) -> Scene:
+    if effect == "cue-placement":
+        return cue_placement()
     if effect == "scatter-out":
         effect = "exit-scatter-out"
     if effect in {"glyph-transform", "path-draw"}:

@@ -172,6 +172,7 @@ class Track:
     include_targets: bool = False
     cues: Mapping[str, Mapping[str, object]] | None = None
     particles: Mapping[str, object] | None = None
+    section_gap: float = 4.0
 
     def to_portable(
         self, *, width: int = 1920, height: int = 1080
@@ -221,6 +222,8 @@ class Track:
             "preview": self.preview,
             "includeTargets": self.include_targets,
         }
+        if self.section_gap != 4.0:
+            track_opts["sectionGap"] = self.section_gap
         if self.rows is not None:
             track_opts["rows"] = self.rows
         if self.region is not None:

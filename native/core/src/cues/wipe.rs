@@ -19,9 +19,6 @@ enum Progress {
     Continuous,
     Stepped,
 }
-fn half() -> f64 {
-    0.5
-}
 fn one() -> usize {
     1
 }
@@ -30,7 +27,7 @@ fn one() -> usize {
 pub(super) struct Wipe {
     pub shape: Option<String>,
     size: Option<f64>,
-    #[serde(default = "half")]
+    #[serde(default = "super::default_size_ratio")]
     size_ratio: f64,
     pub host_size: Option<f64>,
     pub host_border: Option<f64>,

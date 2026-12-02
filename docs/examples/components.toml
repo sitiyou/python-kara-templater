@@ -315,6 +315,17 @@ title = "Circular lamps that extinguish in sequence"
 zh = "逐个熄灭的圆形倒数灯"
 
 [[component]]
+id = "cue-placement"
+group = "cues"
+api = "LyricCue · Track.cues"
+reference = "documents#lyriccue"
+title = "Count-in placement"
+zh = "导唱符的三种摆位"
+details = "The same three lamps appear inline, above the line start, and below it, from left to right. All three count down to the same syllable."
+zh_details = "从左到右依次为行内、行首上方和行首下方。三组灯的大小相同，数到同一个起唱音。"
+still = 0.28
+
+[[component]]
 id = "wipe-cue"
 group = "cues"
 api = "Track.cues"

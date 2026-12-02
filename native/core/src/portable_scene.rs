@@ -107,6 +107,7 @@ struct Draw {
         alias = "particle",
         alias = "starBurst",
         alias = "pathTransform",
+        alias = "lyricTransform",
         deserialize_with = "composition::reject_mixed"
     )]
     _nested: (),

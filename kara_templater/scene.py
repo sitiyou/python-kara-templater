@@ -339,6 +339,14 @@ class Scene:
         self._items.extend(items)
         return self
 
+    def morph_lines(self, outgoing: str, incoming: str) -> Self:
+        """Morph between two lyric line IDs in their measured display gap.
+
+        Add the tracks first. Each ID must identify one line in the scene.
+        Body and ruby use the outgoing sung and incoming waiting appearances.
+        """
+        return self.add({"lyricTransform": {"source": outgoing, "target": incoming}})
+
     def register_material(self, paint: ShaderPaint) -> Self:
         """Register a custom WGSL ShaderPaint program by name."""
         self._materials[paint.name] = paint
@@ -364,7 +372,8 @@ class Scene:
         Returns row positions, display windows and cross-track conflicts. Set
         include_targets=True on a track to request syllable and glyph positions.
         """
-        tracks = [item for item in self._items if isinstance(item, Track)]
+        tracks = [item.to_portable(width=self.width, height=self.height)
+                  for item in self._items if isinstance(item, Track)]
         if not tracks:
             return {"tracks": [], "conflicts": []}
         return layout_tracks(tracks, fonts=fonts)

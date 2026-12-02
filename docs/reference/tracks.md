@@ -51,6 +51,7 @@ Track(
     include_targets: bool = False,
     cues: Mapping[str, Mapping[str, object]] | None = None,
     particles: Mapping[str, object] | None = None,
+    section_gap: float = 4.0,
 )
 ```
 
