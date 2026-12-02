@@ -2,6 +2,10 @@
 
 Author bilingual guides, add gallery and component previews, and build the Astro and Starlight documentation site locally.
 
+## Document the current version
+
+Write the README, guides, API reference and examples for the code in the current checkout. When an interface changes, update the affected steps, commands and examples in place. Remove obsolete instructions and check that illustrations still match the behavior described. Earlier documentation lives in its Git tag or commit. Build and publish only the current documentation.
+
 ## Bilingual layout and checks
 
 English source pages live in `docs/`. Simplified Chinese mirrors them file-for-file in `docs/zh-cn/` with identical relative paths. The generated [API reference](../reference/README.md) (`docs/reference/`) is English-only; Starlight serves English fallback pages under `/zh-cn/reference/`.
@@ -80,7 +84,7 @@ Use GitHub alert syntax for callouts; the site converts them into Starlight asid
 
 ## Build and preview locally
 
-Install the [development tools](setup.md), Node.js 22.23.4 or later, DejaVu Sans, Noto Sans CJK JP, and FFmpeg with libplacebo, libx264 and Vulkan. The archive uses the Git history at v1.2.2. CI checks out the full history.
+Install the [development tools](setup.md), Node.js 22.23.4 or later, DejaVu Sans, Noto Sans CJK JP, and FFmpeg with libplacebo, libx264 and Vulkan.
 
 ```sh
 uv run --no-sync python -m tools.check_docs

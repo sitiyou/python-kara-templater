@@ -23,7 +23,7 @@ python -m kara_templater examples/karaoke.ass build/out.hook
 Use `--help` to see the preset options, or pass `--effect examples/basic_wipe.py`
 to use a Python template. Effect scripts expose `build(document) -> Scene`.
 Use `--resources` with an output directory to export unpacked renderer
-resources. ASS provides lyric input in v2.0. Output is a Hook or renderer resources.
+resources.
 
 The equivalent building blocks in Python are `Document`, `Track`, and `Scene`:
 

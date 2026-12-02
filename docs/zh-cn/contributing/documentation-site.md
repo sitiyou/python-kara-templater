@@ -2,6 +2,10 @@
 
 编写双语指南、添加画廊与组件预览，并在本地构建 Astro 和 Starlight 文档站。
 
+## 只记录当前版本
+
+README、指南、API 参考和示例都以当前检出的代码为准。接口变更时，直接更新对应步骤、命令和示例，删除失效的用法，核对插图与说明仍符合实际效果。旧版本文档保存在对应 Git 标签或提交中；站点只构建和发布当前文档。
+
 ## 双语目录结构与校验
 
 英文源文档存放在 `docs/`，简体中文镜像以完全一致的相对路径存放在 `docs/zh-cn/`。自动生成的 [API 参考](../../reference/README.md)（`docs/reference/`）仅提供英文版；访问 `/zh-cn/reference/` 时，Starlight 会自动展示英文回退页面。
@@ -80,7 +84,7 @@
 
 ## 本地构建与预览
 
-安装[开发工具](setup.md)、Node.js 22.23.4 或更新版本、DejaVu Sans、Noto Sans CJK JP，以及支持 libplacebo、libx264 和 Vulkan 的 FFmpeg。归档使用 v1.2.2 的 Git 历史，CI 会检出完整历史。
+安装[开发工具](setup.md)、Node.js 22.23.4 或更新版本、DejaVu Sans、Noto Sans CJK JP，以及支持 libplacebo、libx264 和 Vulkan 的 FFmpeg。
 
 ```sh
 uv run --no-sync python -m tools.check_docs

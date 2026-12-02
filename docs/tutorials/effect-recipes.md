@@ -1,6 +1,6 @@
 # Effect recipes
 
-Each recipe isolates one visual decision. Use the original illustrations to compare the movement, and run the v2 examples below on a short interval.
+Choose an entrance, note accent or exit to adjust. Run the recipe on a short phrase and compare the first beat, the held note and the handoff.
 
 ## Combine built-in entry, highlight, exit, and ornaments
 
@@ -125,7 +125,7 @@ lead = replace(lead, outline_color=Color.hex("#65d6f7"),
 
 ## Break only the last glyph after release
 
-Keep the last glyph intact during the held note. After release, split its image into bands by applying disjoint local-coordinate masks to copies of the same text draw. Give each copy a different offset and fade. The original used a v1 geometry cutter; this version clips the material during playback.
+Keep the last glyph intact during the held note. After release, split its image into bands by applying disjoint local-coordinate masks to copies of the same text draw. Give each copy a different offset and fade.
 
 ```python
 from kara_templater import Keyframe, MaterialClip, Motion, Scene, ShaderPaint, TextDraw, Vec2

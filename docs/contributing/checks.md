@@ -49,4 +49,4 @@ For local editing, use `npm --prefix site run dev`. Restart the dev server
 after changing the Markdown to regenerate its staged content. Use
 `DOCS_SITE` and `DOCS_BASE` when building for a specific host and path.
 
-Build from a Git checkout containing v1.2.2. In a shallow clone, run `git fetch origin tag v1.2.2` to obtain the archive. Card rendering uses FFmpeg with libplacebo, a Vulkan driver, DejaVu Sans and Noto Sans CJK JP. Publish the contents of `build/docs-site/dist/`. It includes the preview fonts, scenes, worker and Wasm module.
+Card rendering uses FFmpeg with libplacebo, a Vulkan driver, DejaVu Sans and Noto Sans CJK JP. Publish the contents of `build/docs-site/dist/`. It includes the preview fonts, scenes, worker and Wasm module.

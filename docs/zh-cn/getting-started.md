@@ -21,8 +21,7 @@ python -m kara_templater examples/karaoke.ass build/out.hook
 
 用 `--help` 查看预设参数，或用 `--effect examples/basic_wipe.py` 加载
 Python 模板。模板脚本需要提供 `build(document) -> Scene`。如需导出解包后的
-渲染资源，请使用 `--resources` 并指定输出目录。v2.0 使用 ASS 作为歌词输入，
-输出为 Hook 或渲染资源。
+渲染资源，请使用 `--resources` 并指定输出目录。
 
 在 Python 中，可用 `Document`、`Track` 和 `Scene` 组装模板：
 

@@ -6,8 +6,8 @@
     "build": "astro build",
     "dev": "astro dev",
     "preview": "astro preview",
-    "prebuild": "node prepare-docs.mjs && cd .. && uv run --no-sync python -m tools.build_docs_site",
-    "predev": "node prepare-docs.mjs && cd .. && uv run --no-sync python -m tools.build_docs_site"
+    "prebuild": "cd .. && uv run --no-sync python -m tools.build_docs_site",
+    "predev": "cd .. && uv run --no-sync python -m tools.build_docs_site"
   },
   "engines": {
     "node": ">=22.23.4"

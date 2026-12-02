@@ -4,8 +4,6 @@
 
 ![八种日语卡拉 OK 动效对比预览](../../examples/assets/lyric-studies.gif)
 
-图中保留了旧渲染器录制的八组对照。先看清想保留哪种动作，再按下面的方法在 v2 中制作。下方画廊命令导出的都是当前版本的 Hook。
-
 ## 八项研究对照
 
 | 研究名 | 聚焦的技术点 |
@@ -37,7 +35,7 @@ python -m examples.component_previews sweep-particles build/stars.hook
 
 ![静止弧形光点与歌词按相反方向淡出](../../examples/assets/lyric-ornament.gif)
 
-旧版装饰研究让字符从左至右退场，静止在弧线上的点从反方向依次消失。v2 可以给每个点建一个 `PathDraw`，用各自的 `end` 控制消失时刻。若最后一个点撞上下一行，调整末尾留屏。
+让歌词从左向右退场，同时让弧线上的光点从右向左依次熄灭。为每个光点创建一个 `PathDraw`，用各自的 `end` 控制熄灭时间。预览末尾的交接，确认最后一个光点能在下一句出现前消失。
 
 ## 下一步
 

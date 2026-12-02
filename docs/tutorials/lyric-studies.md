@@ -4,8 +4,6 @@ Compare eight karaoke motion patterns on one shared lyric fixture with quick not
 
 ![Eight Japanese karaoke motion studies](../examples/assets/lyric-studies.gif)
 
-This is the original comparison, recorded with the former renderer. Use the visual distinctions below to choose a v2 technique. The gallery commands further down export current Hooks.
-
 ## Compare the eight studies
 
 | Study | What it isolates |
@@ -37,7 +35,7 @@ To reveal text as it is sung, give the track a transparent waiting fill and a vi
 
 ![Stationary arch with independent exits](../examples/assets/lyric-ornament.gif)
 
-In the original ornament study, the letters exit left to right while the stationary dots disappear in the opposite order. In v2 create each dot with `PathDraw`, use its `end` to set the exit time, and leave the track’s transition unchanged. Increase the final hold if the last dot would otherwise vanish on the row handoff.
+Let the letters exit from left to right and the dots on the arch disappear from right to left. Give each dot its own `PathDraw` and set its `end` time. Preview the handoff to check that the last dot clears before the next line appears.
 
 ## Next steps
 

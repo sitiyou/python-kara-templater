@@ -1,6 +1,6 @@
 # Example scripts
 
-Run a template from the repository root after installing the package. The animated illustrations show the original designs. The scripts and gallery commands here use the current compiler.
+Choose a template by the effect you want, then run its command from the repository root to export a Hook for your song.
 
 ## Find an example by its visual goal
 

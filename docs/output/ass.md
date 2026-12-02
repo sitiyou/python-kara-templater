@@ -1,6 +1,6 @@
 # Deliver timed ASS alongside a Hook
 
-v2 reads ASS as timed input and exports the rendered effect as a Hook. Keep the original ASS for an editable or selectable subtitle track. For the former scene-to-ASS compiler, see the [v1.2.2 export guide](https://github.com/sitiyou/python-kara-templater/blob/v1.2.2/docs/output/ass.md).
+Read the lyrics and timing from an ASS file and export the composed effects as a Hook. Keep the ASS file alongside it for an editable or selectable subtitle track.
 
 ## Choose what to deliver
 

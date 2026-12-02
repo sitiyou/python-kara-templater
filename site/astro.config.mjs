@@ -1,21 +1,8 @@
 import {defineConfig} from "astro/config";
 import starlight from "@astrojs/starlight";
 
-// Keep bookmarks to v1 chapters useful after the v2 guide reorganization.
-const moved = {
-  "reference/animation": "reference/motion",
-  "reference/text": "v1/reference/text",
-  "reference/native": "v1/reference/native",
-  "reference/particles": "v1/reference/particles",
-  "reference/cues": "v1/reference/cues",
-};
-const base = (process.env.DOCS_BASE || "/").replace(/\/$/, "");
-const redirects = Object.fromEntries(["/", "/zh-cn/"].flatMap(lang =>
-  Object.entries(moved).map(([from, to]) => [lang + from, base + lang + to + "/"])));
-
 export default defineConfig({
   output: "static",
-  redirects,
   site: process.env.DOCS_SITE || "https://sitiyou.github.io",
   base: process.env.DOCS_BASE || "/",
   publicDir: "../build/docs-site/assets",
@@ -225,7 +212,6 @@ export default defineConfig({
             {label: "Releases", translations: {"zh-CN": "发布构建"}, slug: "contributing/releasing"},
           ],
         },
-        {label: "v1.2.2 archive", translations: {"zh-CN": "v1.2.2 旧版文档"}, slug: "v1"},
       ],
     }),
   ],

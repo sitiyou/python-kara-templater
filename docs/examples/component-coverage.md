@@ -1,6 +1,6 @@
 # Component previews and gallery combinations
 
-Each card isolates a change on shared text and timing. Use the gallery to see which settings work together. The table gives the current v2 settings and entry points behind the catalogue.
+Each card isolates a change on shared text and timing. Use the gallery to see which settings work together. The table gives the settings and entry points for each effect.
 
 ## Compare one component
 

@@ -302,6 +302,9 @@ def recipe_source(slug: str) -> str:
 
 def main() -> None:
     CACHE.mkdir(parents=True, exist_ok=True)
+    for directory in (BUILD / "content", ASSETS):
+        if directory.exists():
+            shutil.rmtree(directory)
     stage_docs(
         BUILD,
         os.environ.get("DOCS_BASE", "").rstrip("/"),
@@ -312,10 +315,7 @@ def main() -> None:
     with (DOCS / "examples/components.toml").open("rb") as f:
         components = tomllib.load(f)["component"]
     for key in ("previews", "component-previews"):
-        folder = ASSETS / key
-        if folder.exists():
-            shutil.rmtree(folder)
-        folder.mkdir(parents=True)
+        (ASSETS / key).mkdir()
     shutil.copyfile(SOURCE, ASSETS / "component-previews" / SOURCE.name)
     runtime = ASSETS / "runtime"
     runtime.mkdir(exist_ok=True)
@@ -328,8 +328,6 @@ def main() -> None:
     ):
         shutil.copyfile(ROOT / "build/wasm" / name, runtime / name)
     fonts = runtime / "fonts"
-    if fonts.exists():
-        shutil.rmtree(fonts)
     fonts.mkdir()
     shutil.copyfile(ROOT / "tests/fonts/LICENSE", fonts / "DejaVu-LICENSE.txt")
     shutil.copyfile(ROOT / "site/public-licenses/Noto-OFL.txt", fonts / "Noto-OFL.txt")

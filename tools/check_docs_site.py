@@ -77,22 +77,6 @@ def check_links(dist: Path, prefix: str) -> tuple[int, list[str]]:
         if required not in pages:
             errors.append(f"{required.relative_to(dist)}: missing required site page")
 
-    # Retired API types may live only in the archive. Guide bookmarks still
-    # need a current article even if the corresponding source is deleted.
-    for locale in (dist, dist / "zh-cn"):
-        archive = locale / "v1"
-        for chapter in archive.rglob("index.html"):
-            route = chapter.relative_to(archive)
-            if route.parts[0] == "reference":
-                continue
-            current = (
-                locale / "guide" if route == Path("index.html") else locale
-            ) / route
-            if current not in pages or not pages[current].has_body:
-                errors.append(
-                    f"{current.relative_to(dist)}: missing current version of archived guide"
-                )
-
     for path, page in pages.items():
         relative = path.relative_to(dist)
         if page.has_native_select:

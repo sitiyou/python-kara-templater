@@ -1,6 +1,6 @@
 # 随 Hook 交付计时 ASS
 
-v2 从 ASS 读取计时，将制作完成的效果导出为 Hook。需要可编辑或可选的字幕轨时，请保留原始 ASS。旧编译器的用法见 [v1.2.2 场景导出指南](https://github.com/sitiyou/python-kara-templater/blob/v1.2.2/docs/zh-cn/output/ass.md)。
+从 ASS 读取歌词和时间轴，将编排好的特效导出为 Hook。需要可编辑或可开关的字幕轨时，请同时保留原始 ASS 文件。
 
 ## 选择交付内容
 
