@@ -89,6 +89,7 @@ def test_all_v2_examples_run_cleanly(tmp_path: Path):
         "wgsl_material.py",
         "bilingual_tracks.py",
         "vertical_and_extrusion.py",
+        "path_transform.py",
     ):
         ns = runpy.run_path(str(EXAMPLES / name))
         builder = cast(Callable[[Document], Scene], ns["build"])

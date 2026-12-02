@@ -72,3 +72,29 @@ package. All scripts below write under `build/`.
 | [wgsl_material.py](../examples/wgsl_material.py) | Layout-driven ornaments with WGSL paint and motion |
 | [vertical_and_extrusion.py](../examples/vertical_and_extrusion.py) | Vertical lyrics, an extruded title, and sampled keyframes |
 | [prepared_preview.py](../examples/prepared_preview.py) | Export multiple Hook windows from a single prepared scene |
+| [path_transform.py](../examples/path_transform.py) | Continuous circle → square → star morph in a standalone Hook |
+| [text_transform.py](../examples/text_transform.py) | Morph the individual glyphs of two Chinese phrases using Noto Serif CJK SC |
+
+## Morph two vector paths
+
+Add a `Transform` for the interval during which the outline changes. Its endpoints
+can be inline `VectorPath` objects or names registered with `scene.register_path()`.
+
+```python
+from kara_templater import Scene, Transform, Vec2, VectorPath
+
+scene = Scene(width=640, height=360)
+scene.add(Transform(VectorPath.circle(90), VectorPath.rectangle(180, 180),
+                    start=0, end=1.5, position=Vec2(320, 180)))
+scene.export("build/morph.hook")
+```
+
+Use closed, filled contours. The compiler pairs subpaths in declaration order
+and subdivides corresponding cubic curves to a common segment count. It keeps
+the original first anchors and winding. Additional subpaths grow from or shrink
+to the last anchor on the shorter side. The Hook interpolates corresponding
+points at playback time. Geometry storage is independent of duration and frame rate.
+
+Use `VectorPath.from_text(text, font, size=...)` to shape a run with a single
+font. For a character-by-character morph, pair each glyph explicitly, as in
+the text example. A `PathDraw` before or after the transform holds an endpoint.

@@ -10,6 +10,7 @@ mod raster_cache;
 mod shape_draws;
 mod shapes;
 mod vector_shapes;
+mod transform;
 use shapes::{Coverage, Shape};
 mod track;
 use super::{atlas::Atlas, draws, hook_index, motion_shader, records::Table, shader};
@@ -105,6 +106,7 @@ struct Draw {
         alias = "track",
         alias = "particle",
         alias = "starBurst",
+        alias = "pathTransform",
         deserialize_with = "composition::reject_mixed"
     )]
     _nested: (),
@@ -241,16 +243,7 @@ impl Curve {
     fn write(&self, out: &mut Vec<u8>) -> Result<()> {
         match self {
             Curve::Named(rate) => {
-                let code: u32 = match rate {
-                    Rate::Linear => 0,
-                    Rate::Smooth => 1,
-                    Rate::Smoother => 2,
-                    Rate::EaseIn => 3,
-                    Rate::EaseOut => 4,
-                    Rate::EaseInOut => 5,
-                    Rate::Jump => 6,
-                };
-                out.extend(code.to_le_bytes());
+                out.extend(rate.shader_code().to_le_bytes());
             }
             Curve::Knots(knots) => {
                 if knots.first() != Some(&[0., 0.])

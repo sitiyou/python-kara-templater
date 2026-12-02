@@ -13,6 +13,7 @@ from kara_templater import (
     Document,
     Glow,
     Gradient,
+    Group,
     MaterialClip,
     Motion,
     PaintInput,
@@ -23,8 +24,10 @@ from kara_templater import (
     ShaderPaint,
     TextDraw,
     Track,
+    Transform,
     TransitionPreset,
     Vec2,
+    VectorPath,
     WipeHighlight,
     lerp_motion,
 )
@@ -198,3 +201,31 @@ fn shade(base: vec4<f32>, ctx: KaraPaintContext, tint: vec3<f32>) -> vec4<f32> {
     lframes = _render_frames(hook_b, fps=24, count=36)
     assert _diff_pixels(lframes[2], ref) > 500
     assert _diff_pixels(lframes[2], lframes[34]) > 1000
+
+
+def test_transform_interpolates_geometry_and_holes_in_a_clipped_window(tmp_path: Path):
+    hole = VectorPath.polygon([(-12, -12), (-12, 12), (12, 12), (12, -12)])
+    source = VectorPath(VectorPath.circle(45).contours + hole.contours)
+    target = VectorPath(VectorPath.rectangle(96, 96).contours + hole.contours).translate(240, 0)
+    scene = Scene(width=W, height=H, fps=24).add(
+        Group((Transform(source, target, 1, 2, easing="linear"),), position=Vec2(160, 180))
+    )
+    # The first exported frame is already halfway through the original morph.
+    hook = tmp_path / "transform.hook"
+    with scene.prepare() as prepared:
+        hook.write_bytes(prepared.export_hook(start=1.5, end=2))
+    frames = _render_frames(hook, fps=24, count=12)
+
+    def red(frame: bytes, x: int, y: int) -> int:
+        return frame[(y * W + x) * 3]
+
+    for frame, center in ((frames[0], 280), (frames[6], 340), (frames[11], 390)):
+        assert red(frame, center, 180) < 64  # the moving hole
+        assert red(frame, center + 16, 180) > 220
+        assert red(frame, center + 55, 180) < 64
+        assert red(frame, 170, 150) < 64  # no ghost of the starting shape
+    # The circle starts at its right edge; the square starts at its top-left
+    # corner. Connecting those anchors makes the halfway silhouette narrower.
+    assert red(frames[0], 306, 180) < 64
+    assert red(frames[6], 366, 180) > 220
+    assert frames[-1][((180 + 42) * W + 390 + 42) * 3] > 220  # square corner

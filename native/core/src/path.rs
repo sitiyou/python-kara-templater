@@ -4,6 +4,7 @@ mod edit;
 pub(crate) mod guide;
 pub(crate) mod icon;
 pub(crate) use edit::encode;
+pub(crate) mod morph;
 mod polyline;
 mod raster;
 mod stroke;

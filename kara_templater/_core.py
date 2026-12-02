@@ -47,6 +47,12 @@ _lib.kara_free_bytes.restype = None
 _lib.kara_font_new.argtypes = [ctypes.c_char_p, _size, _u32]
 _lib.kara_font_new.restype = _ptr
 
+_lib.kara_font_text_path.argtypes = [
+    ctypes.POINTER(_ptr), _size, ctypes.c_char_p, _size, ctypes.POINTER(ctypes.c_double),
+    _u32, _u32, _u32, _size_p,
+]
+_lib.kara_font_text_path.restype = _ptr
+
 _lib.kara_font_free.argtypes = [_ptr]
 _lib.kara_font_free.restype = None
 
@@ -190,6 +196,22 @@ def _face_array(faces: Sequence[FontFace]) -> tuple[ctypes.Array[ctypes.c_void_p
         return None, 0
     arr = (_ptr * len(faces))(*(face.handle for face in faces))
     return arr, len(faces)
+
+
+def text_outline(face: FontFace, text: str, size: float) -> bytes:
+    """Return the centered outline of a shaped run in the native path format."""
+    raw = text.encode("utf-8")
+    faces, count = _face_array((face,))
+    options = (ctypes.c_double * 6)(size, 100, 100, 0, 0, 0)
+    length = _size()
+    ptr = _lib.kara_font_text_path(
+        faces, count, raw, len(raw), options, 0, 5, 65536, ctypes.byref(length)
+    )
+    packet = _take_bytes(ptr, length.value)
+    if not packet:
+        raise ValueError("font does not cover transform text")
+    face_count, = unpack_from("<I", packet, 32)
+    return packet[36 + 12 * face_count:]
 
 
 def system_add_font(data: bytes) -> str:

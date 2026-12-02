@@ -121,6 +121,7 @@ impl super::Definitions {
 struct Composition<'a> {
     fonts: &'a [&'a Font<'a>],
     canvas: [u32; 2],
+    paths: BTreeMap<String, Vec<crate::path::Contour>>,
     definitions: super::Definitions,
     reconcile_tracks: bool,
     materials: std::collections::BTreeMap<String, crate::material::Definition>,
@@ -253,6 +254,7 @@ impl Composition<'_> {
                         self.draws.push(draw);
                     }
                 }
+                Input::Transform(effect) => self.push_draw(effect.lower(&self.paths)?, parent)?,
                 Input::Draw(draw) => self.push_draw(*draw, parent)?,
             }
         }
@@ -311,6 +313,7 @@ pub(super) fn expand(
     let mut composition = Composition {
         fonts,
         canvas: [width, height],
+        paths,
         reconcile_tracks,
         definitions,
         materials,
@@ -339,7 +342,7 @@ pub(super) fn expand(
         packed_motion_layer_bytes: 0,
         packed_vector_shape_bytes: 0,
         paint_keys,
-        paths,
+        paths: composition.paths,
         draws: composition.draws,
     })
 }

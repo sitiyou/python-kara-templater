@@ -12,6 +12,7 @@ use std::fmt;
 
 pub(in crate::portable_scene) enum Input {
     Draw(Box<Draw>),
+    Transform(Box<crate::portable_scene::transform::Transform>),
     Particle(Box<crate::portable_scene::particle::Emission>),
     StarBurst(Box<crate::portable_scene::particle::StarBurst>),
     Group(Box<Group>),
@@ -23,7 +24,7 @@ pub(in crate::portable_scene) fn reject_mixed<'de, D: Deserializer<'de>>(
     _: D,
 ) -> Result<(), D::Error> {
     Err(de::Error::custom(
-        "a group, track or particle entry cannot also contain draw properties",
+        "a group, track, transform or particle entry cannot also contain draw properties",
     ))
 }
 
@@ -65,6 +66,7 @@ impl<'de> Visitor<'de> for SceneEntry {
             .ok_or_else(|| de::Error::custom("empty scene draw"))?;
         let entry = match key.as_str() {
             "starBurst" => Input::StarBurst(source.next_value()?),
+            "pathTransform" => Input::Transform(source.next_value()?),
             "particle" => Input::Particle(source.next_value()?),
             "group" => Input::Group(source.next_value()?),
             "track" => Input::Track(source.next_value()?),
@@ -79,7 +81,7 @@ impl<'de> Visitor<'de> for SceneEntry {
         };
         if source.next_key::<IgnoredAny>()?.is_some() {
             return Err(de::Error::custom(
-                "a group, track or particle entry cannot also contain draw properties",
+                "a group, track, transform or particle entry cannot also contain draw properties",
             ));
         }
         Ok(entry)

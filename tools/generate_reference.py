@@ -21,6 +21,7 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
             "PreparedScene",
             "TextDraw",
             "PathDraw",
+            "Transform",
             "Group",
             "compile_hook",
             "layout_tracks",

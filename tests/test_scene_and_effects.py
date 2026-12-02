@@ -13,6 +13,7 @@ from kara_templater import (
     Document,
     DrawGradient,
     Extrusion,
+    FontSource,
     Glow,
     Gradient,
     Group,
@@ -29,6 +30,7 @@ from kara_templater import (
     SwitchHighlight,
     TextDraw,
     Track,
+    Transform,
     TransitionPreset,
     Vec2,
     VectorPath,
@@ -310,3 +312,36 @@ def test_max_bytes_budget_enforced():
     scene = Scene(width=doc.width, height=doc.height).add(Track(source=doc, font="sans-serif"))
     with pytest.raises(ValueError):
         scene.compile_hook(max_bytes=64)
+
+
+def test_transform_resource_cost_and_contour_validation(tmp_path: Path):
+    circle = VectorPath.circle(60)
+    square = VectorPath.rectangle(90, 90)
+    sizes = []
+    for duration, fps in ((1, 24), (120, 120)):
+        # A registered path can also use the inline path naming prefix.
+        scene = Scene(width=320, height=180, fps=fps).register_path("__path_0", square)
+        scene.add(Transform(circle, "__path_0", 0, duration, position=Vec2(160, 90)))
+        with scene.prepare() as prepared:
+            out = prepared.export_resources(tmp_path / str(fps), start=0, end=duration)
+        metadata = json.loads((out / "textures.json").read_text())
+        assert metadata["KARAMASK"] == [2048, 1]
+        assert not any((out / "KARAMASK.bin").read_bytes())
+        sizes.append(metadata["KARADATA"])
+    assert sizes[0] == sizes[1]
+
+    for target, reason in (
+        (VectorPath.polygon([(0, 0), (1, 0)], closed=False), "closed contours"),
+        ("missing", "unknown transform path"),
+    ):
+        with pytest.raises(ValueError, match=reason):
+            Scene().add(Transform(circle, target, 0, 1)).compile_hook()
+
+
+def test_font_outline_transform_handles_different_contour_counts():
+    face = FontSource.load(Path(__file__).parent / "fonts" / "DejaVuSans.ttf")
+    first = VectorPath.from_text("I", face, size=80)
+    last = VectorPath.from_text("B", face, size=80)
+    assert len(first.contours) == 1 and len(last.contours) == 3
+    assert any(len(s) == 6 for c in last.contours for s in c.segments)
+    assert b"//!HOOK MAIN" in Scene().add(Transform(first, last, 0, 1)).compile_hook()

@@ -69,3 +69,26 @@ ffmpeg -init_hw_device vulkan=vk -filter_hw_device vk -i video.mkv \
 | [wgsl_material.py](../../examples/wgsl_material.py) | 依据排版结果定位的装饰，使用 WGSL 材质与动作 |
 | [vertical_and_extrusion.py](../../examples/vertical_and_extrusion.py) | 竖排歌词、立体标题与采样关键帧 |
 | [prepared_preview.py](../../examples/prepared_preview.py) | 预处理一次场景，分时段导出多个 Hook |
+| [path_transform.py](../../examples/path_transform.py) | 在独立 Hook 中连续完成圆 → 方形 → 五角星的轮廓变形 |
+| [text_transform.py](../../examples/text_transform.py) | 使用思源宋体风格的 Noto Serif CJK SC，逐字变形两组中文 |
+
+## 在两条矢量路径之间变形
+
+用 `Transform` 指定轮廓变化的时间区间。起点和终点都可使用内联的
+`VectorPath` 或通过 `scene.register_path()` 注册的路径名。
+
+```python
+from kara_templater import Scene, Transform, Vec2, VectorPath
+
+scene = Scene(width=640, height=360)
+scene.add(Transform(VectorPath.circle(90), VectorPath.rectangle(180, 180),
+                    start=0, end=1.5, position=Vec2(320, 180)))
+scene.export("build/morph.hook")
+```
+
+使用闭合的填充轮廓。编译器按声明顺序配对子路径，细分对应的三次贝塞尔曲线，
+让两端段数相同，并保留各自的起点和绕向。多出的子路径从另一侧的最后一个锚点
+展开或收拢。Hook 播放时对对应点插值，几何数据的存储量与时长和帧率无关。
+
+用 `VectorPath.from_text(text, font, size=...)` 提取单一字体排版后的文字轮廓。
+逐字变形可以像示例那样显式配对每个字。在变形前后放置 `PathDraw` 即可定格端点。

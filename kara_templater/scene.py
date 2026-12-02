@@ -17,7 +17,7 @@ from .output.hook.resources import write_packed_resources
 from .paint import Brush, DrawGradient, MaterialClip, PaintInput, ShaderPaint
 from .path import VectorPath
 from .track import Track
-from .types import Color, LengthExpr, TimeExpr, Vec2
+from .types import Color, EasingName, LengthExpr, TimeExpr, Vec2, encode_curve
 
 try:
     import orjson
@@ -184,6 +184,41 @@ class PathDraw:
 
 
 @dataclass(frozen=True, slots=True)
+class Transform:
+    """Morph two filled vector paths over the draw interval on the Hook clock.
+
+    Pair closed contours in declaration order. Lines and cubic curves may have
+    different segment counts. Missing contours grow from or shrink to the last
+    anchor. The default easing is Manim’s normalized sigmoid.
+    """
+
+    source: str | VectorPath
+    target: str | VectorPath
+    start: float
+    end: float
+    position: Vec2 = Vec2()
+    color: Color = Color(255, 255, 255)
+    easing: EasingName | None = None
+    gradient: DrawGradient | None = None
+
+    def to_portable(self, source_name: str, target_name: str) -> dict[str, object]:
+        """Serialize the morph using its registered endpoint paths."""
+        props: dict[str, object] = {
+            "source": source_name,
+            "target": target_name,
+            "first": self.start,
+            "stop": self.end,
+            "transform": _affine_matrix(self.position),
+            "color": self.color.to_u32(),
+        }
+        if self.easing is not None:
+            props["easing"] = encode_curve(self.easing)
+        if self.gradient is not None:
+            props["gradient"] = self.gradient.to_portable()
+        return {"pathTransform": props}
+
+
+@dataclass(frozen=True, slots=True)
 class Group:
     """Painter-order group applying a shared transform, opacity, or motion to child draws."""
 
@@ -197,7 +232,7 @@ class Group:
     motion: Motion | None = None
 
 
-SceneItem = Track | TextDraw | PathDraw | Group | Mapping[str, object]
+SceneItem = Track | TextDraw | PathDraw | Transform | Group | Mapping[str, object]
 
 
 class PreparedScene:
@@ -296,7 +331,7 @@ class Scene:
         self._paths: dict[str, VectorPath] = {}
 
     def add(self, *items: SceneItem) -> Self:
-        """Append tracks, text draws, path draws, or groups in painter order."""
+        """Append tracks, text draws, path draws, transforms, or groups in painter order."""
         self._items.extend(items)
         return self
 
@@ -338,24 +373,33 @@ class Scene:
         }
         auto_id = 0
 
-        def encode_item(item: SceneItem) -> dict[str, object]:
+        def path_name(path: str | VectorPath) -> str:
             nonlocal auto_id
+            if isinstance(path, str):
+                return path
+            while (name := f"__path_{auto_id}") in paths_map:
+                auto_id += 1
+            auto_id += 1
+            paths_map[name] = path.to_portable()
+            return name
+
+        def encode_item(item: SceneItem) -> dict[str, object]:
             if isinstance(item, Track):
                 return {"track": item.to_portable(width=self.width, height=self.height)}
             if isinstance(item, TextDraw):
                 return item.to_portable()
             if isinstance(item, PathDraw):
-                if isinstance(item.shape, str):
-                    name = item.shape
-                else:
-                    name = f"__path_{auto_id}"
-                    auto_id += 1
-                    paths_map[name] = item.shape.to_portable()
-                return item.to_portable(name)
+                return item.to_portable(path_name(item.shape))
+            if isinstance(item, Transform):
+                return item.to_portable(path_name(item.source), path_name(item.target))
             if isinstance(item, Group):
                 grp: dict[str, object] = {
-                    "transform": _affine_matrix(item.position, item.scale, item.rotation),
-                    "opacity": item.opacity,
+                    "base": {
+                        "position": item.position.to_list(),
+                        "scale": item.scale.to_list(),
+                        "rotation": item.rotation,
+                        "opacity": item.opacity,
+                    },
                     "draws": [encode_item(child) for child in item.draws],
                 }
                 if item.start is not None:

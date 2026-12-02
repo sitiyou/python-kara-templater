@@ -19,7 +19,7 @@ Scene(
 
 ### Methods
 
-- `Scene.add(self, *items: 'SceneItem') -> 'Self'` — Append tracks, text draws, path draws, or groups in painter order.
+- `Scene.add(self, *items: 'SceneItem') -> 'Self'` — Append tracks, text draws, path draws, transforms, or groups in painter order.
 - `Scene.compile_hook(self, *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = (), max_bytes: 'int | None' = None) -> 'bytes'` — Compile this Scene into standalone libplacebo Hook bytes.
 - `Scene.export(self, path: 'str | Path', *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = (), max_bytes: 'int | None' = None) -> 'Path'` — Compile and write this Scene to a `.hook` file.
 - `Scene.export_portable(self, *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = (), max_bytes: 'int | None' = None) -> 'tuple[dict[str, object], list[FontSource]]'` — Serialize this Scene and resolve all desktop fonts into portable `FontSource`s.
@@ -97,6 +97,31 @@ PathDraw(
 ### Methods
 
 - `PathDraw.to_portable(self, path_name: 'str') -> 'dict[str, object]'` — Serialize to the native Rust portable_scene wire format.
+
+## `Transform`
+
+Morph two filled vector paths over the draw interval on the Hook clock.
+
+Pair closed contours in declaration order. Lines and cubic curves may have
+different segment counts. Missing contours grow from or shrink to the last
+anchor. The default easing is Manim’s normalized sigmoid.
+
+```python
+Transform(
+    source: str | VectorPath,
+    target: str | VectorPath,
+    start: float,
+    end: float,
+    position: Vec2 = Vec2(x=0.0, y=0.0),
+    color: Color = Color(r=255, g=255, b=255, a=255),
+    easing: EasingName | None = None,
+    gradient: DrawGradient | None = None,
+)
+```
+
+### Methods
+
+- `Transform.to_portable(self, source_name: 'str', target_name: 'str') -> 'dict[str, object]'` — Serialize the morph using its registered endpoint paths.
 
 ## `Group`
 

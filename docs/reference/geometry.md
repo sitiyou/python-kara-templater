@@ -13,6 +13,7 @@ VectorPath(
 ### Methods
 
 - `VectorPath.circle(radius: 'float', *, center: 'Vec2' = Vec2(x=0.0, y=0.0)) -> 'VectorPath'` — Create a 4-cubic Bezier circle approximation.
+- `VectorPath.from_text(text: 'str', font: 'FontSource | str', *, size: 'float') -> 'VectorPath'` — Shape text with one font face into filled contours centered on its layout box.
 - `VectorPath.polygon(points: 'Sequence[tuple[float, float] | Vec2]', *, closed: 'bool' = True) -> 'VectorPath'` — Create a polygonal path from 2D vertices.
 - `VectorPath.rectangle(width: 'float', height: 'float', *, centered: 'bool' = True) -> 'VectorPath'` — Create an axis-aligned rectangle contour.
 - `VectorPath.star(points: 'int', outer_radius: 'float', inner_radius: 'float') -> 'VectorPath'` — Create a centered regular star polygon.

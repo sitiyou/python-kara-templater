@@ -16,6 +16,18 @@ pub(crate) enum Rate {
 }
 
 impl Rate {
+    pub(crate) fn shader_code(self) -> u32 {
+        match self {
+            Self::Linear => 0,
+            Self::Smooth => 1,
+            Self::Smoother => 2,
+            Self::EaseIn => 3,
+            Self::EaseOut => 4,
+            Self::EaseInOut => 5,
+            Self::Jump => 6,
+        }
+    }
+
     pub(crate) fn at(self, p: f64) -> f64 {
         match self {
             Self::Linear => p,

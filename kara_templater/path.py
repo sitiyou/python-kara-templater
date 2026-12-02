@@ -5,7 +5,10 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from struct import unpack_from
 
+from . import _core
+from .fonts import FontSource
 from .types import Vec2
 
 _ZERO = Vec2()
@@ -34,6 +37,33 @@ class VectorPath:
     """Immutable collection of vector contours."""
 
     contours: tuple[Contour, ...]
+
+    @classmethod
+    def from_text(cls, text: str, font: FontSource | str, *, size: float) -> VectorPath:
+        """Shape text with one font face into filled contours centered on its layout box."""
+        if not text or not math.isfinite(size) or size <= 0:
+            raise ValueError("text must be nonempty and size must be positive and finite")
+        if isinstance(font, str):
+            data, index, _ = _core.system_face_bytes(font, codepoint=ord(text[0]))
+        else:
+            data, index = font.data, font.index
+        face = _core.FontFace(data, index)
+        try:
+            packet = _core.text_outline(face, text, size)
+        finally:
+            face.close()
+        contours = []
+        offset = 0
+        while offset < len(packet):
+            closed, count, x, y = unpack_from("<IIdd", packet, offset)
+            offset += 24
+            segments: list[Segment] = []
+            for _ in range(count):
+                order = packet[offset]
+                segments.append(unpack_from("<2d" if order == 1 else "<6d", packet, offset + 1))
+                offset += 1 + 16 * order
+            contours.append(Contour(Vec2(x, y), tuple(segments), bool(closed)))
+        return cls(tuple(contours))
 
     @classmethod
     def polygon(
