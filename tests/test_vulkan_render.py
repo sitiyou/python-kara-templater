@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -201,6 +202,28 @@ fn shade(base: vec4<f32>, ctx: KaraPaintContext, tint: vec3<f32>) -> vec4<f32> {
     lframes = _render_frames(hook_b, fps=24, count=36)
     assert _diff_pixels(lframes[2], ref) > 500
     assert _diff_pixels(lframes[2], lframes[34]) > 1000
+
+
+def test_wgsl_offset_preserves_the_full_width_of_text(tmp_path: Path):
+    text = TextDraw(
+        "Sing in color", 0, 1, font="sans-serif", size=60, position=Vec2(W / 2, H / 2)
+    )
+    static = tmp_path / "text.hook"
+    Scene(width=W, height=H).add(text).export(static)
+
+    moving = tmp_path / "moving.hook"
+    scene = Scene(width=W, height=H)
+    scene.register_motion(ShaderMotion(
+        "rise", "fn offset(p: f32) -> vec2<f32> { return vec2<f32>(0., -20. * p); }"
+    ))
+    scene.add(replace(text, motion=Motion.shader("rise"))).export(moving)
+    # Compare the leftmost and rightmost visible ink at zero offset.
+    def ink_extent(hook: Path) -> tuple[int, int]:
+        frame = _render_frames(hook, count=1)[0]
+        columns = [i % W for i, red in enumerate(frame[::3]) if red > 180]
+        return min(columns), max(columns)
+
+    assert ink_extent(moving) == ink_extent(static)
 
 
 def test_transform_interpolates_geometry_and_holes_in_a_clipped_window(tmp_path: Path):

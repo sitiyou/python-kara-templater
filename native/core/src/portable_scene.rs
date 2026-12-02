@@ -538,7 +538,7 @@ fn glyph_envelope(
                     crate::affine::State::from(base).matrix().values(),
                     inner,
                     bounds,
-                    0.,
+                    1., // An offset translates the full-size glyph mask.
                 ))
             }
         };
