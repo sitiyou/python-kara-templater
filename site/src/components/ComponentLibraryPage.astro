@@ -25,6 +25,7 @@ interface Component {
 	sampled?: boolean;
 	live?: {width: number; height: number; still: number};
 	poster: string;
+	video?: string;
 }
 
 const {locale} = Astro.props;
@@ -95,7 +96,7 @@ function folder(entry: Component): string {
 							const [page, anchor] = item.reference.split("#");
 							return (
 								<article class="gallery-card" id={item.id}>
-									<CardPreview folder={folder(item)} title={title} locale={locale} animated={id !== "typography"} />
+									<CardPreview folder={folder(item)} title={title} locale={locale} animated={Boolean(item.video)} />
 									<div class="gallery-caption">
 										<h3>{title}</h3>
 										<a class="component-api" href={url(`reference/${page}/#${anchor}`, locale)} title={copy.reference}>

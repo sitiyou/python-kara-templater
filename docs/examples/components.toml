@@ -11,8 +11,8 @@ id = "entry-fade"
 group = "entry"
 api = "enter=\"fade\""
 reference = "motion#transitionpreset"
-title = "Line fade"
-zh = "整行淡入淡出"
+title = "Line fade-in"
+zh = "整行淡入"
 
 [[component]]
 id = "entry-rise"
@@ -56,6 +56,7 @@ zh = "拉伸入场"
 
 [[component]]
 id = "entry-glow-in"
+still = 0.33
 group = "entry"
 api = "enter=\"glow_in\""
 reference = "motion#transitionpreset"
@@ -64,7 +65,7 @@ zh = "辉光入场"
 
 [[component]]
 id = "entry-utopia"
-still = 0.95
+still = 0.68
 group = "entry"
 api = "enter=\"utopia\""
 reference = "motion#transitionpreset"
@@ -76,8 +77,8 @@ id = "entry-char-fade"
 group = "entry"
 api = "enter=\"char_fade\""
 reference = "motion#transitionpreset"
-title = "Staggered fade"
-zh = "逐字淡入淡出"
+title = "Staggered fade-in"
+zh = "逐字淡入"
 
 [[component]]
 id = "entry-char-drip"
@@ -89,7 +90,7 @@ zh = "逐字倾斜"
 
 [[component]]
 id = "entry-tilt-pop"
-still = 0.95
+still = 0.65
 group = "entry"
 api = "enter=\"tilt_pop\""
 reference = "motion#transitionpreset"
@@ -98,7 +99,7 @@ zh = "倾斜弹入"
 
 [[component]]
 id = "entry-spin-flip"
-still = 0.88
+still = 0.65
 group = "entry"
 api = "enter=\"spin_flip\""
 reference = "motion#transitionpreset"
@@ -118,8 +119,8 @@ id = "exit-fade"
 group = "exit"
 api = "exit=\"fade\""
 reference = "motion#transitionpreset"
-title = "Line fade"
-zh = "整行淡入淡出"
+title = "Line fade-out"
+zh = "整行淡出"
 
 [[component]]
 id = "exit-rise"
@@ -166,8 +167,8 @@ id = "exit-char-fade"
 group = "exit"
 api = "exit=\"char_fade\""
 reference = "motion#transitionpreset"
-title = "Staggered fade"
-zh = "逐字淡入淡出"
+title = "Staggered fade-out"
+zh = "逐字淡出"
 
 [[component]]
 id = "exit-char-drip"
@@ -500,6 +501,7 @@ zh = "字形轮廓"
 
 [[component]]
 id = "path-draw"
+still = 2.35
 group = "geometry"
 api = "PathDraw"
 reference = "scenes#pathdraw"
@@ -839,7 +841,7 @@ zh = "延时跟随另一个对象的轨迹"
 [[component]]
 id = "object-group"
 group = "layout"
-api = "Group"
+api = "group.timeline"
 reference = "scenes#group"
 title = "Scale lettering and a vector ring together"
 zh = "文字与矢量图形一起缩放"
