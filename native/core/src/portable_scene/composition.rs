@@ -231,12 +231,8 @@ impl Composition<'_> {
                 Input::Group(mut group) => {
                     let inherited = group.enter(parent)?;
                     let first = self.draws.len();
-                    let layer =
-                        std::rc::Rc::new(group.layer.standalone(&self.definitions.animations)?);
                     self.expand(std::mem::take(&mut group.draws), &[], &inherited)?;
-                    for draw in &mut self.draws[first..] {
-                        layer.attach(draw)?;
-                    }
+                    group.attach(&mut self.draws[first..], &self.definitions.animations)?;
                 }
                 Input::Track(layer) => {
                     self.add_track(layer.prepare(self.fonts)?.lower(true, self.fonts)?, parent)?

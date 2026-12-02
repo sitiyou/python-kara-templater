@@ -34,7 +34,7 @@ python -m examples.component_previews lyric-echo build/echo.hook
 
 ## Follow objects and create historical copies
 
-For a delayed echo, evaluate the same path a little earlier than the leading copy. For a rigid offset, give both draws the same translation motion and offset their starting positions. On a bend, the first technique traces the path while the second keeps the follower at a fixed displacement from the leader. Compare the two-object and trail previews with the same cubic curve.
+For a delayed echo, evaluate the same path a little earlier than the leading copy. For a rigid offset, place both draws in one group and bind the translation motion to that group. On a bend, the first technique traces the path while the second keeps the follower at a fixed displacement from the leader. Compare the two-object and trail previews with the same cubic curve.
 
 ```sh
 python -m examples.component_previews follow-object build/follower.hook

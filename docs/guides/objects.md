@@ -18,13 +18,16 @@ The plate is centred at the group origin. The label is added second and paints o
 
 ## Group hierarchies and pivots
 
-Children use group-local coordinates. Move the group to place the whole badge. For an offset pivot, place the child away from the group origin and rotate the parent. Child scale, rotation and opacity compose with the parent. The renderer currently ignores `Group.motion`. Bind the motion to the child draws for animation.
+Children use group-local coordinates. Move the group to place the whole badge. For an offset pivot, place the child away from the group origin and rotate the parent. Child scale, rotation and opacity compose with the parent. Use `Group.motion` to animate the badge around its common origin. Scaling the group also scales the distance between its children. Keyframe times are scene seconds.
 
 ## Reuse a group at a second position
 
 ```python
 from dataclasses import replace
-echo = replace(badge, position=Vec2(320, 250), opacity=0.4)
+from kara_templater import Keyframe, Motion
+
+pulse = Motion((Keyframe(0), Keyframe(1, scale_x=1.2, scale_y=1.2), Keyframe(2)))
+echo = replace(badge, position=Vec2(320, 250), opacity=0.4, motion=pulse)
 scene.add(echo)
 ```
 

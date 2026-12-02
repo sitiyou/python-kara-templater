@@ -125,9 +125,10 @@ Transform(
 
 ## `Group`
 
-Place child draws in painter order with a shared transform, opacity and visibility window.
+Place and animate child draws together around the group origin.
 
-The renderer ignores the group motion field. Bind Motion to child draws to animate them.
+The group applies its motion in local coordinates before its placement.
+Keyframes use scene seconds. Children retain their own motions and lifetimes.
 
 ```python
 Group(

@@ -13,6 +13,7 @@ from kara_templater import (
     Extrusion,
     Glow,
     Gradient,
+    Group,
     Keyframe,
     LyricCue,
     LyricSegment,
@@ -519,32 +520,17 @@ def draw_study(effect: str) -> Scene:
         )
     if effect == "object-group":
         scene.end = 1.8
-        shape = VectorPath.circle(88)
-        scene.register_path("ring", shape)
         ring = PathDraw(
-            shape, 0, 1.8, brush=Brush(filled=False, border=3, outline_color=PINK)
+            VectorPath.circle(88), 0, 1.8, brush=Brush(filled=False, border=3, outline_color=PINK)
         )
-        # One group timeline scales both children around their common origin.
-        clips = [
-            {
-                "at": at,
-                "duration": 0.8,
-                "hold": True,
-                "motion": {"type": "tween", "target": {"scale": [scale, scale]}},
-            }
-            for at, scale in ((0.05, 1.25), (0.9, 1.0))
-        ]
+        pulse = Motion((
+            Keyframe(0.05),
+            Keyframe(0.85, scale_x=1.25, scale_y=1.25),
+            Keyframe(0.90, scale_x=1.25, scale_y=1.25),
+            Keyframe(1.70),
+        ))
         return scene.add(
-            {
-                "group": {
-                    "base": {"position": label.position.to_list()},
-                    "timeline": {"clips": clips},
-                    "draws": [
-                        ring.to_portable("ring"),
-                        replace(label, position=Vec2()).to_portable(),
-                    ],
-                }
-            }
+            Group((ring, replace(label, position=Vec2())), position=label.position, motion=pulse)
         )
     scene.start, scene.end = 0.3, 2.8
     for i in (3, 2, 1, 0):

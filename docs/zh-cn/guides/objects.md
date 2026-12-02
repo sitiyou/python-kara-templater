@@ -18,13 +18,16 @@ scene = Scene(width=640, height=360, end=3).add(badge)
 
 ## 分组层级与变换支点
 
-子项使用组内坐标。移动组即可放置整个标牌。需要偏心旋转时，把子项偏离组原点，再旋转父组。子项的缩放、旋转与不透明度会和父组叠加。当前渲染器会忽略 `Group.motion`，需要动画时把动作绑定到子项。
+子项使用组内坐标。移动组即可放置整个标牌。需要偏心旋转时，把子项偏离组原点，再旋转父组。子项的缩放、旋转与不透明度会和父组叠加。用 `Group.motion` 可以让整个标牌绕共同原点运动。缩放组时，子项之间的距离也会按比例变化。关键帧时间使用场景秒数。
 
 ## 在另一个位置复用分组
 
 ```python
 from dataclasses import replace
-echo = replace(badge, position=Vec2(320, 250), opacity=0.4)
+from kara_templater import Keyframe, Motion
+
+pulse = Motion((Keyframe(0), Keyframe(1, scale_x=1.2, scale_y=1.2), Keyframe(2)))
+echo = replace(badge, position=Vec2(320, 250), opacity=0.4, motion=pulse)
 scene.add(echo)
 ```
 

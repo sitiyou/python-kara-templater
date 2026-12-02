@@ -15,9 +15,11 @@ from kara_templater import (
     Glow,
     Gradient,
     Group,
+    Keyframe,
     MaterialClip,
     Motion,
     PaintInput,
+    PathDraw,
     Scanline,
     Scene,
     SecondaryOutline,
@@ -224,6 +226,43 @@ def test_wgsl_offset_preserves_the_full_width_of_text(tmp_path: Path):
         return min(columns), max(columns)
 
     assert ink_extent(moving) == ink_extent(static)
+
+
+def test_nested_group_motion_uses_shared_pivot_and_clock(tmp_path: Path):
+    shape = VectorPath.rectangle(8, 8)
+    left = PathDraw(
+        shape, 0, 2, position=Vec2(-20, 0), brush=Brush(color=Color.hex("#ff0000")),
+        motion=Motion((Keyframe(0.5), Keyframe(1, x=4))),
+    )
+    right = PathDraw(shape, 0.5, 2, position=Vec2(20, 0), brush=Brush(color=Color.hex("#00ff00")))
+    pivot = Group(
+        (left, right), motion=Motion((Keyframe(0.5), Keyframe(1, rotation=90, scale_x=2, scale_y=2)))
+    )
+    scene = Scene(width=W, height=H, fps=8, end=2)
+    scene.register_motion(ShaderMotion(
+        "drift", "fn offset(p: f32) -> vec2<f32> { return vec2<f32>(32.0 * p, 0.0); }"
+    ))
+    scene.add(Group(
+        (pivot,), start=0.5, end=1.5, position=Vec2(320, 180), motion=Motion.shader("drift")
+    ))
+    hook = tmp_path / "group.hook"
+    scene.export(hook)
+    with scene.prepare() as prepared:
+        assert prepared.export_hook() == hook.read_bytes()
+    frames = _render_frames(hook, fps=8, count=13)
+
+    def channel(frame: int, x: int, y: int, rgb: int) -> int:
+        return frames[frame][(y * W + x) * 3 + rgb]
+
+    assert channel(3, 300, 180, 0) < 64  # before the group appears
+    assert channel(4, 300, 180, 0) > 200
+    assert channel(4, 340, 180, 1) > 200
+    # Halfway through the group shader, both centres have moved 16 px right.
+    # Group rotation and scale also rotate and scale the red child's own 4 px offset.
+    assert channel(8, 336, 148, 0) > 200
+    assert channel(8, 336, 220, 1) > 200
+    assert channel(8, 300, 180, 0) < 64
+    assert channel(12, 352, 220, 1) < 64  # after the group disappears
 
 
 def test_transform_interpolates_geometry_and_holes_in_a_clipped_window(tmp_path: Path):

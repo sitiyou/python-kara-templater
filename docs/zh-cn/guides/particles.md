@@ -34,7 +34,7 @@ python -m examples.component_previews lyric-echo build/echo.hook
 
 ## 跟随对象与历史残影
 
-制作延迟残影时，让副本沿同一条曲线运行，取比主图形稍早的位置。需要固定间距时，让两个图形从不同的位置出发，使用相同的平移动作。经过弯道时，前者沿轨迹依次转弯，后者与主图形保持固定位移。下面的跟随和拖尾示例共用一条三次曲线。
+制作延迟残影时，让副本沿同一条曲线运行，取比主图形稍早的位置。需要固定间距时，把两个图形放进同一个组，给组设置平移动作。经过弯道时，前者沿轨迹依次转弯，后者与主图形保持固定位移。下面的跟随和拖尾示例共用一条三次曲线。
 
 ```sh
 python -m examples.component_previews follow-object build/follower.hook

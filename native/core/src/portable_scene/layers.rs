@@ -98,8 +98,7 @@ impl Pose {
         }
         Ok(())
     }
-    fn outer(draw: &Draw) -> Self {
-        let [a, b, c, d, x, y] = draw.transform;
+    fn outer([a, b, c, d, x, y]: [f64; 6], opacity: f64) -> Self {
         let sx = a.hypot(b);
         let (sy, skew, angle) = if sx == 0. {
             (c.hypot(d), 0., (-c).atan2(d))
@@ -112,7 +111,7 @@ impl Pose {
             scale: [sx, sy],
             skew: [skew, 0.],
             rotation: angle.to_degrees(),
-            opacity: draw.opacity,
+            opacity,
             ..Self::default()
         }
     }
@@ -327,13 +326,19 @@ impl Layer {
         Ok(self.calls.is_empty().then(|| (pose.matrix(), p.opacity)))
     }
 
-    pub(super) fn append_draw(draw: &mut Draw, layers: &mut Vec<Rc<Self>>) -> Result<()> {
-        let outer = Pose::outer(draw);
+    pub(super) fn append_motion(
+        transform: [f64; 6],
+        opacity: f64,
+        [first, stop]: [f64; 2],
+        motion: Option<super::Motion>,
+        layers: &mut Vec<Rc<Self>>,
+    ) -> Result<()> {
+        let outer = Pose::outer(transform, opacity);
         let mut basis = Self {
             base: outer,
             calls: Rc::default(),
         };
-        let Some(motion) = draw.motion.take() else {
+        let Some(motion) = motion else {
             layers.push(Rc::new(basis));
             return Ok(());
         };
@@ -341,8 +346,8 @@ impl Layer {
             |effect, parameters, start: Option<f64>, duration: Option<f64>, curve| Call {
                 effect,
                 parameters,
-                start: start.unwrap_or(draw.first),
-                duration: duration.unwrap_or(draw.stop - draw.first),
+                start: start.unwrap_or(first),
+                duration: duration.unwrap_or(stop - first),
                 channels: GEOMETRY,
                 curve,
                 captured: None,
@@ -374,11 +379,11 @@ impl Layer {
                 layers.push(Rc::new(basis));
                 let call = make_call(effect, parameters, start, duration, Curve::default());
                 let mut calls = Vec::new();
-                if call.start > draw.first {
+                if call.start > first {
                     // A single glyph shader evaluates p=0 throughout its preroll.
                     calls.push(Call {
-                        start: draw.first,
-                        duration: call.start - draw.first,
+                        start: first,
+                        duration: call.start - first,
                         hold: false,
                         progress_scale: 0.,
                         ..call.clone()
@@ -396,17 +401,17 @@ impl Layer {
             super::Motion::Tween {
                 start,
                 duration,
-                transform,
-                opacity,
+                transform: target_transform,
+                opacity: target_opacity,
                 curve,
                 peak,
                 fast_reveal,
             } => {
-                let alpha = opacity.unwrap_or(draw.opacity);
+                let alpha = target_opacity.unwrap_or(opacity);
                 if !(0. ..1.).contains(&peak) || !(0. ..=1.).contains(&alpha) {
                     return Err("invalid tween peak or opacity");
                 }
-                let mut params = transform.unwrap_or(draw.transform).to_vec();
+                let mut params = target_transform.unwrap_or(transform).to_vec();
                 params.extend([alpha, peak, f64::from(fast_reveal)]);
                 Rc::make_mut(&mut basis.calls).push(make_call(
                     "AffineTween".into(),
@@ -980,7 +985,7 @@ pub(super) fn encode(
     let mut out = 3u32.to_le_bytes().to_vec();
     out.extend(((layers.len() + usize::from(outer)) as u32).to_le_bytes());
     if outer {
-        Pose::outer(draw).write(&mut out)?;
+        Pose::outer(draw.transform, draw.opacity).write(&mut out)?;
         out.extend(0u32.to_le_bytes());
     }
     for layer in layers {

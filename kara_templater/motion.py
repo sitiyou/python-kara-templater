@@ -26,7 +26,7 @@ class Keyframe:
 
 @dataclass(frozen=True, slots=True)
 class Motion:
-    """Declarative keyframe or shader-driven motion for a draw."""
+    """Declarative keyframe or shader-driven motion for a draw or group."""
 
     keyframes: tuple[Keyframe, ...] = ()
     program: str | None = None

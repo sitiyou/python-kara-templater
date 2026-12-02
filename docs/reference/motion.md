@@ -2,7 +2,7 @@
 
 ## `Motion`
 
-Declarative keyframe or shader-driven motion for a draw.
+Declarative keyframe or shader-driven motion for a draw or group.
 
 ```python
 Motion(
