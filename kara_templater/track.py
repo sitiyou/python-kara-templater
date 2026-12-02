@@ -124,6 +124,27 @@ Highlight = SwitchHighlight | WipeHighlight
 
 
 @dataclass(frozen=True, slots=True)
+class SungAccent:
+    """Override the sung fill and outline on a line. Ranges are half-open Unicode character offsets in the body and concatenated displayed ruby."""
+
+    line: str
+    color: Color
+    outline_color: Color
+    body: tuple[int, int] | None = None
+    ruby: tuple[int, int] | None = None
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize the selected spans and their sung paint."""
+        return {
+            "line": self.line,
+            "color": self.color.to_u32(),
+            "outlineColor": self.outline_color.to_u32(),
+            "body": self.body,
+            "ruby": self.ruby,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class Track:
     """Vocal lyric track. Body text defaults to 100 script px and ruby to half the body size."""
 
@@ -173,6 +194,7 @@ class Track:
     cues: Mapping[str, Mapping[str, object]] | None = None
     particles: Mapping[str, object] | None = None
     section_gap: float = 4.0
+    sung_accents: tuple[SungAccent, ...] = ()
 
     def to_portable(
         self, *, width: int = 1920, height: int = 1080
@@ -264,6 +286,8 @@ class Track:
             output["gradient"] = self.gradient.to_portable()
         if self.after_gradient is not None:
             output["afterGradient"] = self.after_gradient.to_portable()
+        if self.sung_accents:
+            output["sungAccents"] = [accent.to_portable() for accent in self.sung_accents]
         if self.glow is not None:
             output["glow"] = self.glow.to_portable()
         if self.after_glow is not None:

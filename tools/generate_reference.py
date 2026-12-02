@@ -33,6 +33,7 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
         "Tracks & Karaoke Highlights",
         [
             "Track",
+            "SungAccent",
             "WipeHighlight",
             "SwitchHighlight",
             "Highlight",

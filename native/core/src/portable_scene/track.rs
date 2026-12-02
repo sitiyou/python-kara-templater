@@ -46,6 +46,8 @@ struct Output {
     gradient: Option<gradient::Settings>,
     after_gradient: Option<gradient::Settings>,
     highlight: Option<Highlight>,
+    #[serde(default)]
+    sung_accents: Vec<paint::Accent>,
     glow: Option<Glow>,
     secondary_outline: Option<Rim>,
     after_secondary_outline: Option<Rim>,
@@ -86,6 +88,7 @@ struct Role {
     blend: bool,
     scanline: bool,
     gradients: gradient::Paints,
+    accents: paint::Accents,
 }
 impl Role {
     fn append(
@@ -120,13 +123,9 @@ impl Role {
         display: [f64; 2],
         waiting: bool,
     ) -> Draw {
-        let brush = if waiting {
-            self.base
-        } else {
-            self.after.unwrap()
-        };
+        let (brush, gradient) = self.face_paint(cell, line, waiting);
         let mut draw = self.draw(cell, line, display, brush);
-        draw.gradient = self.gradients.get(line, cell, waiting);
+        draw.gradient = gradient;
         draw
     }
     fn draw(&self, cell: &PlacedCell, line: &TrackLine, display: [f64; 2], brush: Brush) -> Draw {
@@ -321,6 +320,7 @@ impl Output {
             &plan,
             [self.gradient.as_ref(), self.after_gradient.as_ref()],
         )?;
+        let accents = paint::Accents::prepare(&plan, &self.sung_accents)?;
         let role =
             |style: &Style, color, outline_color, shadow: [f64; 2], after: Option<u32>, fonts| {
                 let base = Brush {
@@ -357,6 +357,7 @@ impl Output {
                     blend: false,
                     scanline: true,
                     gradients: gradients.clone(),
+                    accents: accents.clone(),
                     margin,
                 }
             };

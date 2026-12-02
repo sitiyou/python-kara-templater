@@ -29,6 +29,7 @@ from kara_templater import (
     SecondaryOutline,
     ShaderMotion,
     ShaderPaint,
+    SungAccent,
     TextDraw,
     Track,
     Transform,
@@ -355,3 +356,38 @@ def test_row_morph_keeps_body_and_ruby_outline_in_the_display_gap(tmp_path: Path
         for strip in (frame[:3 * W * split_y], frame[3 * W * split_y:]):
             assert sum(g > 100 and g > r + 40 and g > b + 40
                        for r, g, b in zip(strip[::3], strip[1::3], strip[2::3], strict=True)) > 40
+
+
+def test_sung_accent_selects_independent_body_and_ruby_ranges(tmp_path: Path):
+    unit = LyricUnit(0, 2, (LyricSegment(0.3, 0.6, "a"), LyricSegment(0.6, 0.9, "b")))
+    line = LyricSource("word", 0.3, 0.9, "AB", (unit,))
+    scene = Scene(width=W, height=H, end=1.3, fps=24).add(Track(
+        source=(line,), font="DejaVu Sans", size=60, ruby_size=32, rows=1,
+        tail=1, highlight=WipeHighlight(color=Color(255, 255, 0)),
+        after_gradient=Gradient(((0, Color(255, 255, 0)), (1, Color(220, 200, 0)))),
+        sung_accents=(SungAccent("word", Color(255, 0, 255), Color(100, 0, 80),
+                                 body=(0, 1), ruby=(1, 2)),),
+        transitions=TransitionPreset(enter="none", exit="none"),
+    ))
+    hook = tmp_path / "accent.hook"
+    scene.export(hook)
+    frames = _render_frames(hook, count=27)
+    row = cast(list[dict[str, Any]], scene.layout()["tracks"])[0]["lines"][0]
+
+    def colored_pixels(frame, cell):
+        x, y, w, h = cell["ink"]
+        left, top = round(row["position"][0] + x), round(row["position"][1] + y)
+        total = 0
+        for yy in range(top, top + round(h)):
+            for xx in range(left, left + round(w)):
+                offset = 3 * (yy * W + xx)
+                r, g, b = frame[offset:offset + 3]
+                total += r > 140 and b > 140 and g < 100
+        return total
+
+    cells = row["layout"]["body"]["cells"] + [
+        c for reading in row["layout"]["readings"] for c in reading["cells"]
+    ]
+    assert [c["text"] for c in cells] == ["A", "B", "a", "b"]
+    assert all(colored_pixels(frames[3], c) == 0 for c in cells)
+    assert [colored_pixels(frames[24], c) > 10 for c in cells] == [True, False, False, True]

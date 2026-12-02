@@ -46,7 +46,14 @@ from .scene import (
     layout_tracks,
     wasm_assets_dir,
 )
-from .track import Highlight, Scanline, SwitchHighlight, Track, WipeHighlight
+from .track import (
+    Highlight,
+    Scanline,
+    SungAccent,
+    SwitchHighlight,
+    Track,
+    WipeHighlight,
+)
 from .types import (
     Color,
     Curve,
@@ -99,6 +106,7 @@ __all__ = [
     "ShaderMotion",
     "ShaderPaint",
     "SourceFilter",
+    "SungAccent",
     "SwitchHighlight",
     "TextDraw",
     "TimeExpr",

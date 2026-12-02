@@ -52,12 +52,31 @@ Track(
     cues: Mapping[str, Mapping[str, object]] | None = None,
     particles: Mapping[str, object] | None = None,
     section_gap: float = 4.0,
+    sung_accents: tuple[SungAccent, ...] = (),
 )
 ```
 
 ### Methods
 
 - `Track.to_portable(self, *, width: 'int' = 1920, height: 'int' = 1080) -> 'dict[str, object]'` — Serialize to the native Rust portable_scene wire format.
+
+## `SungAccent`
+
+Override the sung fill and outline on a line. Ranges are half-open Unicode character offsets in the body and concatenated displayed ruby.
+
+```python
+SungAccent(
+    line: str,
+    color: Color,
+    outline_color: Color,
+    body: tuple[int, int] | None = None,
+    ruby: tuple[int, int] | None = None,
+)
+```
+
+### Methods
+
+- `SungAccent.to_portable(self) -> 'dict[str, object]'` — Serialize the selected spans and their sung paint.
 
 ## `WipeHighlight`
 

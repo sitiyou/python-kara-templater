@@ -156,11 +156,7 @@ impl Glyph {
             return Ok(None);
         }
         let waiting = waiting || role.after.is_none();
-        let brush = if waiting {
-            role.base
-        } else {
-            role.after.unwrap_or(role.base)
-        };
+        let (brush, gradient) = role.face_paint(cell, line, waiting);
         let draw = role.draw_rules(cell, line, line.display, brush, &[], false);
         let shape = draw.shape.as_ref().unwrap();
         let path = match &shape.source {
@@ -176,7 +172,7 @@ impl Glyph {
         Ok(Some(Self {
             path,
             brush,
-            gradient: role.gradients.get(line, cell, waiting),
+            gradient,
             pose: draw.transform,
             rim: rim.unwrap_or_default(),
             glow: glow.unwrap_or_default(),

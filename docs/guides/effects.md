@@ -13,6 +13,8 @@ A track `Gradient` places its stops along a normalized 0–1 axis. `Glow` and
 `after_*` settings for paint that changes with the sung state. See the
 [basic wipe example](../../examples/basic_wipe.py) and [paint reference](../reference/paint.md).
 
+To accent a name as it is sung, give the track a `SungAccent` in `sung_accents`. Select a half-open character range in the body and, independently, in the line’s concatenated ruby. The selected glyphs use your fill and outline during the normal sweep and as the starting colours of a row morph.
+
 ## Layout and transitions
 
 Use `ruby_font`, `ruby_size`, `ruby_border`, `ruby_bold`, and `ruby_italic`

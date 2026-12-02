@@ -12,6 +12,8 @@
 设置轨道的 `after_*` 参数。参见[扫色示例](../../../examples/basic_wipe.py)
 与[着色参考](../../reference/paint.md)。
 
+要在唱到名字时为它换色，可在轨道的 `sung_accents` 中添加 `SungAccent`。分别指定正文和注音的字符范围，包含起点，不含终点。注音按该行所有注音拼接后的顺序计数。选中字形随扫色切换到指定的填充色和描边色，换行变形也从这套颜色开始。
+
 ## 排版与入退场
 
 用 `ruby_font`、`ruby_size`、`ruby_border`、`ruby_bold` 和
