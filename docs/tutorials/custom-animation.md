@@ -1,87 +1,37 @@
 # Write a custom animation
 
-Create a reusable Python animation that sends a row of spinning sparks across a Hook scene. Use this approach when built-in animations do not express the curve you want and you need decorations with their own lifetimes.
+Send four sparks across a line on a wave. One WGSL function defines the trajectory, and each star starts on its own clock.
 
 ## Animate a row of sparks
 
-This complete script defines a sine-wave drift with rotation and fade-out, attaches it to four staggered pink circles, and writes `sparks.hook` in the current directory.
-
 ```python
-from dataclasses import replace
-from math import sin, tau
+from kara_templater import Brush, Color, Motion, PathDraw, Scene, ShaderMotion, Vec2, VectorPath
 
-from kara_templater import (
-    PINK,
-    AnimationClip,
-    Document,
-    Lifetime,
-    PathObject,
-    Scene,
-    ShaderMotion,
-    Vec2,
-    VectorPath,
-    VisualState,
-)
-
-
-def drift(state: VisualState, progress: float) -> VisualState:
-    return replace(
-        state,
-        position=state.position + Vec2(300 * progress, 30 * sin(tau * progress)),
-        rotation=360 * progress,
-        opacity=1 - progress,
-    )
-
-
-def spark(identity: str, position: Vec2, birth: float) -> PathObject:
-    return PathObject(
-        id=identity,
-        path=VectorPath.circle(8),
-        lifetime=Lifetime(birth, birth + 2),
-        state=VisualState(position=position, fill=PINK),
-        animations=(AnimationClip(
-            0, 2,
-            ShaderMotion(drift, frozenset(("position", "rotation", "opacity")),
-                         "pos += vec2(300.*p,30.*sin(6.28318531*p)); angle=360.*p; alpha=1.-p;"),
-        ),),
-    )
-
-
-scene = Scene(Document.create(width=640, height=360)).add(
-    *(spark(f"spark:{i}", Vec2(100, 100 + i * 35), i * 0.1) for i in range(4))
-)
-scene.export("sparks.hook", fps=60)
+scene = Scene(width=480, height=240, end=3)
+scene.register_motion(ShaderMotion("wave", """
+fn offset(p: f32, height: f32) -> vec2<f32> {
+    return vec2<f32>(100.0 * p, height * sin(p * 6.2831853));
+}
+""", arity=1))
+spark = VectorPath.star(4, 8, 3)
+for i in range(4):
+    start = i * 0.12
+    scene.add(PathDraw(spark, start, start + 2, position=Vec2(100 + i*28, 120),
+                       brush=Brush(color=Color.hex("#ed92ba")),
+                       motion=Motion.shader("wave", start=start, duration=2, parameters=(18,))))
+scene.export("build/sparks.hook")
 ```
 
 ## How the motion and factory work
 
-`spark` is an ordinary Python factory function. Each call builds an independent `PathObject` with a unique `id`, a starting position, and an absolute `Lifetime`. The `AnimationClip` starts at local time `0` (the spark's birth) and runs for `2` seconds.
-
-`drift` is a pure function of `(state, progress)` where `progress` runs from `0` to `1`. It computes the new `VisualState` directly from the incoming state without storing previous frames, so the scene can be evaluated at any timestamp in any order.
-
-`ShaderMotion` connects that pure Python function to Hook playback:
-
-- **Declared `channels`** (`position`, `rotation`, `opacity`) tell the engine which fields this clip modifies so it can catch conflicting animations and preserve untouched channels.
-- **The GLSL body** runs on the GPU at each frame's normalized clip progress `p`, updating local shader variables (`pos`, `angle`, `alpha`).
-- **The Python callback** (`drift`) supplies exact state at clip boundaries.
-
-> [!IMPORTANT]
-> Keep the Python function, the declared `channels` set, and the GLSL body aligned. If the Python callback writes a channel that is missing from `channels`, conflict detection will miss it; if the Python curve and GLSL body diverge, clipping bounds and rendered positions will disagree.
+The argument `p` rises from zero to one over two seconds. It covers one full sine cycle while x travels 100 script pixels. The draw’s position provides the starting point. Staggering both the draw window and the motion clock prevents the next star from appearing halfway through the first star’s wave.
 
 ## Customize the animation
 
-You can reuse the same pattern while changing any part independently:
-
-- **Shape**: replace `VectorPath.circle(8)` with `VectorPath.polygon(...)` or any custom `VectorPath`.
-- **Path and easing**: change the wave amplitude, travel distance, or spin in both `drift` and the GLSL string.
-- **Schedule**: change the loop count, spacing, or `birth` offset to stagger more sparks.
-- **Discontinuities**: pass `breakpoints=(...)` to `AnimationClip` if your curve jumps abruptly at a specific local second.
-
-When you need many randomized shapes, switch to `emit_particles` so each particle gets deterministic named random channels. To combine custom animated decorations with timed lyrics, build your lyrics with `Track` and add your custom objects to the returned `Scene`.
+Change the parameter 18 to adjust the peak without defining another program. Reverse its sign on alternate stars to mirror the wave. To anchor the sparks to a song, read the fitted positions and display times with `scene.layout()`. The [WGSL example](../../examples/wgsl_material.py) does this for ornaments on each line.
 
 ## Next steps
 
-- [Animation and timing](../guides/animation.md) for `Transform`, `StateFunction`, `ShaderMotion`, and `Timeline`.
-- [Particles, copies and echoes](../guides/particles.md) for `emit_particles` and `LyricParticles`.
-- [Play and render a Hook](../output/hook.md) to preview `sparks.hook` in mpv or FFmpeg.
-- [API reference: Animation and timing](../reference/animation.md) for all `ShaderMotion` GLSL variables and fields.
+- [Animation and timing](../guides/animation.md)
+- [Colour and materials](../guides/materials.md)
+- [Motion studies](lyric-studies.md)

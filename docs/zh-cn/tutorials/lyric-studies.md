@@ -4,16 +4,7 @@
 
 ![八种日语卡拉 OK 动效对比预览](../../examples/assets/lyric-studies.gif)
 
-这组样本把四个计时单元分别设为 250 ms、250 ms、1 秒和 2 秒，搭配一条独立和声轨道以及可选的日语振假名版本。上方动图展示了全部八项研究在该样本上的效果（录制自旧版 ASS 渲染器）。
-
-在仓库目录下运行 [lyric_studies.py](../../../examples/lyric_studies.py)：
-
-```sh
-uv run python -m examples.lyric_studies build/sweep.hook --effect sweep
-uv run python -m examples.lyric_studies build/echo.hook --effect echo
-```
-
-七项研究可直接导出为 Hook。`curve` 使用变形的 Ribbon 路径，可以通过 `examples.lyric_studies.build("curve")` 检查场景。`sweep` 也可以导出为标准 ASS。
+图中保留了旧渲染器录制的八组对照。先看清想保留哪种动作，再按下面的方法在 v2 中制作。下方画廊命令导出的都是当前版本的 Hook。
 
 ## 八项研究对照
 
@@ -30,81 +21,26 @@ uv run python -m examples.lyric_studies build/echo.hook --effect echo
 
 ## 内置规则与自定义曲线
 
-`LyricRule` 负责选择目标与绑定时间，内置动画负责可复用的运动规律。把 `ScalePulse` 绑定到 `"timing"` 后，同一条规则会自动适应任意音节长度：
-
-```python
-from kara_templater import LyricRule, ScalePulse
-
-pulse = LyricRule("character", "timing", ScalePulse(peak=1.12, peak_at=0.42))
+```sh
+python -m examples.component_previews pulse-and-drift build/pulse.hook
+python -m examples.component_previews exit-scatter-out build/scatter.hook
+python -m examples.component_previews sweep-particles build/stars.hook
 ```
 
-在 250 ms 的短音上，脉冲在 105 ms 处达到峰值；在 2 秒的长音上，峰值移至 840 ms，起止两端都平滑减速至零速度。在正式歌曲里，你还可以用动画工厂按音节时长动态缩放幅度（参见 [lyric_pulse_drift.py](../../../examples/lyric_pulse_drift.py)）。
-
-如果想快速写一段相对运动而不必实现完整的 `StateAnimation`，可以把以归一化进度（`0` 到 `1`）为参数的纯函数传给 `Transform`：
-
-```python
-from kara_templater import Transform, Vec2
-
-arc = Transform(
-    offset=lambda p: Vec2(-36 * p, -80 * p * (1 - p)),
-    opacity=lambda p: 1 - p,
-)
-```
-
-发射粒子时，你只需要用 `ParticleFactory` 定义单颗粒子的形状与生命周期，出生时刻、位置与 ID 都由 `LyricParticles` 自动分配。想要首尾相随的发光丝带，可以直接用 `Ribbon()`，或借助 `TrailPath` 定制路径拖尾（参见 [形状、裁剪与遮罩](../guides/geometry.md)）。
+用一个短音和末尾长音作对照。强调起音时用高亮脉冲，散开效果则只在退场加有种子的动作，演唱期间保持稳定。弯曲轨迹可以复用[自定义动画](custom-animation.md)里的波形函数。
 
 ## 副本、错峰退场与纯显形高亮
 
-`LyricEcho` 会在每个字符或注音起唱时派生静态副本：
-
-- `animation` 接收内置动画、`Transform` 或 `Timeline().animation`，并自动拉伸匹配副本的 `duration`。
-- 旋转与缩放枢轴默认取每个实测字形的几何中心。
-- 负数 `delay` 允许副本在起唱前提前到达（不会早于场景 0 秒）。
-- 副本采样的是字形准备好的静态外观，而不是先前动画的历史快照，也不会改动原始计时时钟。
-
-想要整行按顺序错开退场，在 `"exit"` 规则上设置 `stagger`：
-
-```python
-from kara_templater import LyricRule, ScatterOut
-
-exits = tuple(
-    LyricRule(role, "exit", ScatterOut(seed=42), duration=0.5, stagger=0.04)
-    for role in ("character", "ruby")
-)
-```
-
-使用 `"exit"` 时，最后一个被选中的目标正好在歌词行显示结束时完成退场，前面的目标依次提前完成，排版会自动为完整时长加错峰间隔预留时间。如果想让每个字唱完自己那一拍就离场，则改用 `"after_timing"` 搭配 `offset` 停顿。同时绑定 `"character"` 与 `"ruby"` 可以让注音随正文一起离场；只绑定 `"character"` 则会刻意保留注音在原地。
-
-像 `writing` 那样只在走字经过时显现文字，只需要用 `base_paint` 隐藏唱前底图：
-
-```python
-from kara_templater import CYAN, LyricHighlights, StatePatch
-
-reveal = LyricHighlights.from_timing(
-    StatePatch(fill=CYAN),
-    base_paint=StatePatch(opacity=0),
-)
-```
-
-高亮层基于原始可见字形叠加高亮着色，因此把 `base_paint` 的不透明度设为 `0` 不会隐藏走字扫出的部分。`base_paint` 只接受着色与不透明度字段，不能修改位置、缩放或旋转。
+需要边唱边显字时，将唱前填充设为透明，唱后填充设为可见。如果整字要完全隐藏，唱前描边与阴影的透明度也要设为零。残影则保留原字的基线，只让半透明的副本运动。[粒子与残影](../guides/particles.md)
 
 ## 独立的装饰时钟与文本时钟
 
-装饰元素可以运行在完全独立的时间轴上，同时依然被纳入歌词行的排版占位窗口。
-
 ![静止弧形光点与歌词按相反方向淡出](../../examples/assets/lyric-ornament.gif)
 
-运行 [lyric_ornament.py](../../../examples/lyric_ornament.py) 可以编译 ASS 示例，或者调用 `examples.lyric_ornament.build().export("lyric-ornament.hook")` 直接导出 Hook：
-
-```sh
-uv run python -m examples.lyric_ornament build/lyric-ornament.ass
-```
-
-这个示例在歌词上方排布了九颗静止的弧形光点。最后一个音节唱完后，字符通过自定义锚点 `row_end` 从左到右依次淡出，而光点按自己的时间表从右到左淡出。轨道准备阶段会自动发现每个子节点的生命周期，为两者预留足够的显示窗口。
+旧版装饰研究让字符从左至右退场，静止在弧线上的点从反方向依次消失。v2 可以给每个点建一个 `PathDraw`，用各自的 `end` 控制消失时刻。若最后一个点撞上下一行，调整末尾留屏。
 
 ## 下一步
 
-- [编写自定义动画](custom-animation.md)：把 Python 运动曲线改写为支持 Hook 导出的 `ShaderMotion`。
-- [粒子、副本与重影](../guides/particles.md)：深入学习 `LyricEcho`、`LyricParticles` 与自定义 `ParticleFactory`。
-- [动画与时间轴](../guides/animation.md)：了解 `ScalePulse`、`Transform`、`Timeline` 与可编译到 Hook 的动画。
-- [颜色与材质](../guides/materials.md)：查看 `LyricHighlights`、渐变与着色器材质。
+- [编写自定义动画](custom-animation.md)
+- [粒子、副本与残影](../guides/particles.md)
+- [动画与时间控制](../guides/animation.md)

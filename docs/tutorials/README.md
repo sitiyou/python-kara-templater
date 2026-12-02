@@ -4,27 +4,18 @@ Step-by-step walkthroughs for building karaoke templates, from a full song layou
 
 ## Choose a tutorial by goal
 
-| Goal | Tutorial | What you build |
-| --- | --- | --- |
-| Lay out lead vocals, ruby, harmony, and count-ins | [Design a song layout](karaoke-design.md) | A multi-track song template with alternating rows, readings, and a rhythmic cue |
-| Trigger motion as the sweep reaches each character | [Animate the highlight](lyric-highlights.md) | Character jumps timed to the highlight sweep front |
-| Write your own motion curve in Python and GLSL | [Write a custom animation](custom-animation.md) | A reusable factory that sends spinning sparks along a wave |
-| Build a specific visual treatment | [Effect recipes](effect-recipes.md) | Stand-alone recipes for no-wipe cues, slit reveals, focus fades, typing, two-state outlines, and shattering glyphs |
-| Compare eight animation patterns on one lyric | [Motion studies](lyric-studies.md) | Side-by-side studies of pulses, copies, particles, trails, and independent clocks |
+- [Design a song layout](karaoke-design.md) — Lay out two voices, ruby and a count-in.
+- [Animate the highlight](lyric-highlights.md) — Combine the sung colour, band and note pulse.
+- [Write a custom animation](custom-animation.md) — Move staggered sparks along a reusable WGSL curve.
+- [Effect recipes](effect-recipes.md) — Try slit reveals, typewriter timing and a split final glyph.
+- [Motion studies](lyric-studies.md) — Compare eight motion studies on short and held notes.
 
 ## Recommended order
 
-1. Start with [Design a song layout](karaoke-design.md) to set up tracks, alternating rows, ruby readings, and count-ins with library defaults.
-2. Browse [Effect recipes](effect-recipes.md) when you want a specific visual treatment such as a slit reveal, a no-wipe marker, or distinct before-and-after outlines.
-3. Work through [Animate the highlight](lyric-highlights.md) when a character or accent must react at the exact moment the sweep passes through it.
-4. Read [Write a custom animation](custom-animation.md) when built-in animations are not enough and you want a reusable custom curve that runs in a Hook.
-5. Finish with [Motion studies](lyric-studies.md) to compare how rules, echoes, particles, and independent ornaments combine on short and held notes.
-
-> [!TIP]
-> Test every new template on a 5-second clip that contains one fast syllable, one held syllable, and one row handoff. Checking timing on a short clip saves time before rendering a full song.
+First place the vocals and choose a legible waiting and sung colour. Then add motion on a short section containing a quick note, a held note and a handoff. Once those work, reuse the template for the rest of the song.
 
 ## Next steps
 
-- [Quickstart](../getting-started.md) to install the library and export your first Hook.
-- [Core concepts](../concepts.md) for the mental model behind `Document`, `Track`, and `Scene`.
-- [Example scripts](../examples/README.md) to run finished templates from a checkout.
+- [Quickstart](../getting-started.md)
+- [Core concepts](../concepts.md)
+- [Example scripts](../examples/README.md)

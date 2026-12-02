@@ -1,150 +1,56 @@
 # Animate the highlight
 
-Trigger a character animation at the exact moment the karaoke highlight sweep reaches each glyph. Use this pattern when a jump, pulse, or accent must stay locked to the moving sweep front instead of starting on the whole syllable at once.
+Build the sung colour first, then add the moving band, pulse and reading. Inspect them separately on a held character before combining them.
 
 ## Bind motion to the sweep front
 
-This complete script fades a line in and out while bouncing every character upward by 24 px as the cyan sweep passes through it. It uses only the installed library and writes `lyric-arc.hook`.
+```python
+from kara_templater import Document, LyricSegment, LyricSource, LyricUnit
+
+line = LyricSource("lead-1", 1, 3, "星の声", (
+    LyricUnit(0, 1, (LyricSegment(1, 1.5, "ほし"),)),
+    LyricUnit(1, 2, (LyricSegment(1.5, 1.7),)),
+    LyricUnit(2, 3, (LyricSegment(1.7, 3, "こえ"),)),
+))
+song = Document.from_lyrics([line], width=640, height=360)
+```
 
 ```python
-from kara_templater import (
-    CYAN,
-    Document,
-    FadeIn,
-    FadeOut,
-    Highlight,
-    HighlightArrival,
-    HighlightPass,
-    Jump,
-    Layout,
-    Line,
-    LyricHighlights,
-    LyricLine,
-    LyricRule,
-    Region,
-    StatePatch,
-    Style,
-    TimeSpan,
-    Track,
-    Vec2,
-    build_lyric_scene,
-)
+from kara_templater import Color, Scanline, Scene, Track, TransitionPreset, WipeHighlight, em
 
-document = Document.create(
-    width=640,
-    height=360,
-    styles=(Style(fontname="DejaVu Sans", fontsize=44, shadow=0),),
-)
-document.records.append(
-    Line(
-        text=r"{\k100}Sing {\k100}with {\k100}me",
-        start_time=1000,
-        end_time=4000,
-    )
-)
-
-
-def highlights(line: LyricLine) -> tuple[Highlight, ...]:
-    return tuple(
-        Highlight(
-            f"unit:{index}",
-            index,
-            tuple(
-                HighlightPass(
-                    TimeSpan(segment.timing.start, segment.timing.end),
-                    Region(box.left, box.right),
-                    round=round_id,
-                )
-                for round_id, segment in enumerate(unit.segments)
-            ),
-            StatePatch(fill=CYAN),
-            repeat="reset",
-        )
-        for index, unit in enumerate(line.layout.lyrics.units)
-        if unit.segments
-        for box in (line.layout.body.range_bounds(unit.start, unit.end),)
-    )
-
-
-scene = build_lyric_scene(
-    document,
-    tracks=(
-        Track(
-            id="main",
-            layout=Layout(position=Vec2(70, 160)),
-            effects=(
-                LyricRule("line", "enter", FadeIn(), duration=0.25),
-                LyricRule(
-                    "character", HighlightArrival(highlights=highlights), Jump(24)
-                ),
-                LyricRule("line", "exit", FadeOut(), duration=0.4),
-                LyricHighlights.from_timing(StatePatch(fill=CYAN)),
-            ),
-        ),
-    ),
-)
-scene.export("lyric-arc.hook", fps=60)
+highlight = WipeHighlight(color=Color.hex("#68d8ff"), ruby_color=Color.hex("#ffe09a"),
+                          reading_units=True, pulse="utopia",
+                          scanline=Scanline(width=em(0.12), softness=em(0.05)))
+lead = Track(source=song, font="Noto Sans CJK JP", highlight=highlight, include_targets=True,
+             transitions=TransitionPreset(enter="fade", exit="fade"))
+scene = Scene(width=song.width, height=song.height).add(lead)
+scene.export("build/highlight.hook")
 ```
 
 ## How arrival timing works
 
-The `highlights` factory turns each timed syllable into a `Highlight` made of one or more `HighlightPass` intervals over that syllable's measured horizontal `Region`.
+Pause at 1.5 seconds, then halfway through the held 声. The pulse marks the attack, the band shows progress, and the gold reading distinguishes pronunciation from the cyan body. To position a separate accent use the measured syllable positions and timing.
 
-Passing `HighlightArrival(highlights=highlights)` as the anchor of `LyricRule` computes when the sweep crosses each measured character, without a manual character loop or hand-calculated timestamps. By default, each character's animation starts when the front enters it (`threshold="enter"`) and lasts for the full time the front takes to cross that glyph.
-
-Adjust how arrivals trigger with `HighlightArrival` and `LyricRule` options:
-
-| Option | Where to set it | What it changes |
-| --- | --- | --- |
-| `duration=0.25` | `LyricRule` | Uses a fixed animation length instead of the character's traversal duration |
-| `threshold="center"` or `"complete"` | `HighlightArrival` | Starts the motion when the sweep reaches the glyph's midpoint or right edge |
-| `selection="each"` | `HighlightArrival` | Triggers on every matching highlight rather than only the first per round |
-| `names=frozenset(...)` | `HighlightArrival` | Restricts triggers to specific named highlights |
-| `retrigger=False` | `HighlightArrival` | Fires only on the first crossing when a unit repeats |
-
-> [!NOTE]
-> If a `HighlightPass` uses a nonlinear `rate`, supply its matching `inverse_rate` as well. `HighlightArrival` computes exact crossing times from the inverse rather than approximating with a search.
+```python
+row = scene.layout()["tracks"][0]["lines"][0]
+for item in row["targets"]["targets"]:
+    if item["role"] == "syllable":
+        print(item["position"], item["timing"])
+```
 
 ## Slant the sweep for italic text
 
-`LyricHighlights.from_timing` and `KaraokeEffects` automatically slant the sweep front on horizontal italic or oblique text, and a timed vector guide in a cue factory follows its own style.
-
-To override the angle, pass `sweep_angle` in degrees:
-
-- `sweep_angle=0` forces a vertical front even on italic text.
-- Positive angles lean the top of the front to the right; negative angles lean it to the left.
-
-```python
-from kara_templater import CYAN, LyricHighlights, StatePatch
-
-straight_sweep = LyricHighlights.from_timing(
-    StatePatch(fill=CYAN),
-    sweep_angle=0,
-)
-```
+Set `angle=0` for a vertical boundary or lean the front with `angle=12`. Compare the slant against the strokes of an italic letter. Use `reverse=True` to change direction and `feather` to soften the transition.
 
 ## Combine with line motion and custom animations
 
-Whole-line animations and per-character highlight motion compose naturally through the scene hierarchy: the line's `FadeIn` and `FadeOut` apply on the parent group while `Jump` moves each character inside it. The highlight paint copy automatically follows its target glyph's motion.
-
-Lyrics and ordinary scene objects share the same animation protocol. To replace `Jump(24)` with your own motion, pass a `Transform`, a `StateFunction`, a `ShaderMotion`, or a custom `StateAnimation` that declares its written channels.
+Keep the row readable during its entry. A short whole-row fade can finish before the first pulse. On a held note, adjust pulse and band width independently so the letter remains legible through the middle of the sweep.
 
 ## Continue a sweep through a glyph replacement
 
-Use [`KaraokeEffects.sweep()`](../reference/tracks.md#karaokeeffectssweep) when a timed fragment changes its displayed text. Select a range of decoded body offsets within one timed horizontal lyric unit. The offsets must fall on shaped cluster boundaries. Reuse the resulting [`LyricSweep`](../reference/paint.md#lyricsweep) for each visual version.
-
-```python
-sweep = effects.sweep(line, start, end)
-outgoing = sweep.paint(original_clusters)
-incoming = sweep.paint(replacement_layout.characters)
-swap_time = sweep.interval.start + 0.05
-```
-
-Put the returned objects into the outgoing and incoming groups and give each group its own lifetime and transform. The shared sweep continues on its original clock when the new glyphs appear. The front is projected onto the measured ink of each run and holds its position during rests. This API paints the solid fill roles and optional solid-color scanline for browser and Hook output. The template controls the outline, positioning, and how the old and new glyphs move.
+A path transform draws the paired contours during its own handoff. Schedule it between the outgoing and incoming sung intervals, preserving the row’s original lyric clock. The [fast text transition](../guides/effects.md) shows the endpoint holds and explains how body and reading are paired in the song example.
 
 ## Next steps
 
-- [Write a custom animation](custom-animation.md) to build your own GPU-accelerated motion function.
-- [Animation and timing](../guides/animation.md) for built-in animations, easings, and `Timeline`.
-- [Lay out vocal tracks](../guides/tracks.md) for `LyricRule` anchors, roles, and track composition.
-- [API reference: Colors and appearance](../reference/paint.md) for `Highlight`, `HighlightPass`, `HighlightArrival`, and `LyricHighlights`.
+- [Built-in karaoke effects](../guides/karaoke-effects.md)
+- [Ruby readings and cues](../guides/text-and-cues.md)
