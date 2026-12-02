@@ -8,7 +8,7 @@ Reproduce the problem on one short phrase. Keep the input, font, target resoluti
 | --- | --- |
 | Unknown public import | Confirm your installed `kara-templater` version matches these docs, and check the [API reference](../reference/README.md) for current symbol names. |
 | `No module named examples` or `tools` | `examples` and `tools` only exist in a repository checkout. Standalone templates import only `kara_templater`. |
-| Native extension fails to load | Install the matching wheel for your Python version and platform along with required native runtime libraries. See [Development setup](../contributing/setup.md). |
+| Native extension fails to load | Install the wheel for your platform in a fresh virtual environment. For an editable source build, follow the [native rebuild instructions](../contributing/setup.md). |
 
 ## Lyric input and tracks
 

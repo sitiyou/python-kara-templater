@@ -51,8 +51,8 @@ scene.export("build/wgsl-tint.hook")
 
 调用 `scene.export_portable()` 获得可序列化为 JSON 的场景及有序的
 `FontSource` 列表。将场景连同每个字体的字节和字面索引传给 WebAssembly
-宿主。可通过 [`wasm_assets_dir()`](../../reference/scenes.md#wasm_assets_dir)
-定位产物，或[从仓库构建](../contributing/setup.md#构建-webassembly-产物)。
+宿主。已安装的软件包内置 `kara_core.wasm` 和 `wrapper.mjs`，可通过
+[`wasm_assets_dir()`](../../reference/scenes.md#wasm_assets_dir) 定位。
 
 在 JavaScript 中载入模块，将收到的场景和字体传给绑定接口。
 `data` 为 `Uint8Array` 或 `ArrayBuffer`。

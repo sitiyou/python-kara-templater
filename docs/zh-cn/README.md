@@ -48,6 +48,9 @@
 - [预览与导出](output/README.md)
 - [播放与渲染 Hook](output/hook.md)
 - [故障排查](output/troubleshooting.md)
-- [参与贡献](contributing/README.md)
+- [Python API 参考](../reference/README.md)
+- [模板创作技能](../../skills/kara-templater/SKILL.md) — 面向模板作者、随源码分发的卡拉 OK 模板编写技能文档。
 
-[Python API 参考](../reference/README.md) · [模板编写指南](../../skills/kara-templater/SKILL.md)
+### 开发者文档
+
+- [开发指南](contributing/README.md) — 开发环境搭建、项目架构、检查与测试、文档站构建及发布流程。

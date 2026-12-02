@@ -36,7 +36,7 @@ for name in ("wrapper.mjs", "kara_core.wasm"):
     copyfile(wasm_assets_dir() / name, out / name)
 ```
 
-需要分发时，[独立 Wasm 构建](../contributing/setup.md) 会把模块、绑定和许可声明一起放在 `build/wasm/`。用 HTTP 提供播放器目录。在同目录的 JavaScript 模块中加载 Wasm 引擎并编译 Hook。浏览器预览可调用 `core.sceneResources(scene, faces)` 取得着色器与纹理数据，参见[画廊工作线程](../../../site/src/lib/compiler.worker.js)。
+分发模块和绑定时，可使用附带许可声明的[独立 Wasm 构建产物](../contributing/setup.md#构建-webassembly-产物)。用 HTTP 提供播放器目录。在同目录的 JavaScript 模块中加载 Wasm 引擎并编译 Hook。浏览器预览可调用 `core.sceneResources(scene, faces)` 取得着色器与纹理数据，参见[画廊工作线程](../../../site/src/lib/compiler.worker.js)。
 
 ```js
 import {loadCore} from "./wrapper.mjs";

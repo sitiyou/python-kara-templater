@@ -1,17 +1,18 @@
 # 快速上手
 
+安装 kara-templater，从带时间轴的歌词编译第一个卡拉 OK Hook，并叠加到视频中预览或压制。
+
 ## 安装
 
-使用 Python 3.12 或更高版本。对应平台的预编译 Wheel 包含桌面库和
-WebAssembly 文件。如果从仓库构建，请先按[开发环境搭建](contributing/setup.md)
-安装工具链，再到仓库根目录运行：
+使用 Python 3.12 或更高版本。对应平台的预编译 Wheel 已包含桌面库和 WebAssembly 文件，直接安装即可：
 
 ```sh
-python -m pip install .
+python -m pip install kara-templater
 ```
 
-下列命令使用仓库自带的示例文件。制作整曲时，可用自己的带时间轴的 ASS 文件
-替换 `examples/karaoke.ass`。
+从源码安装时，先按[开发环境指南](contributing/setup.md)准备构建工具，再到仓库根目录运行 `python -m pip install .`。
+
+以下示例读取仓库中的 [karaoke.ass](../../examples/karaoke.ass)。通过 wheel 安装后，可将输入路径换成自己的带时间轴的 ASS 文件。
 
 ## 编译 Hook
 

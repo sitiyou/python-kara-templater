@@ -6,7 +6,14 @@ Author bilingual guides, add gallery and component previews, and build the Astro
 
 Write the README, guides, API reference and examples for the code in the current checkout. When an interface changes, update the affected steps, commands and examples in place. Remove obsolete instructions and check that illustrations still match the behavior described. Earlier documentation lives in its Git tag or commit. Build and publish only the current documentation.
 
-## Bilingual layout and checks
+## Audience and bilingual layout
+
+Public documentation has two audiences:
+
+- **Users and template authors**: `README.md`, `docs/`, `docs/zh-cn/`, `docs/reference/`, `examples/`, and the packaged template authoring skill in `skills/kara-templater/SKILL.md`. Keep user guides self-contained so readers can install, author templates, and export Hooks without jumping into developer setup pages.
+- **Developers**: `docs/contributing/` and its Simplified Chinese mirror `docs/zh-cn/contributing/`, covering build environments, architecture, checks, documentation-site builds, and releases.
+
+Keep all public documentation self-contained within tracked repository files.
 
 English source pages live in `docs/`. Simplified Chinese mirrors them file-for-file in `docs/zh-cn/` with identical relative paths. The generated [API reference](../reference/README.md) (`docs/reference/`) is English-only; Starlight serves English fallback pages under `/zh-cn/reference/`.
 
@@ -16,7 +23,7 @@ Use relative Markdown links ending in `.md`:
 
 - From English pages, link to sibling and parent pages inside `docs/`.
 - From Chinese pages, link to Chinese counterparts inside `docs/zh-cn/`.
-- For English-only or shared assets from Chinese pages, resolve to the real path: `../../reference/...` for API reference pages, `../../examples/assets/...` for media, and `../../../...` for repository files such as `examples/`, `skills/`, or `LICENSE`.
+- For English-only or shared assets from nested Chinese pages (such as `docs/zh-cn/guides/` or `docs/zh-cn/contributing/`), resolve to the real path: `../../reference/...` for API reference pages, `../../examples/assets/...` for media, and `../../../...` for repository files such as `examples/`, `skills/`, or `LICENSE`. From top-level `docs/zh-cn/*.md` pages, use one fewer `../` level.
 
 ## Write documentation
 
@@ -92,6 +99,7 @@ uv run --no-sync python -m tools.build_wasm
 npm --prefix site ci
 npm --prefix site run build
 uv run --no-sync python -m tools.check_docs_site
+node site/check-previews.mjs
 npm --prefix site run preview
 ```
 

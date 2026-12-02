@@ -54,7 +54,8 @@ def _check_reference_freshness() -> list[str]:
 
 def main() -> int:
     md_files = sorted([
-        *ROOT.glob("*.md"),
+        ROOT / "README.md",
+        ROOT / "THIRD_PARTY.md",
         *DOCS.rglob("*.md"),
         *ROOT.glob("skills/*/SKILL.md"),
         ROOT / "vendor/runtime-licenses/README.md",

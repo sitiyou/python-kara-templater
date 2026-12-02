@@ -48,6 +48,9 @@
 - [Preview and export](output/README.md)
 - [Play and render a Hook](output/hook.md)
 - [Troubleshooting](output/troubleshooting.md)
-- [Contribute](contributing/README.md)
+- [Python API reference](reference/README.md)
+- [Template authoring skill](../skills/kara-templater/SKILL.md) — Packaged guidance for authoring karaoke templates with `kara-templater`.
 
-[Python API reference](reference/README.md) · [Template authoring skill](../skills/kara-templater/SKILL.md)
+### For developers
+
+- [Developer guide](contributing/README.md) — Local development setup, architecture, checks, documentation site, and releases.

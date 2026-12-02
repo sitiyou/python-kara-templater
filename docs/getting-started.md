@@ -1,18 +1,18 @@
 # Getting started
 
+Install kara-templater, compile your first karaoke Hook from timed lyrics, and preview or render it over video.
+
 ## Install
 
-Use Python 3.12 or later. A prebuilt wheel for your platform includes the
-desktop library and WebAssembly assets. To build from a checkout, install the
-toolchain in [development setup](contributing/setup.md), then run this command
-from the repository root:
+Use Python 3.12 or later. Install a prebuilt wheel for your platform, which includes both the desktop library and WebAssembly assets:
 
 ```sh
-python -m pip install .
+python -m pip install kara-templater
 ```
 
-The commands below use files from the checkout. Use your own timed ASS file
-in place of `examples/karaoke.ass` when compiling a song.
+For a source build, install the [build prerequisites](contributing/setup.md) and run `python -m pip install .` from the repository root.
+
+The examples use [karaoke.ass](../examples/karaoke.ass) in the checkout. With an installed wheel, substitute the path to your own timed ASS file.
 
 ## Compile a Hook
 

@@ -1,8 +1,10 @@
 # 构建与验证发行包
 
+在本地构建源码包与平台 Wheel、在仓库外验证安装结果，并了解自动化发布流程。
+
 ## 本地产物
 
-按[开发环境搭建](setup.md)安装源码构建工具，然后选择 `build/` 下的新目录：
+按[搭建开发环境](setup.md)安装源码构建工具，然后选择 `build/` 下的新目录：
 
 ```sh
 uv run --no-project --with build python -m build --outdir build/release
@@ -10,7 +12,7 @@ uv run --no-project --with twine python -m twine check --strict build/release/*
 ```
 
 [源码清单](../../../MANIFEST.in)包含 Python 和 Rust 源码、Wasm 绑定、文档、
-示例、模板编写技能、测试和测试字体。平台 Wheel 包含桌面库、Wasm 模块及其
+示例、模板创作技能、测试和测试字体。平台 Wheel 包含桌面库、Wasm 模块及其
 JavaScript 绑定。测试字体随源码包分发。
 
 验证本地 Wheel 时，先安装到全新的虚拟环境，再到仓库目录外运行命令行工具，

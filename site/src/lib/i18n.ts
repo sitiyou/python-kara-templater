@@ -480,7 +480,7 @@ export function sectionEyebrow(id: string, locale: Locale): string {
   if (clean.startsWith("guides")) return zh ? "指南 · 特效与图形" : "Guide · Effects";
   if (clean.startsWith("output")) return zh ? "输出与播放" : "Output & Playback";
   if (clean.startsWith("reference")) return zh ? "Python API 参考" : "Python API Reference";
-  if (clean.startsWith("contributing")) return zh ? "参与贡献" : "Contributing";
+  if (clean.startsWith("contributing")) return zh ? "开发文档" : "Development";
   if (clean.startsWith("examples")) return zh ? "示例脚本" : "Examples";
   return zh ? "快速开始" : "Start Here";
 }

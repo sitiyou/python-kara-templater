@@ -8,7 +8,7 @@
 | --- | --- |
 | 找不到公开 API 符号 | 确认已安装的 `kara-templater` 版本与当前文档一致，并对照 [API 参考](../../reference/README.md) 核对最新符号名。 |
 | 报错 `No module named examples` 或 `tools` | `examples` 与 `tools` 仅存在于源码仓库中。独立运行的模板脚本只需导入 `kara_templater`。 |
-| 原生扩展加载失败 | 安装与当前 Python 版本和操作系统匹配的 wheel，并确认原生运行库齐全。请参阅[开发环境配置](../contributing/setup.md)。 |
+| 原生扩展加载失败 | 在新的虚拟环境中安装适合当前平台的 wheel。若使用可编辑的源码安装，按[开发环境指南](../contributing/setup.md)重新构建原生库。 |
 
 ## 歌词导入与声部轨道
 

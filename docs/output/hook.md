@@ -36,7 +36,7 @@ for name in ("wrapper.mjs", "kara_core.wasm"):
     copyfile(wasm_assets_dir() / name, out / name)
 ```
 
-For distribution, the [standalone Wasm build](../contributing/setup.md) provides the module, wrapper and licence notices together in `build/wasm/`. Serve the player directory over HTTP. In a JavaScript module at the same location, load the Wasm engine and compile the Hook. A browser preview calls `core.sceneResources(scene, faces)` for shader and texture bytes. The [gallery worker](../../site/src/lib/compiler.worker.js) shows the rendering-resource path.
+To redistribute the module and wrapper with their license notices, use the [standalone Wasm bundle](../contributing/setup.md#build-the-webassembly-bundle). Serve the player directory over HTTP. In a JavaScript module at the same location, load the Wasm engine and compile the Hook. A browser preview calls `core.sceneResources(scene, faces)` for shader and texture bytes. The [gallery worker](../../site/src/lib/compiler.worker.js) shows the rendering-resource path.
 
 ```js
 import {loadCore} from "./wrapper.mjs";

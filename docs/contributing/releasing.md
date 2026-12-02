@@ -1,5 +1,7 @@
 # Build and validate a release
 
+Build source archives and platform wheels locally, verify installed packages outside the checkout, and follow the automated release workflow.
+
 ## Local artifacts
 
 Use the [source build prerequisites](setup.md) and build into a fresh
@@ -11,7 +13,7 @@ uv run --no-project --with twine python -m twine check --strict build/release/*
 ```
 
 The [source manifest](../../MANIFEST.in) includes Python and Rust sources,
-the Wasm binding, documentation, examples, the authoring skill, tests, and
+the Wasm binding, documentation, examples, the template authoring skill, tests, and
 test fonts. Platform wheels include the desktop library and the Wasm module
 with its JavaScript binding. Test fonts are shipped in the source archive.
 

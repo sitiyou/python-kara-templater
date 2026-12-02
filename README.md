@@ -19,18 +19,18 @@ In Python, a template follows these four stages.
 
 ## Quick install and first export
 
-Install Python 3.12 or newer along with the platform build prerequisites listed in [Development setup](docs/contributing/setup.md), then install from the repository root inside a virtual environment:
+Use Python 3.12 or newer. Install a prebuilt wheel inside a virtual environment — it includes both the desktop engine and the WebAssembly bundle:
 
 ```sh
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install .
+python -m pip install kara-templater
 ```
 
-Apply the built-in CLI preset to the bundled sample lyrics to export a continuous-time Hook:
+Save your timed ASS lyrics as `song.ass`, or download the [sample lyrics](examples/karaoke.ass) under that name. Run the preset in the same directory.
 
 ```sh
-kara-templater examples/karaoke.ass karaoke.hook
+kara-templater song.ass karaoke.hook
 ```
 
 Or build a `Scene` in Python to control colors, placement, ruby readings, and animations:
@@ -58,7 +58,7 @@ The exported `.hook` can play over video in mpv or be rendered into a video with
 
 - **Start here**: [Overview](docs/README.md) · [Quickstart](docs/getting-started.md) · [Core concepts](docs/concepts.md) · [Example scripts](docs/examples/README.md)
 - **Learn by building**: [Tutorials](docs/tutorials/README.md) · [Design a song layout](docs/tutorials/karaoke-design.md) · [Effect recipes](docs/tutorials/effect-recipes.md)
-- **Task guides & reference**: [Guides](docs/guides/README.md) · [Command line](docs/guides/cli.md) · [Preview and export](docs/output/README.md) · [API reference](docs/reference/README.md)
-- **中文用户**：从[简体中文文档概览](docs/zh-cn/README.md)开始阅读完整中文教程与指南。
+- **Task guides & reference**: [Guides](docs/guides/README.md) · [Command line](docs/guides/cli.md) · [Preview and export](docs/output/README.md) · [API reference](docs/reference/README.md) · [Template authoring skill](skills/kara-templater/SKILL.md)
+- **中文文档**：从[简体中文文档概览](docs/zh-cn/README.md)开始阅读完整中文用户教程与指南，开发者请见[中文开发指南](docs/zh-cn/contributing/README.md)。
 
-[Contributing](docs/contributing/README.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY.md)
+[Developer guide](docs/contributing/README.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY.md)

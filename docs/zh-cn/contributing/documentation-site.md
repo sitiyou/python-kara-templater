@@ -6,7 +6,14 @@
 
 README、指南、API 参考和示例都以当前检出的代码为准。接口变更时，直接更新对应步骤、命令和示例，删除失效的用法，核对插图与说明仍符合实际效果。旧版本文档保存在对应 Git 标签或提交中；站点只构建和发布当前文档。
 
-## 双语目录结构与校验
+## 读者分层与双语目录
+
+公开文档面向两类读者：
+
+- **普通用户与模板作者**：`README.md`、`docs/`、`docs/zh-cn/`、`docs/reference/`、`examples/`，以及随源码包分发的模板创作技能 `skills/kara-templater/SKILL.md`。面向用户的指南应保持内容自足，让读者无需跳转开发配置页面即可安装、编写模板并导出 Hook。
+- **开发者**：`docs/contributing/` 及其中文镜像 `docs/zh-cn/contributing/`，涵盖开发环境、项目架构、检查套件、文档站构建与发布流程。
+
+所有公开文档都应仅依赖仓库内受版本跟踪的文件，保持完整自足。
 
 英文源文档存放在 `docs/`，简体中文镜像以完全一致的相对路径存放在 `docs/zh-cn/`。自动生成的 [API 参考](../../reference/README.md)（`docs/reference/`）仅提供英文版；访问 `/zh-cn/reference/` 时，Starlight 会自动展示英文回退页面。
 
@@ -16,7 +23,7 @@ README、指南、API 参考和示例都以当前检出的代码为准。接口�
 
 - 英文页之间在 `docs/` 内使用相对路径互链。
 - 中文页之间在 `docs/zh-cn/` 内链接到中文对应页面。
-- 中文页引用英文专属内容或仓库共享文件时，按真实路径解析：API 参考用 `../../reference/...`，共享媒体用 `../../examples/assets/...`，仓库根目录文件（如 `examples/`、`skills/`、`LICENSE`）用 `../../../...`。
+- 位于 `docs/zh-cn/` 子目录（如 `guides/`、`contributing/`）的中文页引用英文专属内容或仓库共享文件时，按真实路径解析：API 参考用 `../../reference/...`，共享媒体用 `../../examples/assets/...`，仓库根目录文件（如 `examples/`、`skills/`、`LICENSE`）用 `../../../...`。位于 `docs/zh-cn/` 顶层的页面少一层 `../`。
 
 ## 编写文档
 
@@ -92,6 +99,7 @@ uv run --no-sync python -m tools.build_wasm
 npm --prefix site ci
 npm --prefix site run build
 uv run --no-sync python -m tools.check_docs_site
+node site/check-previews.mjs
 npm --prefix site run preview
 ```
 
@@ -111,6 +119,6 @@ npm --prefix site run preview
 
 ## 下一步
 
-- [检查与文档验证](checks.md)
-- [配置开发环境](setup.md)
+- [检查与文档维护](checks.md)
+- [搭建开发环境](setup.md)
 - [示例脚本](../examples/README.md)

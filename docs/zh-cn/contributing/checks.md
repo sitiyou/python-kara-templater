@@ -1,6 +1,6 @@
 # 检查与文档维护
 
-[搭好开发环境](setup.md)后，在仓库根目录运行与改动相关的检查。
+[搭建开发环境](setup.md)后，在仓库根目录运行与改动相关的检查。
 代码改动需要运行完整检查：
 
 ```sh
@@ -41,6 +41,7 @@ uv run --no-sync python -m tools.build_wasm
 npm --prefix site ci
 npm --prefix site run build
 uv run --no-sync python -m tools.check_docs_site
+node site/check-previews.mjs
 ```
 
 文档站读取 `docs/` 下的 Markdown，产物写入 `build/docs-site/dist/`。

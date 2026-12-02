@@ -55,9 +55,9 @@ The [WGSL example](../../examples/wgsl_material.py) uses each line's
 
 Call `scene.export_portable()` to get the JSON-ready scene and the ordered
 list of `FontSource` objects. Send each font's bytes and collection index
-to the WebAssembly host along with the scene. Use the bundle located by
-[`wasm_assets_dir()`](../reference/scenes.md#wasm_assets_dir) or
-[build it from the checkout](../contributing/setup.md#build-the-webassembly-bundle).
+to the WebAssembly host along with the scene. Installed packages bundle
+`kara_core.wasm` and `wrapper.mjs`; locate them with
+[`wasm_assets_dir()`](../reference/scenes.md#wasm_assets_dir).
 
 In JavaScript, load the bundle and pass the received scene and the fonts
 (`data` is a `Uint8Array` or `ArrayBuffer`) to the binding:

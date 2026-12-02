@@ -42,6 +42,7 @@ uv run --no-sync python -m tools.build_wasm
 npm --prefix site ci
 npm --prefix site run build
 uv run --no-sync python -m tools.check_docs_site
+node site/check-previews.mjs
 ```
 
 The site uses the Markdown in `docs/` and writes to `build/docs-site/dist/`.
