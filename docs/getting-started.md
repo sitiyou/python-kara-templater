@@ -1,122 +1,126 @@
-# Quickstart
-
-Install kara-templater, turn timed lyrics into an animated karaoke scene, and preview it in your browser or over a video.
+# Getting started
 
 ## Install
 
-You need Python 3.12 or newer. Building from a source checkout also requires a C/C++ compiler, Cargo and Rust 1.87+, and development headers for FreeType, HarfBuzz, FriBidi, Fontconfig, and libpng. See [Development setup](contributing/setup.md) for Linux and Windows package commands.
-
-From the repository root, create and activate a virtual environment, then install the package:
+Use Python 3.12 or later. A prebuilt wheel for your platform includes the
+desktop library and WebAssembly assets. To build from a checkout, install the
+toolchain in [development setup](contributing/setup.md), then run this command
+from the repository root:
 
 ```sh
-python -m venv .venv
-source .venv/bin/activate
 python -m pip install .
 ```
 
-On Windows PowerShell, activate the environment with `.\.venv\Scripts\Activate.ps1`.
+The commands below use files from the checkout. Use your own timed ASS file
+in place of `examples/karaoke.ass` when compiling a song.
 
-## Export with a preset
-
-From the repository root, run the default preset against the bundled timed ASS sample:
+## Compile a Hook
 
 ```sh
-kara-templater examples/karaoke.ass karaoke.hook
+python -m kara_templater examples/karaoke.ass build/out.hook
 ```
 
-The sample uses a 1280 × 720 canvas with DejaVu Sans and four timed syllables with ruby readings. The command writes a continuous-time Hook (`karaoke.hook`) with a color wipe driven by the `\k` tags.
+Use `--help` to see the preset options, or pass `--effect examples/basic_wipe.py`
+to use a Python template. Effect scripts expose `build(document) -> Scene`.
+Use `--resources` with an output directory to export unpacked renderer
+resources. ASS provides lyric input in v2.0. Output is a Hook or renderer resources.
 
-To customize wipe colors, fades, or syllable pulses from the command line, see [Command line](guides/cli.md).
+The equivalent building blocks in Python are `Document`, `Track`, and `Scene`:
+
+```python
+from kara_templater import Color, Document, Scene, Track, WipeHighlight
+
+doc = Document.load("examples/karaoke.ass")
+scene = Scene(width=doc.width, height=doc.height).add(
+    Track(source=doc, highlight=WipeHighlight(color=Color.hex("#ff5c8a")))
+)
+scene.export("build/out.hook")
+```
+
+For in-memory lyrics, use [`Document.from_lyrics` and `LyricSource`](reference/documents.md).
+See the [fonts reference](reference/fonts.md) for choosing or registering faces
+that cover both the lyric and ruby scripts.
 
 ## Write your first Python template
 
-Save the following script as `chorus.py` and run `python chorus.py`. It creates a timed Japanese line with ruby readings and exports `chorus.hook`, sweeping each syllable from dark plum to warm gold.
+Save this file as `lead.py`. The CLI reads the timed input and calls `build` so the template can be used on another song.
 
 ```python
-from kara_templater import (
-    Color,
-    Document,
-    KaraokeEffects,
-    Layout,
-    Line,
-    Style,
-    Track,
-    Vec2,
-    build_lyric_scene,
-)
+from kara_templater import Color, Document, Scene, Track, WipeHighlight
 
-song = Document.create(
-    width=640,
-    height=360,
-    styles=(Style(fontsize=72, bold=True, outline=3, shadow=0),),
-)
-song.records.append(
-    Line(start_time=0, end_time=3000, text=r"{\k90}星|ほし{\k45}に{\k165}届け|とどけ")
-)
-gold = KaraokeEffects.duotone(
-    before_fill=Color.hex("#281C26"),
-    after_fill=Color.hex("#FFE09A"),
-)
-vocal = Track(id="vocal", layout=Layout(position=Vec2(80, 180)), effects=(gold,))
-scene = build_lyric_scene(song, tracks=(vocal,))
-scene.export("chorus.hook", fps=30)
+def build(document: Document) -> Scene:
+    lead = Track(source=document, font="Noto Sans CJK JP",
+                 highlight=WipeHighlight(color=Color.hex("#ffe09a"), reading_units=True))
+    return Scene(width=document.width, height=document.height).add(lead)
 ```
 
-Here is how the pieces connect:
-
-- `Document.create(...)` creates a 640 × 360 canvas with one style (`shadow=0` disables the default drop shadow).
-- `Line(...)` defines a lyric line from 0 ms to 3000 ms. Inside `text`, `\k90` gives the first syllable 90 centiseconds (0.9 s), and `星|ほし` attaches the reading `ほし` to `星`.
-- `KaraokeEffects.duotone(...)` creates a two-color feathered wipe between `before_fill` and `after_fill`.
-- `Track(...)` places the line at `(80, 180)` and applies the effect.
-- `build_lyric_scene(...)` measures glyphs and builds a `Scene`. `scene.export("chorus.hook", fps=30)` exports a continuous-time shader. The 30 fps setting supplies the frame-counter fallback for the FFmpeg example below.
-
-Try changing `before_fill` or `after_fill` to match your footage, or swap `gold` for `KaraokeEffects(entry="rise", exit="fade")` to add line transitions.
-
-> [!NOTE]
-> This script uses Japanese characters. Install a font with Japanese glyphs (such as Noto Sans CJK JP or Sarasa UI J) if characters render as missing-glyph boxes. See [Choose and register fonts](guides/fonts.md).
+```sh
+python -m kara_templater examples/multi_reading.ass build/lead.hook --effect lead.py
+```
 
 ## Preview in your browser
 
-Add this line after building the scene and run `python chorus.py` again:
+Open the effect gallery from the site header and choose Timed ruby readings. Pause and drag through the held 声 to compare the body with こえ. To load your own scene, follow [Compile in a browser](output/hook.md#compile-in-a-browser).
+
+## Play or render a Hook
+
+```sh
+mpv --vo=gpu-next --glsl-shader=build/out.hook video.mkv
+```
+
+For FFmpeg, use a build with the `libplacebo` filter and a working Vulkan driver.
+This example assumes the input video has a constant rate of 24 fps:
+
+```sh
+python -m kara_templater examples/karaoke.ass build/out.hook --fps 24
+ffmpeg -init_hw_device vulkan=vk -filter_hw_device vk -i video.mkv \
+  -vf "format=rgba,hwupload,libplacebo=custom_shader_path=build/out.hook,hwdownload,format=rgba" \
+  out.mp4
+```
+
+Hooks use presentation timestamps when the renderer supplies them. For a
+renderer that supplies only frame numbers, set `--fps` or `Scene(fps=...)`
+to the actual constant frame rate. The fallback defaults to 60 fps.
+
+## Run the examples
+
+Run `python examples/basic_wipe.py` from the checkout root after installing the
+package. All scripts below write under `build/`.
+
+| Script | Demonstrates |
+| --- | --- |
+| [basic_wipe.py](../examples/basic_wipe.py) | Sweep, scanline, glow, double outline, gradient, and transitions |
+| [bilingual_tracks.py](../examples/bilingual_tracks.py) | Two tracks sharing one lyric source in top and bottom regions |
+| [wgsl_material.py](../examples/wgsl_material.py) | Layout-driven ornaments with WGSL paint and motion |
+| [vertical_and_extrusion.py](../examples/vertical_and_extrusion.py) | Vertical lyrics, an extruded title, and sampled keyframes |
+| [prepared_preview.py](../examples/prepared_preview.py) | Export multiple Hook windows from a single prepared scene |
+| [path_transform.py](../examples/path_transform.py) | Continuous circle → square → star morph in a standalone Hook |
+| [text_transform.py](../examples/text_transform.py) | Morph the individual glyphs of two Chinese phrases using Noto Serif CJK SC |
+
+## Morph two vector paths
+
+Add a `Transform` for the interval during which the outline changes. Its endpoints
+can be inline `VectorPath` objects or names registered with `scene.register_path()`.
 
 ```python
-scene.preview()
+from kara_templater import Scene, Transform, Vec2, VectorPath
+
+scene = Scene(width=640, height=360)
+scene.add(Transform(VectorPath.circle(90), VectorPath.rectangle(180, 180),
+                    start=0, end=1.5, position=Vec2(320, 180)))
+scene.export("build/morph.hook")
 ```
 
-Use the controls to play or scrub the scene. The player opens a local HTML file and renders it in WebGL 2.
+Use closed, filled contours. The compiler pairs subpaths in declaration order
+and subdivides corresponding cubic curves to a common segment count. It keeps
+the original first anchors and winding. Additional subpaths grow from or shrink
+to the last anchor on the shorter side. The Hook interpolates corresponding
+points at playback time. Geometry storage is independent of duration and frame rate.
 
-## Preview the Hook
-
-Play the Hook directly over a matching-aspect video in mpv:
-
-```sh
-mpv --vo=gpu-next --sid=no --glsl-shader=chorus.hook video.mp4
-```
-
-To inspect the result on a plain background without video footage, render four seconds with FFmpeg using the `libplacebo` filter and Vulkan. Match the canvas size (`640x360`) and frame rate (`30`) to the export:
-
-```sh
-ffmpeg -init_hw_device vulkan=vk \
-  -f lavfi -i "color=c=0x181B24:s=640x360:r=30:d=4" \
-  -vf "libplacebo=custom_shader_path=chorus.hook" \
-  -c:v libx264 -pix_fmt yuv420p preview.mp4
-```
-
-To preview `karaoke.hook` from the CLI preset step, use `s=1280x720`, `r=60`, `d=5`, and `custom_shader_path=karaoke.hook`. See [Play and render a Hook](output/hook.md) for burning into real footage and exporting time windows.
+Use `VectorPath.from_text(text, font, size=...)` to shape a run with a single
+font. For a character-by-character morph, pair each glyph explicitly, as in
+the text example. A `PathDraw` before or after the transform holds an endpoint.
 
 ## Use your own timed ASS file
 
-Pass your own `.ass` file to the `kara-templater` command, or replace `Document.create(...)` and `song.records.append(...)` in `chorus.py` with:
-
-```python
-song = Document.load("song.ass")
-```
-
-Both read the file's `PlayRes`, timing tags, and ruby readings. Match your FFmpeg preview resolution and frame rate to the loaded file and `scene.export(..., fps=...)`.
-
-## Next steps
-
-- [Core concepts](concepts.md) — Learn how time units, coordinates, lifetimes, and outputs fit together.
-- [Design a song layout](tutorials/karaoke-design.md) — Lay out lead and harmony vocals with automatic row rotation.
-- [Import timed lyrics](guides/documents.md) — Check all supported `\k` timing, ruby, and continuation syntax.
-- [Preview and export](output/README.md) — Choose browser preview, shader playback, or standard ASS.
+Replace the input path with your timed song. Keep the script resolution and use a font that covers the body and readings. If lead and harmony share the file, separate them by ASS style or actor in the [track guide](guides/tracks.md). Check the shortest pickup, longest held note and fastest row handoff before rendering the full song.

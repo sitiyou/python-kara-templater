@@ -15,7 +15,7 @@ In Python, a template follows these four stages.
 1. **`Document`** holds your script resolution (`PlayRes`), styles, and timed lyric lines.
 2. **`Track`** selects a vocal part (such as lead or harmony), places rows or columns, and applies built-in or custom effects.
 3. **`Scene`** collects the measured lyric lines and any extra text, shapes, or groups into one renderable composition.
-4. **Preview or export** compiles WGSL materials to GLSL with Naga. Open a real-time WebGL 2 preview, package the shader and its textures for mpv or FFmpeg, or compile standard ASS for subtitle compatibility.
+4. **Preview or export** compiles WGSL materials to GLSL with Naga. Try a real-time Wasm preview in the [effect gallery](https://sitiyou.github.io/python-kara-templater/gallery/), package the shader and its textures for mpv or FFmpeg, or export renderer resources for your own player.
 
 ## Quick install and first export
 
@@ -37,35 +37,22 @@ Or build a `Scene` in Python to control colors, placement, ruby readings, and an
 
 ```python
 from kara_templater import (
-    Color,
-    Document,
-    KaraokeEffects,
-    Layout,
-    Line,
-    Style,
-    Track,
-    Vec2,
-    build_lyric_scene,
+    Color, Document, LyricSegment, LyricSource, LyricUnit, Scene, Track, WipeHighlight,
 )
 
-song = Document.create(
-    width=640,
-    height=360,
-    styles=(Style(fontsize=72, bold=True, outline=3, shadow=0),),
-)
-song.records.append(
-    Line(start_time=0, end_time=3000, text=r"{\k90}星|ほし{\k45}に{\k165}届け|とどけ")
-)
-gold = KaraokeEffects.duotone(
-    before_fill=Color.hex("#281C26"),
-    after_fill=Color.hex("#FFE09A"),
-)
-vocal = Track(id="vocal", layout=Layout(position=Vec2(80, 180)), effects=(gold,))
-scene = build_lyric_scene(song, tracks=(vocal,))
-scene.export("chorus.hook", fps=30)
+line = LyricSource("lead-1", 0, 3, "星に届け", (
+    LyricUnit(0, 1, (LyricSegment(0, 0.9, "ほし"),)),
+    LyricUnit(1, 2, (LyricSegment(0.9, 1.35),)),
+    LyricUnit(2, 4, (LyricSegment(1.35, 3, "とどけ"),)),
+))
+song = Document.from_lyrics([line], width=640, height=360)
+
+lead = Track(source=song, font="Noto Sans CJK JP", size=72, color=Color.hex("#281c26"),
+             highlight=WipeHighlight(color=Color.hex("#FFE09A"), reading_units=True))
+Scene(width=song.width, height=song.height).add(lead).export("chorus.hook")
 ```
 
-Call `scene.preview()` to open the scene in your browser. The exported `.hook` can play over video in mpv or be rendered into a video with FFmpeg. See the [Quickstart](docs/getting-started.md) and [Preview and export](docs/output/README.md).
+The exported `.hook` can play over video in mpv or be rendered into a video with FFmpeg. See the [Quickstart](docs/getting-started.md) and [Preview and export](docs/output/README.md).
 
 ## Explore the docs
 
