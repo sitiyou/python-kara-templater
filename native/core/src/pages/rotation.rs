@@ -44,9 +44,11 @@ pub(super) struct Settings {
     policy: Policy,
     gap: Option<f64>,
     position: Option<[f64; 2]>,
+    #[serde(default)]
+    bottom_align_rows: bool,
     alignment: Option<Alignment>,
     #[serde(default)]
-    offsets: Vec<[f64; 2]>,
+    pub(super) offsets: Vec<[f64; 2]>,
     reset_after: Option<f64>,
 }
 fn origin([x, y]: [f64; 2], width: f64, [l, t, w, f, dx, dy]: [f64; 6]) -> [f64; 2] {
@@ -60,6 +62,9 @@ impl Settings {
     pub(super) fn validate(&self, rows: usize) -> Result<(), &'static str> {
         if rows == 0 || self.pages() && rows > 8 {
             return Err("invalid track rows");
+        }
+        if self.bottom_align_rows && self.pages() {
+            return Err("bottomAlignRows requires continuous row rotation");
         }
         if self.gap.is_some_and(|g| g <= 0.) || self.reset_after.is_some_and(|s| s <= 0.) {
             return Err("layout needs positive gap and reset interval");
@@ -113,6 +118,14 @@ impl Settings {
             lane_distances(&occupants, &mut offsets, body, body * 0.2);
         }
         let pos = self.position.unwrap_or([region.left, region.top]);
+        let last_origin = if self.bottom_align_rows {
+            self.gap.map_or_else(
+                || offsets.iter().copied().fold(0., f64::max),
+                |g| (rows - 1) as f64 * g,
+            )
+        } else {
+            0.
+        };
         Ok(assignments
             .iter()
             .zip(boxes)
@@ -128,7 +141,11 @@ impl Settings {
                 let [x, y] = origin(pos, region.width, [b.left, b.top, b.width, factor, dx, dy]);
                 Placed {
                     x,
-                    y: y + dist,
+                    y: if self.bottom_align_rows {
+                        y + region.height - b.height - last_origin + dist
+                    } else {
+                        y + dist
+                    },
                     timing: PagePlacement {
                         page: 0.,
                         row: a.row,

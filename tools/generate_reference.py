@@ -1,4 +1,4 @@
-"""Generate Markdown API reference pages for kara-templater v2.0."""
+"""Generate Markdown API reference pages for kara-templater."""
 
 from __future__ import annotations
 
@@ -202,7 +202,7 @@ def render_pages() -> dict[str, str]:
     index_lines = [
         "# API Reference",
         "",
-        "Public API surface for `kara-templater` v2.0 (`kara_templater.__all__`).",
+        "Public API surface for `kara-templater` (`kara_templater.__all__`).",
         "",
     ]
     for filename, title, names in SECTIONS:

@@ -55,7 +55,6 @@ pub(super) fn encode(
         design::visit(font, glyph.id, flags, &mut path)?;
         path.close();
         result.extend_from_slice(row);
-        result.extend((f64::from(font.face.units_per_em()) / font.cell).to_ne_bytes());
         if flags & 256 != 0 {
             let mut bounds = [
                 f64::INFINITY,

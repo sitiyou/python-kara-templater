@@ -27,7 +27,7 @@ def build(document: Document) -> Scene:
     vertical_track = Track(
         source=document,
         font="sans-serif",
-        size=40.0,
+        size=32.0,
         vertical=True,
     )
     wave = sample_keyframes(
@@ -41,7 +41,7 @@ def build(document: Document) -> Scene:
         start=0.0,
         end=2.5,
         position=Vec2(240.0, 120.0),
-        size=44.0,
+        size=38.0,
         font="sans-serif",
         bold=True,
         brush=Brush(

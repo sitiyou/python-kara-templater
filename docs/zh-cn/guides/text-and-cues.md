@@ -84,3 +84,5 @@ ASS 标记中的预设名要与 `Track.cues` 的键一致。「◆」等记号�
 
 - [导入带时间轴的歌词](documents.md)
 - [为高亮添加自定义动画](../tutorials/lyric-highlights.md)
+
+信号灯可以使用已注册的矢量图形。在单位正方形内绘制图形，通过 `scene.register_path("sun", path)` 注册，再在信号灯预设里设置 `"shape": "custom", "path": "sun"`。灯的尺寸控制图形大小，描边和发光沿用内置信号灯的画布单位。

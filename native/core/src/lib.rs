@@ -2,6 +2,8 @@
 //! The bridge uses contiguous arrays of doubles so that neither host has
 //! to recreate the Rust allocator's object graph.
 use std::collections::BTreeMap;
+pub(crate) const DEFAULT_LYRIC_SIZE: f64 = 72.;
+
 mod affine;
 mod ass;
 mod atlas;
@@ -147,7 +149,6 @@ fn schedule(
     0
 }
 
-
 #[repr(C)]
 pub struct Occupant {
     slot: f64,
@@ -155,7 +156,6 @@ pub struct Occupant {
     end: f64,
     extent: f64,
 }
-
 
 fn lane_distances(lines: &[Occupant], distances: &mut [f64], body: f64, clearance: f64) {
     let mut lanes = BTreeMap::<usize, Vec<usize>>::new();

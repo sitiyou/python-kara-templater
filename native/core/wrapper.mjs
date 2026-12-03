@@ -1,4 +1,4 @@
-// Minimal single-path WebAssembly binding for kara-core v2.0.
+// Minimal single-path WebAssembly binding for kara-core.
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

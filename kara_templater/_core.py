@@ -210,8 +210,7 @@ def text_outline(face: FontFace, text: str, size: float) -> bytes:
     packet = _take_bytes(ptr, length.value)
     if not packet:
         raise ValueError("font does not cover transform text")
-    face_count, = unpack_from("<I", packet, 32)
-    return packet[36 + 12 * face_count:]
+    return packet[32:]
 
 
 def system_add_font(data: bytes) -> str:

@@ -2,12 +2,12 @@
 
 ## `Track`
 
-Vocal lyric track. Body text defaults to 100 script px and ruby to half the body size.
+Vocal lyric track. The body em defaults to 72 canvas pixels and the ruby em to half the body size.
 
 ```python
 Track(
     source: Document | Sequence[LyricSource] | str | Mapping[str, object],
-    size: float = 100.0,
+    size: float = 72.0,
     font: str | FontSpec | None = None,
     ruby_font: str | FontSpec | None = None,
     ruby_size: float | None = None,
@@ -54,6 +54,13 @@ Track(
     section_gap: float = 4.0,
     sung_accents: tuple[SungAccent, ...] = (),
     effects: tuple[LyricEffect, ...] = (),
+    row_policy: Literal['pages', 'strict', 'available'] = 'pages',
+    row_alignment: Literal['left', 'center', 'right', 'alternating'] | None = None,
+    row_gap: float | None = None,
+    ruby_gap: float | None = None,
+    reserved_border: float | None = None,
+    row_offsets: tuple[Vec2, ...] = (),
+    bottom_align_rows: bool = False,
 )
 ```
 

@@ -205,7 +205,7 @@ class LyricEffect:
 
 @dataclass(frozen=True, slots=True)
 class Track:
-    """Vocal lyric track. Body text defaults to 100 script px and ruby to half the body size."""
+    """Vocal lyric track. The body em defaults to 72 canvas pixels and the ruby em to half the body size."""
 
     source: Document | Sequence[LyricSource] | str | Mapping[str, object]
     size: float = DEFAULT_LYRIC_SIZE
@@ -255,6 +255,13 @@ class Track:
     section_gap: float = 4.0
     sung_accents: tuple[SungAccent, ...] = ()
     effects: tuple[LyricEffect, ...] = ()
+    row_policy: Literal["pages", "strict", "available"] = "pages"
+    row_alignment: Literal["left", "center", "right", "alternating"] | None = None
+    row_gap: float | None = None
+    ruby_gap: float | None = None
+    reserved_border: float | None = None
+    row_offsets: tuple[Vec2, ...] = ()
+    bottom_align_rows: bool = False
 
     def to_portable(
         self, *, width: int = 1920, height: int = 1080
@@ -304,6 +311,20 @@ class Track:
             "preview": self.preview,
             "includeTargets": self.include_targets,
         }
+        if self.ruby_gap is not None:
+            layout["rubyGap"] = self.ruby_gap
+        if self.reserved_border is not None:
+            layout["reservedBorder"] = self.reserved_border
+        if self.row_policy != "pages":
+            track_opts["policy"] = self.row_policy
+        if self.bottom_align_rows:
+            track_opts["bottomAlignRows"] = True
+        if self.row_offsets:
+            track_opts["offsets"] = [offset.to_list() for offset in self.row_offsets]
+        if self.row_alignment is not None:
+            track_opts["alignment"] = self.row_alignment
+        if self.row_gap is not None:
+            track_opts["gap"] = self.row_gap
         if self.section_gap != 4.0:
             track_opts["sectionGap"] = self.section_gap
         if self.rows is not None:

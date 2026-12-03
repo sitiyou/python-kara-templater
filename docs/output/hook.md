@@ -2,6 +2,8 @@
 
 A standalone Hook bundles the shader, timing data and glyph coverage. Once compiled, it can travel with the video without installing the author’s fonts on the playback machine.
 
+Text sizes in portable scenes use canvas pixels per em for body text, ruby and standalone text.
+
 ## Export and render with FFmpeg
 
 ```sh

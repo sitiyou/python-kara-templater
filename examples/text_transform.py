@@ -24,8 +24,8 @@ def build(document: Document) -> Scene:
     scene = Scene(width=width, height=height, end=4.0)
     for i, (before, after) in enumerate(zip(*PHRASES, strict=True)):
         position = Vec2(width / 2 + (i - 1.5) * cell, height / 2)
-        source = VectorPath.from_text(before, FONT, size=cell * 1.32)
-        target = VectorPath.from_text(after, FONT, size=cell * 1.32)
+        source = VectorPath.from_text(before, FONT, size=cell * 0.91)
+        target = VectorPath.from_text(after, FONT, size=cell * 0.91)
         scene.add(
             PathDraw(source, 0, 0.75, position=position, brush=Brush(color=ink)),
             Transform(source, target, 0.75, 3.25, position=position, color=ink),

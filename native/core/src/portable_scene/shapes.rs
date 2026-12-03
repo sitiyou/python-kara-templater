@@ -38,6 +38,8 @@ pub(super) struct Text {
 pub(super) enum Source {
     #[serde(skip)]
     Guide(Rc<Vec<Contour>>),
+    #[serde(skip)]
+    CuePath { name: String, size: f64 },
     Vector {
         shape: Rc<str>,
     },
@@ -119,6 +121,7 @@ enum GeometryKey<'a> {
     Rectangle([u64; 2], bool),
     Disk([u64; 3]),
     Icon(&'a str, u64),
+    CuePath(&'a str, u64),
     Sprite(&'a str, u64),
     Text {
         fonts: Option<&'a [usize]>,
@@ -235,6 +238,7 @@ impl Shape {
             Source::Disk { disk } => GeometryKey::Disk(disk.map(f64::to_bits)),
             Source::Sprite { sprite, size } => GeometryKey::Sprite(sprite, size.to_bits()),
             Source::Icon { icon, size } => GeometryKey::Icon(icon, size.to_bits()),
+            Source::CuePath { name, size } => GeometryKey::CuePath(name, size.to_bits()),
             Source::Rectangle { rectangle, rounded } => {
                 GeometryKey::Rectangle(rectangle.map(f64::to_bits), *rounded)
             }
@@ -267,6 +271,11 @@ impl Shape {
                     }
                     Source::Sprite { sprite, size } => {
                         shaped = crate::path::icon::sprite(sprite, *size)?;
+                        &shaped
+                    }
+                    Source::CuePath { name, size } => {
+                        let unit = paths.get(name).ok_or_else(|| format!("unknown signal path: {name}"))?;
+                        shaped = crate::path::icon::scale_unit(unit, *size);
                         &shaped
                     }
                     Source::Icon { icon, size } => {

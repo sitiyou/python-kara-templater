@@ -15,18 +15,12 @@ fn position(input: &[u8], alignment: u32, limit: usize) -> Result<Vec<u8>, &'sta
     let x = -width * f64::from((alignment - 1) % 3) / 2.;
     let y = -height * f64::from(2 - (alignment - 1) / 3) / 2.;
     let mut path = Vec::new();
-    let mut faces = Vec::new();
     let mut used = 0;
     while !r.0.is_empty() {
-        let glyph = r.take(40)?;
+        let glyph = r.take(32)?;
         let integer = |v: &[u8]| u32::from_ne_bytes(v.try_into().unwrap());
-        let face = integer(&glyph[..4]);
-        let em = real(&glyph[24..32]);
-        if !faces.iter().any(|(id, _)| *id == face) {
-            faces.push((face, em));
-        }
-        let orders = r.take(integer(&glyph[32..36]) as usize)?;
-        let count = integer(&glyph[36..]) as usize;
+        let orders = r.take(integer(&glyph[24..28]) as usize)?;
+        let count = integer(&glyph[28..]) as usize;
         let points = r.take(count.checked_mul(16).ok_or("invalid glyph point count")?)?;
         let point = |i: usize| -> [f64; 2] {
             let p = &points[i * 16..][..16];
@@ -89,11 +83,6 @@ fn position(input: &[u8], alignment: u32, limit: usize) -> Result<Vec<u8>, &'sta
     let mut result = vec![0];
     for v in [x, y, width, height] {
         result.extend(v.to_le_bytes());
-    }
-    result.extend((faces.len() as u32).to_le_bytes());
-    for (face, em) in faces {
-        result.extend(face.to_le_bytes());
-        result.extend(em.to_le_bytes());
     }
     result.extend(path);
     Ok(result)

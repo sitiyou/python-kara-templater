@@ -144,7 +144,6 @@ pub(crate) struct Cluster<'a> {
     pub ink: Option<[f64; 4]>,
     pub pen: [f64; 2],
     pub italic: bool,
-    pub em_ratio: f64,
 }
 
 pub(super) fn measure<'a>(
@@ -216,10 +215,6 @@ pub(super) fn measure<'a>(
                 pen,
                 italic: flags & 8 != 0
                     || actual.iter().any(|g| fonts.faces[g.face].face.is_italic()),
-                em_ratio: actual.first().map_or(1., |g| {
-                    let f = fonts.faces[g.face];
-                    f64::from(f.face.units_per_em()) / f.cell
-                }),
             });
             first = candidate.end;
             byte = candidate.byte_end;
@@ -242,7 +237,7 @@ pub(super) fn plan(fonts: &Fonts, text: &str, opts: [f64; 6], flags: u32) -> Res
         let [first, stop] = c.glyph_range;
         result.push(if flags&16!=0{
             json!({"start":c.start,"end":c.end,"text":c.text,"glyphRange":c.glyph_range,"bounds":c.bounds,
-                "ink":c.ink,"penOffset":c.pen,"emRatio":c.em_ratio,"italic":c.italic})
+                "ink":c.ink,"penOffset":c.pen,"italic":c.italic})
         }else{
             json!([c.start,c.end,first,stop,c.shift[0],c.shift[1],c.bounds[2],c.bounds[3],c.baseline,c.pen[0],c.pen[1]])
         });

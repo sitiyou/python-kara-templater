@@ -1,8 +1,8 @@
 //! Desktop system font auto-resolution for declarative scenes and tracks.
 //! On WebAssembly targets this module is a zero-cost no-op; callers pass explicit font faces.
-use super::{composition, Error, Font, Scene};
 #[cfg(not(target_arch = "wasm32"))]
 use super::shapes;
+use super::{composition, Error, Font, Scene};
 use serde::Deserialize;
 #[cfg(not(target_arch = "wasm32"))]
 use serde_json::Value;
@@ -93,7 +93,7 @@ impl ResolvedPool {
         if !need_body && !need_ruby {
             return Ok(());
         }
-        let (text, ass_family) = extract_source_text_and_family(&layer.source);
+        let text = extract_source_text(&layer.source);
         let layout_bold = layer
             .layout
             .get("bold")
@@ -110,7 +110,7 @@ impl ResolvedPool {
                 .as_ref()
                 .map(FontSpec::family)
                 .filter(|f| !f.is_empty())
-                .unwrap_or(&ass_family);
+                .unwrap_or("sans-serif");
             let bold = layer
                 .font
                 .as_ref()
@@ -197,16 +197,15 @@ impl ResolvedPool {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn extract_source_text_and_family(source: &Value) -> (String, String) {
+fn extract_source_text(source: &Value) -> String {
     let mut text = String::new();
-    let mut family = String::new();
     match source {
         Value::String(ass) => {
-            extract_ass_info(ass, &mut text, &mut family);
+            extract_ass_text(ass, &mut text);
         }
         Value::Object(map) => {
             if let Some(Value::String(ass)) = map.get("ass") {
-                extract_ass_info(ass, &mut text, &mut family);
+                extract_ass_text(ass, &mut text);
             }
             if let Some(Value::Array(lines)) = map.get("lines") {
                 for line in lines {
@@ -229,43 +228,20 @@ fn extract_source_text_and_family(source: &Value) -> (String, String) {
         }
         _ => {}
     }
-    if family.is_empty() {
-        family.push_str("sans-serif");
-    }
-    (text, family)
+    text
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn extract_ass_info(ass: &str, text: &mut String, family: &mut String) {
-    let mut in_styles = false;
+fn extract_ass_text(ass: &str, text: &mut String) {
     let mut in_events = false;
-    let mut fontname_col: Option<usize> = None;
     let mut text_col: Option<usize> = None;
     for raw in ass.lines() {
         let line = raw.trim();
         if line.starts_with('[') && line.ends_with(']') {
-            in_styles = line.eq_ignore_ascii_case("[V4+ Styles]")
-                || line.eq_ignore_ascii_case("[V4 Styles]");
             in_events = line.eq_ignore_ascii_case("[Events]");
             continue;
         }
-        if in_styles {
-            if let Some(rest) = line.strip_prefix("Format:") {
-                fontname_col = rest
-                    .split(',')
-                    .position(|c| c.trim().eq_ignore_ascii_case("Fontname"));
-            } else if family.is_empty() {
-                if let Some(rest) = line.strip_prefix("Style:") {
-                    let col = fontname_col.unwrap_or(1);
-                    if let Some(f) = rest.split(',').nth(col) {
-                        let trimmed = f.trim();
-                        if !trimmed.is_empty() {
-                            family.push_str(trimmed);
-                        }
-                    }
-                }
-            }
-        } else if in_events {
+        if in_events {
             if let Some(rest) = line.strip_prefix("Format:") {
                 text_col = rest
                     .split(',')
@@ -335,7 +311,8 @@ mod tests {
         payload.extend_from_slice(json.as_bytes());
         let mut parsed = super::super::parse_scene(&payload).expect("parse scene");
         let mut pool = ResolvedPool::new(0);
-        pool.resolve_scene(&mut parsed.source).expect("resolve fonts");
+        pool.resolve_scene(&mut parsed.source)
+            .expect("resolve fonts");
         let owned = pool.parse_fonts().expect("parse resolved fonts");
         assert!(!owned.is_empty());
         let all_fonts: Vec<&Font> = owned.iter().collect();

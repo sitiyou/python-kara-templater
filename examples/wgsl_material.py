@@ -40,7 +40,7 @@ def build(document: Document) -> Scene:
     track = Track(
         source=document,
         font="sans-serif",
-        size=48.0,
+        size=41.0,
         highlight=WipeHighlight(color=Color.hex("#38bdf8")),
     )
     scene = Scene(width=document.width, height=document.height)

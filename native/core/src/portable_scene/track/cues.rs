@@ -86,6 +86,10 @@ pub(super) fn append(
                 icon: icon.clone(),
                 size: w,
             },
+            Symbol::Path(name) => Source::CuePath {
+                name: name.clone(),
+                size: w,
+            },
             Symbol::Label(text, size, indices) => {
                 let stack = indices.as_ref().map_or_else(
                     || role.fonts.clone(),

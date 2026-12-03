@@ -1,4 +1,4 @@
-"""kara-templater v2.0: single-path Rust-powered karaoke shader engine."""
+"""kara-templater: single-path Rust-powered karaoke shader engine."""
 
 from .ass import (
     AssEvent,
@@ -72,7 +72,7 @@ from .types import (
     seconds,
 )
 
-__version__ = "2.0.2"
+__version__ = "2.1.0"
 
 __all__ = [
     "AssEvent",

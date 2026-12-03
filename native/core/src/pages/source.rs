@@ -649,6 +649,12 @@ impl Track {
                     &mut placed,
                 );
             }
+            for line in &mut placed {
+                if let Some([dx, dy]) = self.rotation.offsets.get(line.timing.row as usize) {
+                    line.x += dx;
+                    line.y += dy;
+                }
+            }
             placed
         } else {
             self.rotation

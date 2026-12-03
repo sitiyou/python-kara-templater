@@ -84,3 +84,5 @@ Use the same preset key in the ASS marker and in `Track.cues`. A timed symbol su
 
 - [Import timed lyrics](documents.md)
 - [Animate the highlight](../tutorials/lyric-highlights.md)
+
+A signal can use a registered vector path. Draw the symbol in a unit square, register it with `scene.register_path("sun", path)`, and set `"shape": "custom", "path": "sun"` in the signal preset. The lamp size scales the path. Its outline and glow use the same canvas units as built-in signals.

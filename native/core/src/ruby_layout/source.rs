@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::rc::Rc;
 
+fn default_lyric_size() -> f64 {
+    crate::DEFAULT_LYRIC_SIZE
+}
 fn percent() -> f64 {
     100.
 }
@@ -23,6 +26,7 @@ fn soft_break() -> String {
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Style {
+    #[serde(default = "default_lyric_size")]
     pub(crate) size: f64,
     #[serde(default = "percent")]
     pub(crate) scale_x: f64,
@@ -299,7 +303,7 @@ impl SourceRow {
                     guide: None,
                     position: [c.bounds[0] + c.pen[0], c.bounds[1] + c.pen[1]],
                     gap: 0.,
-                    em: style.size * c.em_ratio,
+                    em: style.size,
                     rotation: 0.,
                 });
                 row.cells.push(Cell {
@@ -541,7 +545,6 @@ fn column(
     )
     .unwrap())
 }
-
 
 fn project(
     request: Request,
@@ -830,4 +833,3 @@ pub(crate) fn bound_event(
     [request.start, request.end] = timing;
     project(request, event, body, reading)
 }
-

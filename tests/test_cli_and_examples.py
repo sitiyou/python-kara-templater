@@ -1,4 +1,4 @@
-"""Behavioral tests for the v2.0 Hook-only CLI and all runnable examples."""
+"""Behavioral tests for the Hook-only CLI and all runnable examples."""
 
 import runpy
 import shutil
@@ -15,17 +15,17 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 
 
-def test_default_lyric_sizes_and_ass_overrides():
+def test_default_lyric_sizes_ignore_ass_styles():
     song = Document.load(EXAMPLES / "multi_reading.ass")
     implicit = Scene(width=song.width, height=song.height).add(Track(source=song))
-    explicit = Scene(width=song.width, height=song.height).add(Track(source=song, size=100, ruby_size=50))
+    explicit = Scene(width=song.width, height=song.height).add(Track(source=song, size=72, ruby_size=36))
     assert implicit.compile_hook() == explicit.compile_hook()
 
     styles = "[V4+ Styles]\nFormat: Name, Fontname"
     for doc, options, size in (
-        (Document(), [], 100),
-        (Document.parse(styles + "\nStyle: Lead,Arial"), [], 100),
-        (Document.parse(styles + ", Fontsize\nStyle: Lead,Arial,72"), [], 72),
+        (Document(), [], 72),
+        (Document.parse(styles + "\nStyle: Lead,Arial"), [], 72),
+        (Document.parse(styles + ", Fontsize\nStyle: Lead,Arial,144"), [], 72),
         (song, ["--size", "80"], 80),
     ):
         args = _build_parser().parse_args(["song.ass", "out.hook", *options])

@@ -13,10 +13,15 @@ from kara_templater import (
     Document,
     FontSource,
     FontSpec,
+    LyricSegment,
+    LyricSource,
+    LyricUnit,
     Scene,
     TextDraw,
     Track,
     Vec2,
+    VectorPath,
+    layout_tracks,
     load_font,
     resolve_font,
 )
@@ -70,6 +75,31 @@ def test_explicit_font_source_stack_works():
     )
     hook = scene.compile_hook(fonts=[src])
     assert b"//!HOOK MAIN" in hook
+
+
+def test_em_geometry_is_independent_of_windows_metrics_and_face_units():
+    from fontTools.ttLib import TTFont
+    from fontTools.ttLib.scaleUpem import scale_upem
+
+    primary = FontSource.load(FONTS / "KaraTestPrimary.ttf")  # Only covers A and space.
+    original = FontSource.load(FONTS / "DejaVuSans.ttf")
+    line = LyricSource("ab", 0, 1, "AH", (LyricUnit(0, 2, (LyricSegment(0, 1, "HA"),)),))
+    track = Track(source=(line,), fonts=(0, 1), size=50, ruby_size=25, border=0)
+    scene = Scene().add(track)
+    expected = layout_tracks([track], fonts=[primary, original])
+    hook = scene.compile_hook(fonts=[primary, original])
+    path = VectorPath.from_text("H", original, size=50)
+
+    for factor in (1, 2):
+        with TTFont(io.BytesIO(original.data)) as font:
+            scale_upem(font, 2048 * factor)  # DejaVu Sans design units per em.
+            font["OS/2"].usWinAscent += 1200  # ty: ignore[missing-attribute]
+            output = io.BytesIO()
+            font.save(output)
+        changed = FontSource(output.getvalue())
+        assert layout_tracks([track], fonts=[primary, changed]) == expected
+        assert scene.compile_hook(fonts=[primary, changed]) == hook
+        assert VectorPath.from_text("H", changed, size=50) == path
 
 
 def test_multiscript_bidi_and_cjk_fallback_compile():

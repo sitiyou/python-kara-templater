@@ -1,4 +1,4 @@
-//! Shape explicitly selected OpenType faces in ASS script pixels.
+//! Shape explicitly selected OpenType faces in canvas pixels per em.
 mod clusters;
 mod design;
 mod outlines;
@@ -30,25 +30,25 @@ pub struct Font<'a> {
     plans: Mutex<HashMap<PlanKey, Arc<ShapePlan>>>,
     asc: f64,
     desc: f64,
-    cell: f64,
+    units_per_em: f64,
 }
 
 impl Font<'_> {
     pub(crate) fn new(data: &[u8], index: u32) -> Option<Font<'_>> {
         let face = Face::from_slice(data, index)?;
-        let (asc, desc) = face
-            .tables()
-            .os2
-            .map(|os| (os.windows_ascender(), os.windows_descender()))
-            .filter(|&(a, d)| i32::from(a) - i32::from(d) > 0)
-            .unwrap_or((face.ascender(), face.descender()));
+        let asc = face.ascender();
+        let desc = face.descender();
+        let units_per_em = f64::from(face.units_per_em());
+        if units_per_em <= 0. || asc <= desc {
+            return None;
+        }
         Some(Font {
             face,
             metrics: Default::default(),
             plans: Mutex::new(HashMap::new()),
             asc: f64::from(asc),
             desc: f64::from(desc),
-            cell: (f64::from(asc) - f64::from(desc)).max(1.),
+            units_per_em,
         })
     }
 
@@ -316,13 +316,13 @@ fn layout(
         };
         let primary = fonts.faces[0];
         let (mut asc, mut desc) = (
-            primary.asc / primary.cell * sy,
-            -primary.desc / primary.cell * sy,
+            primary.asc / primary.units_per_em * sy,
+            -primary.desc / primary.units_per_em * sy,
         );
         for run in &runs {
             let font = fonts.faces[run.face];
-            asc = asc.max(font.asc / font.cell * sy);
-            desc = desc.max(-font.desc / font.cell * sy);
+            asc = asc.max(font.asc / font.units_per_em * sy);
+            desc = desc.max(-font.desc / font.units_per_em * sy);
         }
         let (asc, desc) = (subpixel(asc), subpixel(desc));
         if line_index == 0 {
@@ -378,12 +378,12 @@ fn layout(
                         .is_some_and(|b| b.x_min != b.x_max || b.y_min != b.y_max);
                 }
                 let advance =
-                    subpixel(f64::from(pos.x_advance) * sx / font.cell + spacing * sx / size);
+                    subpixel(f64::from(pos.x_advance) * sx / font.units_per_em + spacing * sx / size);
                 if flags & 2 != 0 {
-                    let gx = x + subpixel(f64::from(pos.x_offset) * sx / font.cell);
+                    let gx = x + subpixel(f64::from(pos.x_offset) * sx / font.units_per_em);
                     let gy = height + asc
                         - baseline
-                        - subpixel(f64::from(pos.y_offset) * sy / font.cell);
+                        - subpixel(f64::from(pos.y_offset) * sy / font.units_per_em);
                     visit(Glyph {
                         face: run.face,
                         id,
@@ -410,8 +410,8 @@ fn pen(font: &Font, g: &Glyph, options: [f64; 6], flags: u32) -> Pen {
         placement: Placement {
             x: g.x,
             y: g.y,
-            sx: options[1] * (options[0] / 100.) / font.cell,
-            sy: options[2] * (options[0] / 100.) / font.cell,
+            sx: options[1] * (options[0] / 100.) / font.units_per_em,
+            sy: options[2] * (options[0] / 100.) / font.units_per_em,
             slant: if flags & 8 != 0 && !font.face.is_italic() {
                 0.2
             } else {

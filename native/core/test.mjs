@@ -161,7 +161,7 @@ fn offset(p: f32, amp: f32) -> vec2<f32> {
   assert.ok(wgslHook.includes("//!HOOK MAIN"));
   assert.ok(wgslHook.includes("kara_compile_offset"));
 
-  console.log("Wasm v2.0 single-path tests passed!");
+  console.log("Wasm single-path tests passed!");
 } finally {
   face.close();
 }

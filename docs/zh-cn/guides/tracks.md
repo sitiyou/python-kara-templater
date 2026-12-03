@@ -13,7 +13,9 @@ song = Document.load("examples/karaoke.ass")
 scene = Scene(width=song.width, height=song.height).add(Track(source=song))
 ```
 
-主唱和和声均沿用轨道默认字号，正文 100 脚本像素，注音 50 脚本像素。
+用 `row_policy="strict"` 让歌词逐行轮换。用 `row_gap` 指定行起点之间的画布像素距离，`row_alignment` 控制左对齐、居中、右对齐或左右交替，对应 `"left"`、`"center"`、`"right"` 和 `"alternating"`。用 `ruby_gap` 调整注音与正文的间距。 每行可通过 `row_offsets` 单独设置画布像素平移，值按行序给出。 连续轮换的行可通过 `bottom_align_rows=True` 从区域底端按行高对齐。
+
+主唱和和声均沿用轨道默认字号，正文 72 脚本像素，注音 36 脚本像素。
 
 ## 分离多个声部轨道
 
@@ -85,7 +87,7 @@ for row in measured.layout()["tracks"][0]["lines"]:
 
 ## 字符间距与描边避让
 
-查看最宽一行连同描边和注音后的边界。`spacing` 按脚本像素加字距，增大 `lane_gap` 可拉开相邻行。两个声部在必须演唱的时间内冲突时，请为它们划分不同区域并重新测量。
+查看最宽一行连同描边和注音后的边界。`spacing` 按脚本像素加字距，`lane_gap` 控制同一行换句的时间间隔（秒）。两个声部在必须演唱的时间内冲突时，请为它们划分不同区域并重新测量。
 
 ## 竖排日语歌词
 

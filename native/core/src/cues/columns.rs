@@ -124,7 +124,7 @@ impl Volume {
     pub(super) fn plan(&self, steps: usize) -> Result<VolumePlan> {
         let [first, end] = self.lifetime;
         let duration = end - first;
-        let host = self.host_size.unwrap_or(100.);
+        let host = self.host_size.unwrap_or(crate::DEFAULT_LYRIC_SIZE);
         if first < 0.
             || duration <= 0.
             || host <= 0.

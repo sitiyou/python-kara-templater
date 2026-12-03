@@ -59,6 +59,7 @@ AssEvent(
     actor: str,
     effect: str,
     text: str,
+    record_index: int | None = None,
 )
 ```
 

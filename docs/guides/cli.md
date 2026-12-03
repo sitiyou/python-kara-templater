@@ -10,7 +10,7 @@ python -m kara_templater examples/karaoke.ass build/lead.hook \
   --highlight wipe --pulse zoom --fade-in-ms 180 --fade-out-ms 250
 ```
 
-The CLI uses the first ASS style’s font size when supplied. With no specified size, lyrics use 100 script px and ruby uses 50. Pass `--size` to override the body size. Ruby follows at half that size.
+The default lyric font is sans-serif at 72 canvas pixels per em, with ruby at half the body size. Set the lyric family and size with `--font` and `--size`.
 
 `--highlight switch` changes the whole syllable on onset. Use `none` to show the waiting style throughout. Quote hex colours in a shell so that the hash character reaches the program.
 

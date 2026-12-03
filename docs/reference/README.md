@@ -1,6 +1,6 @@
 # API Reference
 
-Public API surface for `kara-templater` v2.0 (`kara_templater.__all__`).
+Public API surface for `kara-templater` (`kara_templater.__all__`).
 
 - [Scenes & Compilation](scenes.md) — `Scene`, `PreparedScene`, `TextDraw`, `PathDraw`, `Transform`, `Group`, `compile_hook`, `layout_tracks`, `wasm_assets_dir`
 - [Tracks & Karaoke Highlights](tracks.md) — `Track`, `SungAccent`, `LyricSpan`, `LyricEffect`, `LyricFragment`, `WipeHighlight`, `SwitchHighlight`, `Highlight`, `Scanline`

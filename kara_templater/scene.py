@@ -547,33 +547,19 @@ class Scene:
                             indices.append(idx)
             return indices
 
-        def extract_source_text_and_family(source: object) -> tuple[str, str]:
+        def extract_source_text(source: object) -> str:
             chars: list[str] = []
-            ass_family = ""
 
             def scan_ass(ass: str) -> None:
-                nonlocal ass_family
-                in_styles = False
                 in_events = False
-                font_col = 1
                 text_col = 9
                 for raw_line in ass.splitlines():
                     line = raw_line.strip()
                     if line.startswith("[") and line.endswith("]"):
                         low = line.lower()
-                        in_styles = low in {"[v4+ styles]", "[v4 styles]"}
                         in_events = low == "[events]"
                         continue
-                    if in_styles:
-                        if line.startswith("Format:"):
-                            cols = [c.strip().lower() for c in line[7:].split(",")]
-                            if "fontname" in cols:
-                                font_col = cols.index("fontname")
-                        elif not ass_family and line.startswith("Style:"):
-                            parts = line[6:].split(",")
-                            if font_col < len(parts):
-                                ass_family = parts[font_col].strip()
-                    elif in_events:
+                    if in_events:
                         if line.startswith("Format:"):
                             cols = [c.strip().lower() for c in line[7:].split(",")]
                             if "text" in cols:
@@ -608,7 +594,7 @@ class Scene:
                                             seg.get("reading"), str
                                         ):
                                             chars.append(seg["reading"])
-            return "".join(chars), ass_family or "sans-serif"
+            return "".join(chars)
 
         def font_spec_parts(spec: object) -> tuple[str, bool | None, bool | None]:
             if isinstance(spec, str):
@@ -637,7 +623,7 @@ class Scene:
                     )
                     need_ruby = not track.get("rubyFonts") and "rubyFont" in track
                     if need_body or need_ruby:
-                        text, ass_fam = extract_source_text_and_family(track.get("source"))
+                        text = extract_source_text(track.get("source"))
                         layout = track.get("layout")
                         layout_bold = (
                             bool(layout.get("bold", False))
@@ -652,7 +638,7 @@ class Scene:
                         if need_body:
                             fam, b, it = font_spec_parts(track.get("font"))
                             track["fonts"] = resolve_stack(
-                                fam or ass_fam,
+                                fam or "sans-serif",
                                 layout_bold if b is None else b,
                                 layout_italic if it is None else it,
                                 text,
@@ -683,7 +669,7 @@ class Scene:
                                 )
                             )
                             track["rubyFonts"] = resolve_stack(
-                                fam or ass_fam, rb, ri, text
+                                fam or "sans-serif", rb, ri, text
                             )
                 elif isinstance(entry.get("group"), dict):
                     walk_draws(entry["group"].get("draws"))

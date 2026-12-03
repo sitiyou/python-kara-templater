@@ -1,4 +1,4 @@
-"""Core value types, colors, expressions, and easing curves for kara-templater v2.0."""
+"""Core value types, colors, expressions, and easing curves for kara-templater."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Self
 
-DEFAULT_LYRIC_SIZE = 100.0
+DEFAULT_LYRIC_SIZE = 72.0
 
 EasingName = Literal[
     "linear",

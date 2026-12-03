@@ -46,6 +46,7 @@ pub(crate) enum Symbol {
     #[default]
     Bar,
     Icon(String),
+    Path(String),
     Label(String, f64, Option<Vec<usize>>),
     Shine([f64; 3], f64),
 }
@@ -229,8 +230,8 @@ impl Preset {
                 cue.border = plan.border;
                 cue.shadow_scale = size / style.size;
                 let icon = signal.shape.as_deref().unwrap_or("circle");
-                if icon == "custom" {
-                    return Err("source signal needs a built-in icon".into());
+                if (icon == "custom") != signal.path.is_some() {
+                    return Err("a custom signal requires its registered path name".into());
                 }
                 for [x, _, end, duration] in plan.lamps {
                     let mut part = |symbol| {
@@ -247,7 +248,10 @@ impl Preset {
                             after: true,
                         })
                     };
-                    part(Symbol::Icon(icon.into()));
+                    part(match &signal.path {
+                        Some(name) => Symbol::Path(name.clone()),
+                        None => Symbol::Icon(icon.into()),
+                    });
                     if let Some(disk) = plan.shine {
                         part(Symbol::Shine(disk, 0.55 * signal.edge_brightness));
                     }

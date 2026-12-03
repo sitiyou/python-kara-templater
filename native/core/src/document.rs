@@ -86,7 +86,7 @@ fn timestamp(s: &str) -> Option<BigInt> {
 }
 
 fn style_defaults() -> Value {
-    json!({"name":"Default","fontname":"Arial","fontsize":100,"bold":false,"italic":false,
+    json!({"name":"Default","fontname":"Arial","fontsize":crate::DEFAULT_LYRIC_SIZE,"bold":false,"italic":false,
            "scale_x":100,"scale_y":100,"spacing":0,"encoding":1,"align":2,"margin_l":10,
            "margin_r":10,"margin_v":10,"outline":2,"shadow":2})
 }
@@ -228,4 +228,3 @@ fn format_time(s: &str) -> Result<String, String> {
         rem / 10 % 100
     ))
 }
-

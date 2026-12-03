@@ -86,7 +86,7 @@ impl Wipe {
     pub fn plan(&self, default_count: usize) -> Result<Plan> {
         let count = self.count.unwrap_or(default_count);
         let [first, end] = self.lifetime;
-        let host = self.host_size.unwrap_or(100.);
+        let host = self.host_size.unwrap_or(crate::DEFAULT_LYRIC_SIZE);
         if first < 0.
             || end <= first
             || count == 0

@@ -1,6 +1,6 @@
 ---
 name: kara-templater
-description: Design or revise karaoke templates with kara-templater v2.0, including typography, ruby, vocal tracks, sweep colours, transitions, and custom WGSL materials or motions. Verify the result in the target renderer.
+description: Design or revise karaoke templates with kara-templater, including typography, ruby, vocal tracks, sweep colours, transitions, and custom WGSL materials or motions. Verify the result in the target renderer.
 ---
 
 # Design a karaoke template
@@ -9,7 +9,7 @@ Read the lyric phrasing and mood, listen for rhythmic accents and section change
 
 Use the default two-row layout for horizontal lyrics unless the user requests a change. Inherit library defaults and pass optional arguments only for deliberate design choices. Preserve the supplied lyric text, readings and timing.
 
-When pairing typefaces, calibrate each font's `size` against its rendered ink height. When multiple tracks share a region, inspect `scene.layout()["conflicts"]` and verify the handoffs in playback.
+Use canvas pixels per em for text sizes. Compare the rendered ink when pairing typefaces. When multiple tracks share a region, inspect `scene.layout()["conflicts"]` and verify the handoffs in playback.
 
 Use the [quickstart](../../docs/getting-started.md) for the CLI and a minimal Python template. Template scripts can define `build(document) -> Scene` for use with `--effect`.
 

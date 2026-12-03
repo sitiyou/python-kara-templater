@@ -1,4 +1,4 @@
-"""Behavioral and wire-format contract tests for v2.0 Scene, Track, WGSL paint & motion."""
+"""Behavioral and wire-format contract tests for Scene, Track, WGSL paint & motion."""
 
 import json
 import math
@@ -598,3 +598,52 @@ def test_rotating_lyric_fragments_fit_the_frame_work_budget():
         )
     )
     assert b"//!HOOK MAIN" in scene.compile_hook()
+
+
+def test_row_offsets_follow_assigned_rows_and_continuous_bottom_alignment():
+    from dataclasses import replace
+
+    from kara_templater import Rect
+
+    source = tuple(
+        LyricSource(str(i), i + 2, i + 2.5, word, (LyricUnit(0, len(word), (LyricSegment(i + 2, i + 2.5),)),))
+        for i, word in enumerate(("Ab", "gy"))
+    )
+    track = Track(source=source, rows=2, font="DejaVu Sans", region=Rect(20, 60, 800, 320))
+
+    def positions(item):
+        return cast(list[dict[str, Any]], Scene().add(item).layout()["tracks"])[0]["lines"]
+
+    offsets = (Vec2(-3, 7), Vec2(11, -19))
+    for before, after in zip(positions(track), positions(replace(track, row_offsets=offsets)), strict=True):
+        x, y = before["position"]
+        delta = offsets[before["row"]]
+        assert after["position"] == pytest.approx([x + delta.x, y + delta.y])
+    lines = positions(replace(track, row_policy="available", bottom_align_rows=True, row_gap=100))
+    for line, bottom in zip(lines, (280, 380), strict=True):
+        _, top, _, height = line["layout"]["bounds"]
+        assert line["position"][1] + top + height == pytest.approx(bottom)
+    with pytest.raises(ValueError, match="continuous row rotation"):
+        positions(replace(track, bottom_align_rows=True))
+
+
+def test_registered_signal_path_is_scaled_and_uses_the_authored_geometry():
+    unit = LyricUnit(0, 1, (LyricSegment(3, 4),))
+    source = LyricSource("line", 3, 4, "A", (unit,), cues=(LyricCue("start", "pickup"),))
+
+    def make_scene(size):
+        cue = {"type": "signal", "steps": 2, "shape": "custom", "path": "stamp", "size": size}
+        return Scene().add(Track(source=(source,), font="DejaVu Sans", cues={"pickup": cue}))
+
+    scene = make_scene(24)
+    with pytest.raises(ValueError, match="unknown signal path"):
+        scene.compile_hook()
+    triangle = VectorPath.polygon(((0, 0), (1, 0), (0, 1)))
+    scene.register_path("stamp", triangle)
+    first = scene.compile_hook()
+    larger = make_scene(44)
+    larger.register_path("stamp", triangle)
+    assert first != larger.compile_hook()
+    other = make_scene(24)
+    other.register_path("stamp", VectorPath.polygon(((0, 0), (1, 0), (1, 1), (0, 1))))
+    assert first != other.compile_hook()

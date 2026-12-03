@@ -89,7 +89,7 @@ fn shade(ink: vec4<f32>, ctx: KaraPaintContext, tint: vec3<f32>, width: f32,
             0,
             4,
             font=font,
-            size=58,
+            size=40,
             position=Vec2(WIDTH / 2, HEIGHT / 2),
             materials=(
                 MaterialClip(
@@ -112,8 +112,8 @@ def morph_scene() -> Scene:
     scene = Scene(width=WIDTH, height=HEIGHT, end=4, fps=60)
     start, end = 2 - 0.35 / 2, 2 + 0.35 / 2
     for i, (a, b) in enumerate(zip("光る夜空", "星の庭へ", strict=True)):
-        source = VectorPath.from_text(a, "Noto Sans CJK JP", size=78)
-        target = VectorPath.from_text(b, "Noto Sans CJK JP", size=78)
+        source = VectorPath.from_text(a, "Noto Sans CJK JP", size=54)
+        target = VectorPath.from_text(b, "Noto Sans CJK JP", size=54)
         p = Vec2(WIDTH / 2 + (i - 1.5) * 80, HEIGHT / 2)
         scene.add(
             PathDraw(source, 0, start, position=p),
@@ -129,7 +129,7 @@ def sample_track(*lines: LyricSource, font: str = "Noto Sans CJK JP") -> Track:
         anchor="center",
         region=Rect(0, 0, WIDTH, HEIGHT),
         rows=1,
-        size=56,
+        size=39,
         font=font,
         color=WHITE,
         preview=1.0,
@@ -194,7 +194,7 @@ def count_in() -> Scene:
     harmony = replace(
         sample_track(sample_line(("声を重ねて", 2.0))),
         region=Rect(0, HEIGHT / 2, WIDTH, HEIGHT / 2),
-        size=40,
+        size=28,
     )
     return Scene(width=WIDTH, height=HEIGHT, end=4).add(lead, harmony)
 
@@ -210,7 +210,7 @@ def cue_placement() -> Scene:
         marker = LyricCue("pickup", "lamps", placement="independent" if edge else "inline")
         track = sample_track(replace(line, cues=(marker,)))
         scene.add(replace(track, region=Rect(left, 0, width, HEIGHT),
-                          size=32, cues={"lamps": preset}))
+                          size=22, cues={"lamps": preset}))
     return scene
 
 
@@ -259,7 +259,7 @@ def moving_gradient(text: str = "Sing in color") -> Scene:
             0,
             4,
             font="DejaVu Sans",
-            size=60,
+            size=52,
             gradient=gradient,
             position=Vec2(WIDTH / 2, HEIGHT / 2),
             motion=Motion.shader("bob"),
@@ -287,7 +287,7 @@ def word(text: str = "Sing") -> TextDraw:
         4,
         font="DejaVu Sans",
         bold=True,
-        size=70,
+        size=60,
         position=Vec2(WIDTH / 2, HEIGHT / 2),
         brush=Brush(color=CYAN),
     )
@@ -511,7 +511,7 @@ fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {{
         scene.add(
             replace(
                 word("GLOW"),
-                size=50,
+                size=43,
                 position=Vec2(x, 120),
                 materials=(MaterialClip(name),),
             )
@@ -652,7 +652,7 @@ def build(effect: str) -> Scene:
             sample_line(("go", 1.1), start=1.7, line_id="reply"),
         )
         return scene.add(
-            replace(sample_track(*lines, font="DejaVu Sans"), rows=2, size=42)
+            replace(sample_track(*lines, font="DejaVu Sans"), rows=2, size=36)
         )
     if effect.startswith("cue-icon-"):
         icon = effect.removeprefix("cue-icon-")
@@ -731,7 +731,7 @@ def build(effect: str) -> Scene:
             track = replace(
                 base,
                 region=Rect(x, 0, 320, HEIGHT),
-                size=36,
+                size=31,
                 highlight=WipeHighlight(
                     color=CYAN, feather=18 if x or effect == "sweep-front-tint" else 0
                 ),
@@ -912,7 +912,7 @@ def build(effect: str) -> Scene:
     elif effect.startswith("type-"):
         variants = {
             "family": replace(base, font="DejaVu Serif"),
-            "size": replace(base, size=70),
+            "size": replace(base, size=48),
             "bold": replace(base, bold=True),
             "italic": replace(base, italic=True),
             "spacing": replace(base, spacing=5),
@@ -926,8 +926,8 @@ def build(effect: str) -> Scene:
     if effect.startswith(("type-", "sweep-")) and effect not in {
         "sweep-particles",
     }:
-        scene.add(replace(base, size=36, region=Rect(0, 0, 320, 240)))
-        track = replace(track, size=track.size * 36 / 56, region=Rect(320, 0, 320, 240))
+        scene.add(replace(base, size=25, region=Rect(0, 0, 320, 240)))
+        track = replace(track, size=track.size * 25 / 39, region=Rect(320, 0, 320, 240))
     return scene.add(track)
 
 

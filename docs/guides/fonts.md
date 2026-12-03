@@ -2,9 +2,11 @@
 
 Pick readable typefaces for main vocals, harmonies, and ruby, adjust proportional kana spacing and font sizes, pair Japanese and Chinese scripts, and register local font files for layout measurement.
 
+Font size sets the em in canvas pixels. At size 50, a 1000-unit em scales by 0.05 pixels per font unit. Each fallback face uses its own units per em. The font’s ascender and descender set the baseline and row height, and the outlines determine the visible ink.
+
 ## Choose a typeface for lyrics
 
-Lead and harmony tracks start at 100 script px for body text and 50 for ruby. When you change `Track.size`, ruby follows at half that size unless you set `ruby_size`.
+Lead and harmony tracks start at 72 script px for body text and 36 for ruby. When you change `Track.size`, ruby follows at half that size unless you set `ruby_size`.
 
 Audition candidate fonts on real lines from your song rather than generic test words. For Japanese lyrics, include a dense kanji, a run of kana, and your longest line; if the song mixes scripts, include an English phrase and punctuation from the same line. Compare candidates at final playback size with the real outline and background.
 

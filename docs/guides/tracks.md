@@ -13,7 +13,9 @@ song = Document.load("examples/karaoke.ass")
 scene = Scene(width=song.width, height=song.height).add(Track(source=song))
 ```
 
-Both voices use the track defaults of 100 script px for lyrics and 50 script px for ruby.
+Use `row_policy="strict"` to rotate through rows continuously. Set `row_gap` to the distance between row origins in canvas pixels and `row_alignment` to `"left"`, `"center"`, `"right"` or `"alternating"`. Adjust `ruby_gap` for the clearance between lyrics and readings. Use `row_offsets` to shift each row in canvas pixels, in row order. For continuously rotating rows, `bottom_align_rows=True` aligns each line by its lower edge inside the region.
+
+Both voices use the track defaults of 72 script px for lyrics and 36 script px for ruby.
 
 ## Separate multiple vocal tracks
 
@@ -85,7 +87,7 @@ for row in measured.layout()["tracks"][0]["lines"]:
 
 ## Character spacing and outline clearance
 
-Check the widest line with its actual outline and reading. `spacing` adds tracking in script pixels. Increasing `lane_gap` separates occupied rows. If two voices coincide during required singing time, use separate regions and measure again.
+Check the widest line with its actual outline and reading. `spacing` adds tracking in script pixels. `lane_gap` determines the time between successive lyrics in the same row, in seconds. If two voices coincide during required singing time, use separate regions and measure again.
 
 ## Vertical Japanese lyrics
 

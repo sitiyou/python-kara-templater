@@ -17,6 +17,10 @@ fn map(mut contour: Contour, f: impl Fn(Point) -> Point) -> Contour {
     }
     contour
 }
+pub(crate) fn scale_unit(contours: &[Contour], size: f64) -> Vec<Contour> {
+    contours.iter().cloned().map(|c| map(c, |p| Point(p.0 * size, p.1 * size))).collect()
+}
+
 fn circle(radius: f64) -> Contour {
     let k = radius * 0.5522847498307936;
     let r = radius;

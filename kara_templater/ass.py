@@ -41,6 +41,7 @@ class AssEvent:
     actor: str
     effect: str
     text: str
+    record_index: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,7 +209,7 @@ class Document:
 
         styles: list[AssStyle] = []
         events: list[AssEvent] = []
-        for entry in cast(list[object], parsed.get("records", [])):
+        for record_index, entry in enumerate(cast(list[object], parsed.get("records", []))):
             if not isinstance(entry, list) or len(entry) < 3:
                 continue
             kind = str(entry[0])
@@ -233,6 +234,7 @@ class Document:
                 events.append(
                     AssEvent(
                         index=len(events),
+                        record_index=record_index,
                         kind=kind,
                         layer=_as_int(vals.get("layer"), 0),
                         start=_as_float(vals.get("start_time"), 0.0) / 1000.0,

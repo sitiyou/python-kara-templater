@@ -1,4 +1,4 @@
-"""Hook-only command-line interface for kara-templater v2.0."""
+"""Hook-only command-line interface for kara-templater."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Write unpacked shader, textures, and Vulkan sources to the output directory.",
     )
     parser.add_argument("--font", default=None, help="Override desktop font family name.")
-    parser.add_argument("--size", type=float, default=None, help="Override body font size in script px.")
+    parser.add_argument("--size", type=float, default=DEFAULT_LYRIC_SIZE, help="Override body font size in script px.")
     parser.add_argument("--border", type=float, default=2.0, help="Primary outline width.")
     parser.add_argument("--before", default="#ffffff", help="Unsung fill color (#RRGGBB).")
     parser.add_argument("--after", default="#ff66aa", help="Sung highlight color (#RRGGBB).")
@@ -55,9 +55,6 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 def _default_scene(doc: Document, args: argparse.Namespace) -> Scene:
-    font_size = args.size
-    if font_size is None:
-        font_size = doc.styles[0].fontsize if doc.styles else DEFAULT_LYRIC_SIZE
     highlight: Highlight | None
     if args.highlight == "none":
         highlight = None
@@ -76,7 +73,7 @@ def _default_scene(doc: Document, args: argparse.Namespace) -> Scene:
     track = Track(
         source=doc,
         font=args.font,
-        size=font_size,
+        size=args.size,
         border=args.border,
         color=Color.hex(args.before),
         outline_color=Color.hex(args.outline),

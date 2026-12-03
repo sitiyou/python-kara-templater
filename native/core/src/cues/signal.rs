@@ -29,6 +29,7 @@ pub(super) struct Signal {
     pub host_border: Option<f64>,
     border: Option<f64>,
     pub shape: Option<String>,
+    pub path: Option<String>,
     #[serde(default)]
     direction: Direction,
     #[serde(default)]
@@ -51,7 +52,7 @@ pub(super) struct Plan {
 }
 impl Signal {
     pub fn plan(&self) -> Result<Plan> {
-        let host = self.host_size.unwrap_or(100.);
+        let host = self.host_size.unwrap_or(crate::DEFAULT_LYRIC_SIZE);
         let role = self.role_size.unwrap_or(host);
         if self.steps.len() < 2
             || self.steps.windows(2).any(|w| w[1] <= w[0])
