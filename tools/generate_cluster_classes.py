@@ -18,7 +18,7 @@ def cluster_class(cp: int) -> int:
         return 0
     labels = ("LATIN ", "GREEK ", "CYRILLIC ", "CJK UNIFIED IDEOGRAPH", "CJK COMPATIBILITY IDEOGRAPH",
               "HIRAGANA ", "KATAKANA ", "HANGUL SYLLABLE ", "DIGIT ", "FULLWIDTH ")
-    return int(cat.startswith("P") or ch in "々ー●|☆★♥♡♪♫" or name(ch, "").startswith(labels)
+    return int(cat.startswith("P") or ch in "々ー●△→↓|☆★♥♡♪♫" or name(ch, "").startswith(labels)
                or 0x1100 <= cp <= 0x1112 or 0x1161 <= cp <= 0x1175 or 0x11a8 <= cp <= 0x11c2)
 
 
