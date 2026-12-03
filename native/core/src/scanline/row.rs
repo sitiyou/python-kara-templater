@@ -8,6 +8,7 @@ pub(crate) struct Glyph {
     pub unit: usize,
     pub reading: bool,
     pub axis: [f64; 2],
+    pub restart_edge: Option<f64>,
     pub delay: f64,
     pub notes: Vec<[f64; 2]>,
     pub parts: Vec<[f64; 4]>,
@@ -93,7 +94,7 @@ impl Input {
         }
         if let Some(body) = groups.get(&None) {
             // Traverse the body in sweep direction, including RTL layouts and
-            // reversed timing. Only notes that meet in time share an edge.
+            // reversed timing. A tilted band must also clear the old ink after a rest.
             let mut units: Vec<_> = body
                 .edges
                 .iter()
@@ -113,7 +114,12 @@ impl Input {
                 if let Some(&[_, end, _, edge]) = glyphs[outgoing].passes.last() {
                     for glyph in &mut glyphs[after[0]..=after[1]] {
                         if glyph.group.is_none() && glyph.slot == *next {
-                            join_front(&mut glyph.passes, [end, edge], self.reverse);
+                            join_front(
+                                &mut glyph.passes,
+                                [end, edge],
+                                self.glyphs[outgoing].restart_edge,
+                                self.reverse,
+                            );
                         }
                     }
                 }
@@ -309,6 +315,7 @@ mod tests {
                         unit,
                         reading: false,
                         axis: [x, 100.],
+                        restart_edge: None,
                         delay: 0.,
                         notes: vec![[start, start + 1.]],
                         parts: vec![[start, start + 1., 0., 1.]],

@@ -176,6 +176,15 @@ impl Axis {
             center_y: c.position[1] + pivot_y * sy,
         }
     }
+    fn ink(&self, cell: &PlacedCell, style: &Style) -> InkGeometry {
+        InkGeometry {
+            ink: cell.ink.unwrap_or(cell.bounds),
+            cell_top: cell.bounds[1],
+            scale: [style.scale_x / 100., style.scale_y / 100.],
+            center_y: self.center_y,
+            tilt: self.tilt,
+        }
+    }
     fn bounds(&self, [x, y, w, h]: [f64; 4]) -> [f64; 2] {
         let expand = self.tilt.abs() * (y - self.center_y).abs().max((y + h - self.center_y).abs());
         [x - expand, w + 2. * expand]
@@ -205,6 +214,29 @@ pub(super) fn prepare(
         Ok([width, softness, settings.strength])
     };
     let brushes = [brush(&plan.style)?, brush(&plan.ruby_style)?];
+    let rim_widths = rims.map(|r| r.map_or(0., |r| r.width));
+    let pens = [(&plan.style, false), (&plan.ruby_style, true)].map(|(style, reading)| {
+        let softness = brushes[usize::from(reading)][1];
+        let paint = Paint {
+            mode: Mode::Color,
+            brightness: 1.,
+            border: style.border,
+            opacity: 1.,
+            rims: rim_widths.map(|w| (w > 0.).then_some([style.border + w, 1.])),
+            host: None,
+            feather: feathers[usize::from(reading)],
+            softness,
+            keyed_pair: true,
+            face_compatible: true,
+            rim_compatible: true,
+            solid_face: true,
+            solid_rim: true,
+            adjustable: false,
+            shader: settings.strength != 1.,
+        };
+        let pen = paint.source_pen(plan.style.border, rim_widths, reading);
+        (paint, pen)
+    });
     let layout = &line.layout;
     let geometry = Geometry::new(&layout.body, plan);
     let mut units = Vec::with_capacity(layout.clocks.len());
@@ -225,6 +257,18 @@ pub(super) fn prepare(
             glyphs.push(Glyph {
                 unit: u,
                 reading: false,
+                restart_edge: (axis.tilt != 0.).then(|| {
+                    let (reach, _) = axis.ink(c, &plan.style).bounds(
+                        brushes[0][0],
+                        pens[0].1.padding,
+                        transformed,
+                    );
+                    if wipe.reverse {
+                        reach[0].next_down()
+                    } else {
+                        reach[1].next_up()
+                    }
+                }),
                 axis: c
                     .guide_sweep(range, axis.slope, axis.pivot_y, &plan.style)
                     .unwrap_or_else(|| axis.bounds(rect)),
@@ -257,6 +301,7 @@ pub(super) fn prepare(
             glyphs.push(Glyph {
                 unit: reading.unit,
                 reading: true,
+                restart_edge: None,
                 axis: axis.bounds(rect),
                 delay: 0.,
                 notes: vec![[a, b]],
@@ -273,37 +318,12 @@ pub(super) fn prepare(
     }
     .plan()?;
     let mut glyphs = Vec::with_capacity(spatial.len());
-    let rim_widths = rims.map(|r| r.map_or(0., |r| r.width));
     for (c, style, axis) in spatial {
-        let [sx, sy] = [style.scale_x / 100., style.scale_y / 100.];
+        let sx = style.scale_x / 100.;
         let reading = c.slot >= layout.body.cells.len();
         let [width, softness, _] = brushes[usize::from(reading)];
-        let paint = Paint {
-            mode: Mode::Color,
-            brightness: 1.,
-            border: style.border,
-            opacity: 1.,
-            rims: rim_widths.map(|w| (w > 0.).then_some([style.border + w, 1.])),
-            host: None,
-            feather: feathers[usize::from(reading)],
-            softness,
-            keyed_pair: true,
-            face_compatible: true,
-            rim_compatible: true,
-            solid_face: true,
-            solid_rim: true,
-            adjustable: false,
-            shader: settings.strength != 1.,
-        };
-        let pen = paint.source_pen(plan.style.border, rim_widths, reading);
-        let geometry = InkGeometry {
-            ink: c.ink.unwrap_or(c.bounds),
-            cell_top: c.bounds[1],
-            scale: [sx, sy],
-            center_y: axis.center_y,
-            tilt: axis.tilt,
-        };
-        let (bounds, rows) = geometry.bounds(width, pen.padding, transformed);
+        let (paint, pen) = &pens[usize::from(reading)];
+        let (bounds, rows) = axis.ink(c, style).bounds(width, pen.padding, transformed);
         let mut pulses = Vec::new();
         for pulse in line
             .transitions
@@ -342,7 +362,7 @@ pub(super) fn prepare(
             width,
             &pulses,
         )?;
-        let layers = paint.layers(pen, transformed, keys_disjoint);
+        let layers = paint.layers(*pen, transformed, keys_disjoint);
         let face = layers.last().unwrap();
         let overlay = !face.paired;
         let rows = if !transformed && face.paired {

@@ -249,15 +249,27 @@ impl SweepAxis {
     }
 }
 
-/// Stitch touching notes in row coordinates, before glyph clipping or pulse scaling.
-fn join_front(passes: &mut Vec<[f64; 4]>, [end, edge]: [f64; 2], reverse: bool) {
+/// Join row-space fronts before glyph clipping or pulse scaling.
+fn join_front(passes: &mut Vec<[f64; 4]>, [end, edge]: [f64; 2], restart_edge: Option<f64>, reverse: bool) {
     let Some(&[start, stop, from, to]) = passes.first() else {
         return;
     };
-    if (end - start).abs() > 1e-9 || from == edge {
+    let direction = if reverse { -1. } else { 1. };
+    let edge = if start > end + 1e-9 {
+        let Some(clear) = restart_edge else { return };
+        let clear = direction * (direction * clear).max(direction * edge);
+        if direction * (from - clear) >= 0. {
+            return;
+        }
+        clear
+    } else if start < end - 1e-9 {
+        return;
+    } else {
+        edge
+    };
+    if from == edge {
         return;
     }
-    let direction = if reverse { -1. } else { 1. };
     if (from - edge) * direction > 0. {
         // Bridge whitespace in the first centisecond.
         if stop > start {
@@ -389,19 +401,29 @@ mod tests {
     use super::join_front;
 
     #[test]
+    fn tilted_restart_clears_the_band_width_without_filling_the_rest() {
+        for direction in [-1., 1.] {
+            let x = |value: f64| value * direction;
+            let mut passes = vec![[3., 4., x(70.), x(150.)]];
+            join_front(&mut passes, [1., x(90.)], Some(x(110.)), direction < 0.);
+            assert_eq!(passes, [[3., 3.5, x(110.), x(110.)], [3.5, 4., x(110.), x(150.)]]);
+        }
+    }
+
+    #[test]
     fn hold_spans_reading_checkpoints_and_keeps_the_original_finish_time() {
         let mut passes = vec![[1., 2., 0., 4.], [2., 3., 4., 12.]];
-        join_front(&mut passes, [1., 8.], false);
+        join_front(&mut passes, [1., 8.], None, false);
         assert_eq!(passes, [[1., 2., 8., 8.], [2., 2.5, 8., 8.], [2.5, 3., 8., 12.]]);
     }
 
     #[test]
     fn repeated_notes_and_new_attacks_after_a_rest_restart_the_band() {
         let mut passes = vec![[1., 2., 2., 4.], [2., 3., 2., 4.]];
-        join_front(&mut passes, [1., 5.], false);
+        join_front(&mut passes, [1., 5.], None, false);
         assert_eq!(passes, [[1., 2., 5., 5.], [2., 3., 2., 4.]]);
         let mut after_rest = vec![[4., 5., 3., 8.]];
-        join_front(&mut after_rest, [3., 5.], false);
+        join_front(&mut after_rest, [3., 5.], None, false);
         assert_eq!(after_rest, [[4., 5., 3., 8.]]);
     }
 }
