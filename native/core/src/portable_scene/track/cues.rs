@@ -118,6 +118,7 @@ pub(super) fn append(
         };
         let draw = Draw {
             _nested: (),
+            lyric_cell: None,
             local_paint_keys: None,
             ancestry: Default::default(),
             layer_refs: None,

@@ -89,6 +89,22 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\k50}Hel{\\k50}lo {\\k100}Wo
   const sceneHook = core.exportDraws(scene, [face]);
   assert.ok(new TextDecoder().decode(sceneHook).includes("//!HOOK MAIN"));
 
+  // Prepared portable tracks resolve the same phrase and registered shader as desktop.
+  const selected = structuredClone(scene);
+  selected.materials = {wash: {wgsl: `
+    fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {
+      return vec4<f32>(ink.rgb * (1.0 - 0.5 * ctx.progress), ink.a);
+    }`}};
+  const span = {line: layout.tracks[0].lines[0].id, phrase: "Hello"};
+  selected.draws[0].track.output.effects = [{span, material: {program: "wash"}, clock: "span"}];
+  const painted = new core.PreparedScene(selected, [face]);
+  try {
+    const bytes = painted.compile({start: 1.25, end: 1.75}, false);
+    assert.ok(new TextDecoder().decode(bytes).includes("kara_effect_wash"));
+  } finally {
+    painted.close();
+  }
+
   // 5. PreparedScene multi-window compilation
   const prepared = new core.PreparedScene(scene, [face]);
   try {

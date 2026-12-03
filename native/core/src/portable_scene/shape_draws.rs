@@ -56,6 +56,7 @@ impl<'a> Records<'a> {
         };
         let draw = Draw {
             _nested: (),
+            lyric_cell: None,
             local_paint_keys: None,
             ancestry: Default::default(),
             layer_refs,

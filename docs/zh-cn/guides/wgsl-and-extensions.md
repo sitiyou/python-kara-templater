@@ -37,6 +37,50 @@ scene.export("build/wgsl-tint.hook")
 `PaintInput` 在 Hook 或资源元数据中声明带默认值的可调参数。宿主界面
 可以用 `scene.material_inputs()` 收集这些默认值。
 
+## 给原轨道中的词组加特效
+
+用歌词行 ID 和原文选中词组，在场景中注册着色器。例如，只给 “water” 和它的注音加上随演唱渐变的颜色：
+
+```python
+from kara_templater import LyricEffect, LyricSpan, MaterialClip, Scene, ShaderPaint, Track
+
+wash = LyricEffect(LyricSpan.text("verse-1", "water"), material=MaterialClip("wash"))
+scene = Scene().add(Track(source=song, effects=(wash,)))
+scene.register_material(ShaderPaint("wash", """
+fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {
+    let amount = 0.3 * sin(3.14159 * ctx.progress);
+    return vec4<f32>(mix(ink.rgb, vec3<f32>(0.2, 0.8, 0.9), amount), ink.a);
+}
+"""))
+```
+
+同一行有多个匹配时，用 `occurrence=2` 选择第二处。找不到词组、截断排好的字形簇，或只选中共用注音的一部分时，编译器会报错。用 `target="body"` 只处理正文；用 `"ruby"` 给关联的注音单独配效果。原轨道继续负责排版和扫色。
+
+默认的 `clock="syllable"` 从各个演唱单元的起音开始，注音沿用各自字形的时间。设为 `clock="span"` 时，整个选区共用从首个单元起音到末个单元收音的时钟。材质偏移和运动关键帧都以这个起点为零，以秒为单位。省略材质时长时，进度在收音达到 1，此后保持到字形离场；显式指定时长则在结束时恢复原轨道着色。
+
+做碎字时，把一组 `LyricFragment(mask, motion)` 传给效果的 `fragments`。每片使用已注册的 `MaterialClip` 作遮罩，设置 `target="all"`，从零开始并省略时长。用字形局部坐标划分碎片，把输入的透明度乘以该片的覆盖率。起音时碎片接替原字，带上描边与阴影，各自的运动叠加在原来的行运动上。同一字形只接受一组碎片。
+
+以 32 px 的字形为例，注册一个左右两片的遮罩，再把生成的效果传给 `Track.effects`：
+
+```python
+from kara_templater import Keyframe, LyricFragment, Motion
+
+scene.register_material(ShaderPaint("split", """
+fn shade(ink: vec4<f32>, ctx: KaraPaintContext, side: f32) -> vec4<f32> {
+    let keep = (ctx.local.x < 16.0) == (side < 0.0);
+    return vec4<f32>(ink.rgb, select(0.0, ink.a, keep));
+}
+"""))
+pieces = tuple(
+    LyricFragment(
+        mask=MaterialClip("split", target="all", arguments=(side,)),
+        motion=Motion((Keyframe(0), Keyframe(0.4, x=side * 12, opacity=0))),
+    )
+    for side in (-1.0, 1.0)
+)
+shatter = LyricEffect(LyricSpan.text("verse-1", "water"), fragments=pieces)
+```
+
 ## 移动或定位绘制项
 
 用 `scene.register_motion()` 注册 [`ShaderMotion`](../../reference/motion.md#shadermotion)，

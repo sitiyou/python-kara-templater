@@ -48,6 +48,9 @@ from .scene import (
 )
 from .track import (
     Highlight,
+    LyricEffect,
+    LyricFragment,
+    LyricSpan,
     Scanline,
     SungAccent,
     SwitchHighlight,
@@ -107,6 +110,9 @@ __all__ = [
     "ShaderPaint",
     "SourceFilter",
     "SungAccent",
+    "LyricSpan",
+    "LyricEffect",
+    "LyricFragment",
     "SwitchHighlight",
     "TextDraw",
     "TimeExpr",

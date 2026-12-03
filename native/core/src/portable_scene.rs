@@ -97,7 +97,7 @@ struct Definitions {
     material_clips: Vec<Rc<material::Clip>>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Draw {
     // Group and track entries have a single key, regardless of JSON field order.
     #[serde(
@@ -111,6 +111,8 @@ struct Draw {
         deserialize_with = "composition::reject_mixed"
     )]
     _nested: (),
+    #[serde(skip)]
+    lyric_cell: Option<(usize, usize, bool)>,
     #[serde(skip)]
     local_paint_keys: Option<Rc<[[f64; 2]]>>,
     #[serde(skip)]
@@ -147,14 +149,14 @@ struct Draw {
     planes: Vec<Plane>,
 }
 
-#[derive(PartialEq, Deserialize)]
+#[derive(Clone, PartialEq, Deserialize)]
 struct GlslProgram {
     source: String,
     #[serde(default)]
     functions: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct ShaderPaint {
     #[serde(flatten)]
     program: GlslProgram,
@@ -164,7 +166,7 @@ struct ShaderPaint {
     border: f32,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Sweep {
     edge: Option<u32>,
@@ -266,7 +268,7 @@ impl Curve {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -673,10 +675,9 @@ impl Motion {
 }
 
 #[derive(Debug)]
-enum Error {
+pub(super) enum Error {
     ByteLimit,
     Message(String),
-    Budget(Vec<u8>),
     Io(std::io::Error),
 }
 impl From<shader::PackageError> for Error {
@@ -921,7 +922,6 @@ fn compile(
         if envelope.is_some()
             && (draw.clip.is_some()
                 || draw.sweep.is_some()
-                || !draw.materials.is_empty()
                 || draw.paint.is_some()
                 || draw.gradient.is_some()
                 || draw.shape.as_ref().is_some_and(|s| s.side.is_some()))
@@ -1282,9 +1282,6 @@ fn compile(
         end,
     )?;
     let root = i32::from_le_bytes(index[..4].try_into().unwrap());
-    if root < 0 {
-        return Err(Error::Budget(index));
-    }
     let paint_shader = materials.link(&mut table);
     let mut data = Vec::new();
     for v in [
@@ -1508,7 +1505,6 @@ fn response(result: std::result::Result<Vec<u8>, Error>, size: &mut usize) -> *m
         Ok(reply) => reply,
         Err(Error::Message(s)) => [b"\x01".as_slice(), s.as_bytes()].concat(),
         Err(Error::ByteLimit) => b"\x03Hook byte budget exceeded".to_vec(),
-        Err(Error::Budget(v)) => [b"\x02".as_slice(), v.as_slice()].concat(),
         Err(Error::Io(error)) => [
             b"\x04".as_slice(),
             &error.raw_os_error().unwrap_or(-1).to_le_bytes(),

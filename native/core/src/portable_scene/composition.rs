@@ -175,7 +175,12 @@ impl Composition<'_> {
         }
         merge_programs(&mut self.materials, track.materials, "material")?;
         self.draws.extend(track.draws.into_iter().map(|mut draw| {
+            let local = draw.ancestry.visible;
             draw.ancestry = parent.clone();
+            if let Some([start, end]) = local {
+                let outer = parent.visible.unwrap_or([0., f64::INFINITY]);
+                draw.ancestry.visible = Some([start.max(outer[0]), end.min(outer[1])]);
+            }
             draw
         }));
         Ok(())

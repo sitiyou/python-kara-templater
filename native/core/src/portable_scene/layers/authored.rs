@@ -5,7 +5,7 @@ use channels::{OPACITY, POSITION, ROTATION, SCALE};
 use serde::{Deserialize, Serialize};
 use std::{cmp::Ordering, rc::Rc};
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Patch {
     position: Option<[f64; 2]>,
@@ -18,7 +18,7 @@ struct Patch {
     outline: Option<u32>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(untagged)]
 enum Scale {
     Scalar(f64),
@@ -30,7 +30,7 @@ enum Scale {
     },
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
@@ -308,7 +308,7 @@ impl Motion {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(in crate::portable_scene) struct Clip {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -342,7 +342,7 @@ fn is_zero(v: &f64) -> bool {
     *v == 0.
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(in crate::portable_scene) struct Timeline {
     #[serde(default)]
     pub origin: f64,

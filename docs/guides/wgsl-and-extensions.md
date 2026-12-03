@@ -39,6 +39,50 @@ draw-relative seconds for `MaterialClip.start` and `end`, or supply a
 value in the Hook or resource metadata. Use `scene.material_inputs()` to
 collect those defaults for a host UI.
 
+## Style a phrase on its original track
+
+Select a phrase by its lyric line ID and literal text. Register the shader on the scene as usual. For example, give only “water” and its readings a moving tint:
+
+```python
+from kara_templater import LyricEffect, LyricSpan, MaterialClip, Scene, ShaderPaint, Track
+
+wash = LyricEffect(LyricSpan.text("verse-1", "water"), material=MaterialClip("wash"))
+scene = Scene().add(Track(source=song, effects=(wash,)))
+scene.register_material(ShaderPaint("wash", """
+fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {
+    let amount = 0.3 * sin(3.14159 * ctx.progress);
+    return vec4<f32>(mix(ink.rgb, vec3<f32>(0.2, 0.8, 0.9), amount), ink.a);
+}
+"""))
+```
+
+When a phrase repeats on the same line, pass `occurrence=2` for the second match. The compiler reports missing matches, split shaped clusters and selections that cut through a shared reading. Use `target="body"` for body only or `"ruby"` to treat the attached readings separately. The track keeps its measured positions and native highlight.
+
+The default `clock="syllable"` starts the effect at each selected unit’s onset. Readings use their own glyph intervals. Use `clock="span"` to run one clock from the first selected unit’s onset to the last unit’s release. Material offsets and motion keyframes are relative to that origin in seconds. With no explicit duration, shader progress reaches one at release and stays there until the draw clears. An explicit material duration ends the effect and restores the underlying paint.
+
+For shattering letters, give the effect a tuple of `LyricFragment(mask, motion)` objects. Each mask is a registered `MaterialClip` with `target="all"`, starting at zero with no duration. Partition the glyph in local coordinates and multiply the incoming alpha by each fragment’s coverage. At onset the fragments take over the original ink, including outline and shadow. Their motions compose with the line’s existing motion. Only one set of fragments may select the same glyph.
+
+For a two-piece split on a 32 px glyph, register the mask and pass the resulting effect in `Track.effects`:
+
+```python
+from kara_templater import Keyframe, LyricFragment, Motion
+
+scene.register_material(ShaderPaint("split", """
+fn shade(ink: vec4<f32>, ctx: KaraPaintContext, side: f32) -> vec4<f32> {
+    let keep = (ctx.local.x < 16.0) == (side < 0.0);
+    return vec4<f32>(ink.rgb, select(0.0, ink.a, keep));
+}
+"""))
+pieces = tuple(
+    LyricFragment(
+        mask=MaterialClip("split", target="all", arguments=(side,)),
+        motion=Motion((Keyframe(0), Keyframe(0.4, x=side * 12, opacity=0))),
+    )
+    for side in (-1.0, 1.0)
+)
+shatter = LyricEffect(LyricSpan.text("verse-1", "water"), fragments=pieces)
+```
+
 ## Animate or place a draw
 
 Register a [`ShaderMotion`](../reference/motion.md#shadermotion) with

@@ -1,5 +1,6 @@
 //! Compile a paginated timed ASS track with template-selected text paint.
 mod cues;
+mod effects;
 mod gradient;
 pub(super) mod morph;
 mod ornaments;
@@ -48,6 +49,10 @@ struct Output {
     highlight: Option<Highlight>,
     #[serde(default)]
     sung_accents: Vec<paint::Accent>,
+    #[serde(default)]
+    effects: Vec<effects::Effect>,
+    #[serde(skip)]
+    bindings: effects::Bindings,
     glow: Option<Glow>,
     secondary_outline: Option<Rim>,
     after_secondary_outline: Option<Rim>,
@@ -206,6 +211,7 @@ impl Role {
         };
         Draw {
             _nested: (),
+            lyric_cell: Some((line.record, cell.slot, self.scanline && self.base.filled)),
             local_paint_keys: None,
             ancestry: Default::default(),
             clock_start: None,
@@ -588,6 +594,7 @@ impl Output {
                 materials.insert(name.to_owned(), definition);
             }
         }
+        self.bindings.apply(&mut draws);
         Ok(Scene {
             width: plan.width,
             height: plan.height,
@@ -722,6 +729,7 @@ impl Input {
             })
             .map_err(Error::Message)?;
         let feathers = wipe.map_or(Ok([0.; 2]), |w| w.feathers(&plan))?;
+        self.output.bindings = effects::Bindings::prepare(&plan, &self.output.effects)?;
         Ok(Prepared {
             plan,
             feathers,

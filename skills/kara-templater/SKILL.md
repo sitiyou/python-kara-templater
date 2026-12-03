@@ -26,6 +26,8 @@ Use the [quickstart](../../docs/getting-started.md) for the CLI and a minimal Py
 | Fast multi-window preview & `PreparedScene` | [Scenes reference](../../docs/reference/scenes.md) and [prepared preview example](../../examples/prepared_preview.py) |
 | Desktop fonts | [Fonts reference](../../docs/reference/fonts.md) |
 
+For a phrase-specific material, motion or shatter, select the original text with `LyricSpan.text` and attach a `LyricEffect` to the track. Its readings follow their own timing. See [phrase effects](../../docs/guides/wgsl-and-extensions.md#style-a-phrase-on-its-original-track).
+
 ## Verify on representative lyrics
 
 Use a passage with a held vowel, a quick row change and ruby when present. Include overlapping voices for multi-voice songs. Check layout, timing and font coverage in preview and verify the exported Hook against the intended footage at the target frame rate (`libplacebo=custom_shader_path=...`).

@@ -11,7 +11,7 @@ use std::{collections::HashMap, rc::Rc};
 use channels::{GEOMETRY, POSITION};
 const BITS: [u32; 8] = [1, 1, 2, 2, 4, 4, 8, 16];
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Follow {
     target: usize,
@@ -28,7 +28,7 @@ fn position() -> u32 {
     POSITION
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Node {
     layer: usize,
     lifetime: [f64; 2],
@@ -38,7 +38,7 @@ struct Node {
     breakpoints: Vec<f64>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(super) struct World {
     nodes: Vec<Node>,
     window: [f64; 2],

@@ -53,6 +53,7 @@ Track(
     particles: Mapping[str, object] | None = None,
     section_gap: float = 4.0,
     sung_accents: tuple[SungAccent, ...] = (),
+    effects: tuple[LyricEffect, ...] = (),
 )
 ```
 
@@ -77,6 +78,56 @@ SungAccent(
 ### Methods
 
 - `SungAccent.to_portable(self) -> 'dict[str, object]'` — Serialize the selected spans and their sung paint.
+
+## `LyricSpan`
+
+A literal phrase on one lyric line. Occurrences are numbered from one.
+
+```python
+LyricSpan(
+    line: str,
+    phrase: str,
+    occurrence: int | None = None,
+)
+```
+
+### Methods
+
+- `LyricSpan.text(line: 'str', phrase: 'str', *, occurrence: 'int | None' = None) -> 'LyricSpan'` — Select a unique phrase, or a numbered match when the phrase repeats.
+
+## `LyricEffect`
+
+Style measured glyphs, including their readings. Motion times are onset-relative seconds.
+
+```python
+LyricEffect(
+    span: LyricSpan,
+    material: MaterialClip | None = None,
+    motion: Motion | None = None,
+    clock: Literal['syllable', 'span'] = 'syllable',
+    target: Literal['both', 'body', 'ruby'] = 'both',
+    fragments: tuple[LyricFragment, ...] = (),
+)
+```
+
+### Methods
+
+- `LyricEffect.to_portable(self) -> 'dict[str, object]'` — Encode the selection and its effects for native or browser compilation.
+
+## `LyricFragment`
+
+A copy of the selected ink with an all-plane shader mask and local motion.
+
+```python
+LyricFragment(
+    mask: MaterialClip,
+    motion: Motion,
+)
+```
+
+### Methods
+
+- `LyricFragment.to_portable(self) -> 'dict[str, object]'` — Encode the mask and motion relative to the selected singing onset.
 
 ## `WipeHighlight`
 

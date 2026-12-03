@@ -69,7 +69,9 @@ struct IndexSpec {
     start: f64,
     stop: f64,
 }
-fn index_groups(mut input: Reader, spec: IndexSpec) -> Result<Vec<u8>> {
+type IndexResult = std::result::Result<Vec<u8>, crate::portable_scene::Error>;
+
+fn index_groups(mut input: Reader, spec: IndexSpec) -> IndexResult {
     let IndexSpec {
         width,
         height,
@@ -81,7 +83,7 @@ fn index_groups(mut input: Reader, spec: IndexSpec) -> Result<Vec<u8>> {
         stop,
     } = spec;
     if width == 0 || height == 0 || size == 0 || base >= CAPACITY {
-        return Err("invalid scene dimensions or data offset");
+        return Err("invalid scene dimensions or data offset".into());
     }
     let cols = width.div_ceil(size);
     let rows = height.div_ceil(size);
@@ -102,14 +104,14 @@ fn index_groups(mut input: Reader, spec: IndexSpec) -> Result<Vec<u8>> {
             let lo = spans.time()? + 0.;
             let hi = spans.time()? + 0.;
             if lo < 0. || lo >= hi {
-                return Err("invalid tile interval");
+                return Err("invalid tile interval".into());
             }
             let order = spans.i32()?;
             let draws = spans.u32()?;
             for _ in 0..draws {
                 let tile = spans.u32()? as usize;
                 if tile >= tile_count {
-                    return Err("tile outside grid");
+                    return Err("tile outside grid".into());
                 }
                 let record = spans
                     .i32()?
@@ -117,7 +119,7 @@ fn index_groups(mut input: Reader, spec: IndexSpec) -> Result<Vec<u8>> {
                     .ok_or("invalid draw record")?;
                 let planes = spans.i32()?;
                 if planes < 0 || record < 0 {
-                    return Err("invalid draw record");
+                    return Err("invalid draw record".into());
                 }
                 if directory[tile] == empty {
                     directory[tile] = tiles.len() as u32;
@@ -193,7 +195,7 @@ fn index_groups(mut input: Reader, spec: IndexSpec) -> Result<Vec<u8>> {
             }
             // Song times are nonnegative; unsigned IEEE bits have time order.
             if time < 0. {
-                return Err("invalid tile interval");
+                return Err("invalid tile interval".into());
             }
             let step = work
                 .entry(if time == 0. { 0 } else { time.to_bits() })
@@ -231,13 +233,13 @@ fn index_groups(mut input: Reader, spec: IndexSpec) -> Result<Vec<u8>> {
             let (tile, owner, count) =
                 step.excess
                     .unwrap_or((-1, -1, i64::try_from(total).unwrap_or(i64::MAX)));
-            let mut out = (-1i32).to_le_bytes().to_vec();
-            out.extend(time.to_le_bytes());
-            out.extend(tile.to_le_bytes());
-            out.extend(owner.to_le_bytes());
-            out.extend(count.to_le_bytes());
-            out.extend(if tile < 0 { budget } else { limit }.to_le_bytes());
-            return Ok(out);
+            let time = f64::from_bits(time);
+            let message = if tile < 0 {
+                format!("Hook frame work budget exceeded at {time:.3}s: {count} > {budget}")
+            } else {
+                format!("Hook tile {tile} plane budget exceeded at {time:.3}s (draw {owner}): {count} > {limit}")
+            };
+            return Err(crate::portable_scene::Error::Message(message));
         }
     }
     let root = records.add(&directory)?;
@@ -259,7 +261,7 @@ pub(super) fn scene_index(
     offset: u32,
     start: f64,
     end: f64,
-) -> Result<Vec<u8>> {
+) -> IndexResult {
     if width == 0
         || height == 0
         || !start.is_finite()
@@ -268,7 +270,7 @@ pub(super) fn scene_index(
         || start as f32 >= end as f32
         || end > 10_000_000.
     {
-        Err("invalid Hook canvas or clock")
+        Err("invalid Hook canvas or clock".into())
     } else {
         let budget = (u64::from(width) * u64::from(height)).min(1920 * 1080) * 128;
         index_groups(

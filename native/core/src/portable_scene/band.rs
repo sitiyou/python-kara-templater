@@ -39,7 +39,7 @@ impl ScanlinePalettes {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(super) struct Band {
     keys: Vec<(f64, Vec<f64>)>,
     #[serde(default)]

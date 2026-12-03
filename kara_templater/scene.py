@@ -466,6 +466,11 @@ class Scene:
         def scan_item(item: SceneItem) -> None:
             if isinstance(item, (TextDraw, PathDraw)):
                 scan_clips(item.materials)
+            elif isinstance(item, Track):
+                for effect in item.effects:
+                    if effect.material is not None:
+                        scan_clips((effect.material,))
+                    scan_clips(tuple(piece.mask for piece in effect.fragments))
             elif isinstance(item, Group):
                 for child in item.draws:
                     scan_item(child)

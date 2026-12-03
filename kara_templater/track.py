@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from .ass import Document, LyricSource, SourceFilter
-from .motion import TransitionPreset
-from .paint import Glow, Gradient, SecondaryOutline
+from .motion import Motion, TransitionPreset
+from .paint import Glow, Gradient, MaterialClip, SecondaryOutline
 from .types import DEFAULT_LYRIC_SIZE, Color, FontSpec, LengthExpr, Rect, Vec2
 
 
@@ -145,6 +145,65 @@ class SungAccent:
 
 
 @dataclass(frozen=True, slots=True)
+class LyricSpan:
+    """A literal phrase on one lyric line. Occurrences are numbered from one."""
+
+    line: str
+    phrase: str
+    occurrence: int | None = None
+
+    @classmethod
+    def text(
+        cls, line: str, phrase: str, *, occurrence: int | None = None
+    ) -> LyricSpan:
+        """Select a unique phrase, or a numbered match when the phrase repeats."""
+        return cls(line, phrase, occurrence)
+
+
+@dataclass(frozen=True, slots=True)
+class LyricFragment:
+    """A copy of the selected ink with an all-plane shader mask and local motion."""
+
+    mask: MaterialClip
+    motion: Motion
+
+    def to_portable(self) -> dict[str, object]:
+        """Encode the mask and motion relative to the selected singing onset."""
+        return {"mask": self.mask.to_portable(), "motion": self.motion.to_portable()}
+
+
+@dataclass(frozen=True, slots=True)
+class LyricEffect:
+    """Style measured glyphs, including their readings. Motion times are onset-relative seconds."""
+
+    span: LyricSpan
+    material: MaterialClip | None = None
+    motion: Motion | None = None
+    clock: Literal["syllable", "span"] = "syllable"
+    target: Literal["both", "body", "ruby"] = "both"
+    fragments: tuple[LyricFragment, ...] = ()
+
+    def to_portable(self) -> dict[str, object]:
+        """Encode the selection and its effects for native or browser compilation."""
+        out: dict[str, object] = {
+            "span": {
+                "line": self.span.line,
+                "phrase": self.span.phrase,
+                "occurrence": self.span.occurrence,
+            },
+            "clock": self.clock,
+            "target": self.target,
+        }
+        if self.material is not None:
+            out["material"] = self.material.to_portable()
+        if self.motion is not None:
+            out["motion"] = self.motion.to_portable()
+        if self.fragments:
+            out["fragments"] = [piece.to_portable() for piece in self.fragments]
+        return out
+
+
+@dataclass(frozen=True, slots=True)
 class Track:
     """Vocal lyric track. Body text defaults to 100 script px and ruby to half the body size."""
 
@@ -195,6 +254,7 @@ class Track:
     particles: Mapping[str, object] | None = None
     section_gap: float = 4.0
     sung_accents: tuple[SungAccent, ...] = ()
+    effects: tuple[LyricEffect, ...] = ()
 
     def to_portable(
         self, *, width: int = 1920, height: int = 1080
@@ -286,6 +346,8 @@ class Track:
             output["gradient"] = self.gradient.to_portable()
         if self.after_gradient is not None:
             output["afterGradient"] = self.after_gradient.to_portable()
+        if self.effects:
+            output["effects"] = [effect.to_portable() for effect in self.effects]
         if self.sung_accents:
             output["sungAccents"] = [accent.to_portable() for accent in self.sung_accents]
         if self.glow is not None:

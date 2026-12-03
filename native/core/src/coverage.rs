@@ -62,6 +62,11 @@ impl Rect {
 
 enum Motion {
     Unbounded,
+    Keyframes {
+        outer: Box<Motion>,
+        centers: Rect,
+        scale: f64,
+    },
     Poses(Vec<Pose>, f64),
     Particle {
         shape: Pose,
@@ -89,6 +94,15 @@ pub(crate) fn particle(
     {
         bytes.extend(v.to_le_bytes());
     }
+    bytes
+}
+
+pub(crate) fn keyframes(outer: &[u8], centers: [f64; 4], scale: f64) -> Vec<u8> {
+    let mut bytes = 3u32.to_le_bytes().to_vec();
+    for v in centers.into_iter().chain([scale]) {
+        bytes.extend(v.to_le_bytes());
+    }
+    bytes.extend(outer);
     bytes
 }
 
@@ -125,12 +139,28 @@ impl Motion {
                     y_radius: outer.b.hypot(outer.d),
                 }
             }
+            3 => Self::Keyframes {
+                centers: Rect {
+                    l: real(r)?,
+                    t: real(r)?,
+                    r: real(r)?,
+                    b: real(r)?,
+                },
+                scale: real(r)?,
+                outer: Box::new(Self::read(r)?),
+            },
             _ => return Err("invalid mask motion"),
         })
     }
     fn bounds(&self, rect: Rect, padding: f64) -> Option<Rect> {
         match self {
             Self::Unbounded => None,
+            Self::Keyframes { outer, centers, scale } => {
+                let x = rect.l.abs().max(rect.r.abs());
+                let y = rect.t.abs().max(rect.b.abs());
+                let radius = scale * x.hypot(y);
+                outer.bounds(centers.expand(radius, radius), padding + 1.)
+            }
             Self::Poses(poses, extra) => {
                 let union = poses.iter().map(|m| m.bounds(rect)).reduce(Rect::union)?;
                 Some(union.expand(padding + extra, padding + extra))

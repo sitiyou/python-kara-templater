@@ -102,6 +102,7 @@ pub(super) fn emission(
     .collect();
     Some(Draw {
         _nested: (),
+        lyric_cell: None,
         local_paint_keys: None,
         ancestry: Default::default(),
         clock_start: None,

@@ -17,14 +17,15 @@ const CONTEXT: &str = r#"struct KaraPaintContext {
     component: i32,
 }
 "#;
-const APPLY: &str = r#"void applyMaterials(int list,vec2 local,vec2 screen,float coverage,float time,int component,
+const APPLY: &str = r#"bool applyMaterials(int list,vec2 local,vec2 screen,float coverage,float time,int component,
                     inout vec3 ink,inout float alpha) {
-    if(list<0) return;
+    bool applied=false;
     vec4 material=vec4(ink,alpha);
     int count=refAt(list), end=list+1+count;
     for(int i=list+1;i<end;i++) {
         int effect=refAt(i);
         if(time<item(effect+1) || time>=item(effect+2)) continue;
+        applied=true;
         float t=time-item(effect+3);
         float progress=clamp(t/item(effect+4),0.,1.);
         int data=refAt(effect+5);
@@ -34,6 +35,7 @@ MATERIAL_CASES
     }
     ink=material.rgb;
     alpha=material.a;
+    return applied;
 }
 "#;
 const TRACK: &str = r#"float paintTrack(int track,float time) {
@@ -177,7 +179,7 @@ pub(super) struct Definition {
     entry: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(untagged)]
 enum Argument {
     Scalar(f32),
@@ -241,7 +243,7 @@ impl NamedInput {
     }
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Target {
     #[default]
@@ -251,9 +253,10 @@ enum Target {
     All,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(try_from = "lyric::Input")]
 pub(super) struct Clip {
+    lyric_clock: Option<[f64; 2]>,
     program: String,
     arguments: Vec<Argument>,
     start: f64,
@@ -295,6 +298,18 @@ impl Definition {
     }
 }
 impl Clip {
+    pub fn on_lyric(&self, clock: [f64; 2]) -> Rc<Self> {
+        Rc::new(Self {
+            lyric_clock: Some(clock),
+            ..self.clone()
+        })
+    }
+    pub fn is_fill(&self) -> bool {
+        matches!(self.target, Target::Fill)
+    }
+    pub fn is_fragment_mask(&self) -> bool {
+        matches!(self.target, Target::All) && self.start == 0. && self.duration.is_none()
+    }
     pub fn program(&self) -> &str {
         &self.program
     }
@@ -510,7 +525,8 @@ impl<'a> Library<'a> {
             ) {
                 continue;
             }
-            let start = life[0] + clip.start;
+            let origin = clip.lyric_clock.map_or(life[0], |span| span[0]);
+            let start = origin + clip.start;
             if clip.duration.is_some_and(|v| v <= 0.) {
                 return Err("material duration must be positive".into());
             }
@@ -520,11 +536,14 @@ impl<'a> Library<'a> {
             if lo.max(clock[0]) >= hi.min(clock[1]) || (lo as f32) == hi as f32 {
                 continue;
             }
-            let key = (Rc::as_ptr(clip), life[0].to_bits(), end.to_bits());
+            let key = (Rc::as_ptr(clip), origin.to_bits(), end.to_bits());
             if let Some(call) = self.bound.get(&key) {
                 out.extend_from_slice(&call.bytes);
             } else {
-                let bytes = self.bind(clip, life[0], [lo, hi, start, end - start], paint_keys)?;
+                let duration = clip.duration.unwrap_or_else(|| {
+                    clip.lyric_clock.map_or(end - start, |span| span[1] - span[0])
+                });
+                let bytes = self.bind(clip, origin, [lo, hi, start, duration], paint_keys)?;
                 out.extend_from_slice(&bytes);
                 self.bound.insert(
                     key,

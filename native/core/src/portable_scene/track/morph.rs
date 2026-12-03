@@ -265,6 +265,7 @@ impl Glyph {
             transform: crate::portable_scene::identity(),
             opacity: 1.,
             _nested: (),
+            lyric_cell: None,
             local_paint_keys: None,
             ancestry: Default::default(),
             layer_refs: None,

@@ -154,7 +154,7 @@ pub(super) struct Layer {
 }
 
 // Saved layers can share a local pose and an independently captured schedule.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Definition {
     base: Option<Pose>,
@@ -294,6 +294,34 @@ pub(super) fn definitions(
 }
 
 impl Layer {
+    pub(super) fn at_lyric(motion: &super::Motion, clock: [f64; 2]) -> Result<Vec<Rc<Self>>> {
+        match motion.clone() {
+            super::Motion::DeclaredLayers { layers } => {
+                let mut resolved = definitions(layers, &[])?;
+                for layer in &mut resolved {
+                    for call in Rc::make_mut(&mut Rc::make_mut(layer).calls) {
+                        call.start += clock[0];
+                        for (time, _) in &mut call.samples {
+                            *time += clock[0];
+                        }
+                    }
+                }
+                Ok(resolved)
+            }
+            super::Motion::Glyph { effect, start, duration, parameters } => {
+                let mut layers = Vec::new();
+                let shader = super::Motion::Glyph {
+                    effect,
+                    start: Some(clock[0] + start.unwrap_or(0.)),
+                    duration: Some(duration.unwrap_or(clock[1] - clock[0])),
+                    parameters,
+                };
+                Self::append_motion(super::identity(), 1., clock, Some(shader), &mut layers)?;
+                Ok(layers)
+            }
+            _ => Err("lyric effects require a keyframe or shader motion"),
+        }
+    }
     pub(super) fn writes_colors(&self) -> bool {
         self.calls
             .iter()
@@ -693,6 +721,65 @@ impl Call {
 // Catalog geometry can bound a composed draw when one local basis moves
 // over the current interval. Unsupported compositions retain full-canvas coverage.
 pub(super) fn envelope(
+    layers: &[Rc<Layer>],
+    draw: &Draw,
+    time: f64,
+    modules: &std::collections::BTreeMap<String, super::MotionProgram>,
+) -> std::result::Result<Vec<u8>, super::Error> {
+    // Fragment keyframes move in glyph space while the existing lyric layers can
+    // still pulse or slide. Bound the two transforms in their respective spaces.
+    if let Some((local, parents)) = layers.split_last().filter(|_| draw.lyric_cell.is_some()) {
+        if let Some((centers, scale)) = keyframe_bounds(local) {
+            let outer = layer_envelope(parents, draw, time, modules)?;
+            if !outer.is_empty() {
+                return Ok(crate::coverage::keyframes(&outer, centers, scale));
+            }
+        }
+    }
+    layer_envelope(layers, draw, time, modules)
+}
+
+fn keyframe_bounds(layer: &Layer) -> Option<([f64; 4], f64)> {
+    let [x, y] = layer.base.position;
+    let mut centers = [x, y, x, y];
+    let mut scale = layer.base.scale[0].abs().max(layer.base.scale[1].abs());
+    if layer.calls.is_empty() || layer.base.skew != [0.; 2] {
+        return None;
+    }
+    // Motion.keyframes writes position, scale, rotation and alpha together.
+    // Each interpolation stays between its endpoints, including a captured start.
+    let mut include = |x: f64, y: f64, sx: f64, sy: f64| {
+        centers[0] = centers[0].min(x);
+        centers[1] = centers[1].min(y);
+        centers[2] = centers[2].max(x);
+        centers[3] = centers[3].max(y);
+        scale = scale.max(sx.abs()).max(sy.abs());
+    };
+    for call in layer.calls.iter() {
+        let &[x, y, sx, sy, _, _] = call.parameters.as_slice() else {
+            return None;
+        };
+        if call.effect != "Tween"
+            || call.channels != (POSITION | SCALE | channels::ROTATION | OPACITY)
+            || !call.samples.is_empty()
+            || call.progress_offset < 0.
+            || call.progress_scale < 0.
+            || call.progress_offset + call.progress_scale > 1.
+        {
+            return None;
+        }
+        if let Some(pose) = &call.captured {
+            if pose.skew != [0.; 2] {
+                return None;
+            }
+            include(pose.position[0], pose.position[1], pose.scale[0], pose.scale[1]);
+        }
+        include(x, y, sx, sy);
+    }
+    Some((centers, scale))
+}
+
+fn layer_envelope(
     layers: &[Rc<Layer>],
     draw: &Draw,
     time: f64,

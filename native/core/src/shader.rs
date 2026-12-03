@@ -21,11 +21,11 @@ const APPLY_PAINT: &str = "
             }
         ";
 const APPLY_MATERIALS: &str = "
-            int materialList=refAt(p+11);
+            int materialList=refAt((bandSlot>=0 ? refAt(plane+1) : p)+11);
             if(materialList>=0 && coverage>0.) {
                 float opacity=a/coverage;
-                applyMaterials(materialList,local,screen,coverage,time,kind,ink,opacity);
-                a=coverage*clamp(opacity,0.,1.);
+                if(applyMaterials(materialList,local,screen,coverage,time,kind,ink,opacity))
+                    a=coverage*clamp(opacity,0.,1.);
             }
 ";
 

@@ -497,3 +497,104 @@ def test_row_morph_protects_singing_before_preview(room: float):
     assert layout["morphs"][0]["window"] == pytest.approx([3, 3 + min(0.35, room)])
     with scene.prepare() as prepared:
         assert prepared.export_hook(start=2.8, end=3.5)
+
+
+def test_phrase_selection_reports_ambiguous_missing_and_partial_readings():
+    from dataclasses import replace
+
+    from kara_templater import LyricEffect, LyricSpan
+
+    line = LyricSource(
+        "verse",
+        1,
+        3,
+        "ABAB",
+        (
+            LyricUnit(0, 2, (LyricSegment(1, 2, "xy"),)),
+            LyricUnit(2, 4, (LyricSegment(2, 3, "zz"),)),
+        ),
+    )
+    track = Track(source=(line,), font="DejaVu Sans")
+
+    def measure(effect):
+        return Scene().add(replace(track, effects=(effect,))).layout()
+
+    effect = LyricEffect(LyricSpan.text("verse", "AB"), material=MaterialClip("tint"))
+    with pytest.raises(ValueError, match="ambiguous"):
+        measure(effect)
+    for span, message in [
+        (LyricSpan.text("verse", "Z"), "not found"),
+        (LyricSpan.text("verse", "AB", occurrence=3), "not found"),
+        (LyricSpan.text("absent", "AB"), "unknown.*line"),
+        (LyricSpan.text("verse", "A", occurrence=2), "shared reading"),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            measure(replace(effect, span=span))
+    assert (
+        measure(replace(effect, span=LyricSpan.text("verse", "AB", occurrence=2)))
+        == Scene().add(track).layout()
+    )
+
+
+def test_phrase_selects_whole_shaped_clusters_across_untimed_spaces():
+    from kara_templater import LyricEffect, LyricSpan
+
+    line = LyricSource(
+        "verse",
+        1,
+        3,
+        "A\u0301 B",
+        (
+            LyricUnit(0, 2, (LyricSegment(1, 2),)),
+            LyricUnit(2, 3, (LyricSegment(2, 2),)),
+            LyricUnit(3, 4, (LyricSegment(2, 3),)),
+        ),
+    )
+
+    def measure(phrase):
+        effect = LyricEffect(
+            LyricSpan.text(line.id, phrase),
+            motion=Motion((Keyframe(0), Keyframe(1, x=5))),
+        )
+        return (
+            Scene()
+            .add(Track(source=(line,), font="DejaVu Sans", effects=(effect,)))
+            .layout()
+        )
+
+    with pytest.raises(ValueError, match="splits a shaped cluster"):
+        measure("A")
+    assert (
+        measure(line.text)
+        == Scene().add(Track(source=(line,), font="DejaVu Sans")).layout()
+    )
+
+
+def test_rotating_lyric_fragments_fit_the_frame_work_budget():
+    from kara_templater import LyricEffect, LyricFragment, LyricSpan
+
+    text = "ABCDEFGH"
+    source = LyricSource(
+        "row", 1, 3, text, (LyricUnit(0, len(text), (LyricSegment(1, 3),)),)
+    )
+    fragments = tuple(
+        LyricFragment(
+            MaterialClip("strip", target="all", arguments=(float(i),)),
+            Motion((Keyframe(0), Keyframe(1, x=5 * i, rotation=8 * i, opacity=0))),
+        )
+        for i in range(6)
+    )
+    effect = LyricEffect(LyricSpan.text("row", text), fragments=fragments)
+    scene = Scene().add(Track(source=(source,), size=90, effects=(effect,)))
+    scene.register_material(
+        ShaderPaint(
+            "strip",
+            """
+        fn shade(v: vec4<f32>, ctx: KaraPaintContext, n: f32) -> vec4<f32> {
+            let strip = clamp(floor(ctx.local.x / 15.0), 0.0, 5.0);
+            return vec4<f32>(v.rgb, select(0.0, v.a, strip == n));
+        }
+    """,
+        )
+    )
+    assert b"//!HOOK MAIN" in scene.compile_hook()

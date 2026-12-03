@@ -418,3 +418,112 @@ def test_sung_accent_selects_independent_body_and_ruby_ranges(tmp_path: Path):
     assert [c["text"] for c in cells] == ["A", "B", "a", "b"]
     assert all(colored_pixels(frames[3], c) == 0 for c in cells)
     assert [colored_pixels(frames[24], c) > 10 for c in cells] == [True, False, False, True]
+
+
+def test_phrase_material_and_fragment_motion_preserve_unselected_ink(tmp_path: Path):
+    from kara_templater import LyricEffect, LyricFragment, LyricSpan
+
+    line = LyricSource(
+        "lead",
+        0.5,
+        2,
+        "A   B",
+        (
+            LyricUnit(0, 1, (LyricSegment(0.5, 1, "a"),)),
+            LyricUnit(1, 5, (LyricSegment(1, 2),)),
+        ),
+    )
+    track = Track(
+        source=(line,),
+        size=60,
+        font="DejaVu Sans",
+        rows=1,
+        highlight=WipeHighlight(Color.hex("#85cff0"), feather=5),
+    )
+    span = LyricSpan.text("lead", "A")
+    tint = ShaderPaint(
+        "tint",
+        "fn shade(v:vec4<f32>, c:KaraPaintContext)->vec4<f32>{return vec4<f32>(1.,c.progress,0.,v.a);}",
+    )
+    mask = ShaderPaint(
+        "half",
+        """fn shade(v: vec4<f32>, c: KaraPaintContext, side: f32) -> vec4<f32> {
+        return vec4<f32>(v.rgb, v.a * select(0., 1., (c.local.x < 20.) == (side < 0.)));
+    }""",
+    )
+    pieces = tuple(
+        LyricFragment(
+            MaterialClip("half", arguments=(side,), target="all"),
+            Motion((Keyframe(0), Keyframe(0.4, x=side * 14, y=-16))),
+        )
+        for side in (-1.0, 1.0)
+    )
+
+    def render(name, *effects):
+        scene = Scene(width=W, height=H, fps=8).add(replace(track, effects=effects))
+        scene.register_material(tint)
+        scene.register_material(mask)
+        path = tmp_path / (name + ".hook")
+        scene.export(path)
+        return _render_frames(path, fps=8, count=11)
+
+    plain = render("plain")
+    colored = render("colored", LyricEffect(span, material=MaterialClip("tint")))
+    shards = render(
+        "pieces", LyricEffect(span, material=MaterialClip("tint"), fragments=pieces)
+    )
+    assert plain[2] == colored[2] == shards[2]
+    assert _diff_pixels(plain[6], colored[6]) > 100
+    assert _diff_pixels(colored[7], shards[7]) > 100
+    # Only A and its reading are selected. Locate B from the track layout.
+    row = cast(Any, Scene(width=W, height=H).add(track).layout())["tracks"][0]["lines"][
+        0
+    ]
+    glyph = row["layout"]["body"]["cells"][-1]
+    left = round(row["position"][0] + glyph["position"][0]) - 4
+    for y in range(H):
+        band = slice((y * W + left) * 3, ((y + 1) * W) * 3)
+        assert plain[7][band] == colored[7][band] == shards[7][band]
+
+
+def test_phrase_ruby_uses_its_segment_clock_and_compiles_the_same_in_a_window(
+    tmp_path: Path,
+):
+    from kara_templater import LyricEffect, LyricSpan
+
+    line = LyricSource(
+        "call",
+        0.5,
+        2,
+        "AB",
+        (LyricUnit(0, 2, (LyricSegment(0.5, 1, "x"), LyricSegment(1, 2, "y"))),),
+    )
+    track = Track(source=(line,), size=52, ruby_size=36, rows=1, font="DejaVu Sans")
+    effect = LyricEffect(
+        LyricSpan.text("call", "AB"), material=MaterialClip("pink"), target="ruby"
+    )
+    shader = ShaderPaint(
+        "pink",
+        """fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {
+        return vec4<f32>(1.0, 0.1 * ctx.progress, 0.6, ink.a);
+    }""",
+    )
+
+    def render(clock, start=0.0):
+        scene = Scene(width=W, height=H, fps=8).add(
+            replace(track, effects=(replace(effect, clock=clock),))
+        )
+        scene.register_material(shader)
+        hook = tmp_path / f"{clock}-{start}.hook"
+        with scene.prepare() as prepared:
+            hook.write_bytes(prepared.export_hook(start=start, end=2))
+        return _render_frames(hook, fps=8, count=9)
+
+    units = render("syllable")
+    span = render("span")
+    # During x the span clock also paints y, which has yet to start singing.
+    assert _diff_pixels(units[6], span[6]) > 50
+    # Reopening a window mid-note preserves the effect's original time and paint.
+    window = render("syllable", 0.75)
+    assert window[0] == units[6]
+    assert window[2] == units[8]

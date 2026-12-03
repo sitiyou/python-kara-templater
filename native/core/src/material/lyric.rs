@@ -129,6 +129,7 @@ impl Paint {
             program: program.into(),
             arguments,
             target,
+            lyric_clock: None,
             start: 0.,
             duration: None,
         })
@@ -162,6 +163,7 @@ impl TryFrom<Input> for Clip {
                 program: input.program.ok_or("material clip requires a program")?,
                 arguments: input.arguments.unwrap_or_default(),
                 target: Target::Fill,
+                lyric_clock: None,
                 start: 0.,
                 duration: None,
             }
