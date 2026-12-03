@@ -231,7 +231,11 @@ impl Track {
         &mut self,
         secondary: f64,
         hard: f64,
+        cue_clip_pad: f64,
     ) -> Result<(), &'static str> {
+        for preset in self.cues.values_mut() {
+            preset.reserve_wipe_paint(secondary, hard, cue_clip_pad);
+        }
         for (key, extra) in [("secondaryWidth", secondary), ("reservedBorder", hard)] {
             if extra > 0. {
                 let value = self.layout.entry(key).or_insert(json!(0.));

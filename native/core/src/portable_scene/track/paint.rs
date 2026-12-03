@@ -77,6 +77,21 @@ pub(super) struct Brush {
     pub shadow_color: u32,
 }
 impl Brush {
+    pub(super) fn appearance(self, scale_border: bool) -> super::super::shapes::Appearance {
+        super::super::shapes::Appearance {
+            face_opacity: None,
+            side: None,
+            filled: self.filled,
+            solid_backing: false,
+            color: self.color,
+            border: self.border,
+            scale_border,
+            blur: self.blur,
+            outline_color: self.outline_color,
+            shadow: self.shadow,
+            shadow_color: self.shadow_color,
+        }
+    }
     fn glow(self, glow: Option<Glow>) -> Self {
         let g = glow.unwrap_or_default();
         Self {

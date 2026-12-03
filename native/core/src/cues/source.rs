@@ -65,13 +65,15 @@ pub(crate) struct Part {
 pub(crate) struct Cue {
     pub(crate) id: String,
     pub position: Point,
-    size: Point,
+    pub size: Point,
     pub attached: bool,
     pub inline: bool,
     pub lifetime: Point,
     pub countdown_start: f64,
     pub parts: Vec<Part>,
     pub border: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after_border: Option<f64>,
     pub rounded: bool,
     pub flashes: Vec<(f64, f64, f64, bool)>,
     pub before: Option<u32>,
@@ -118,6 +120,14 @@ impl Binding {
 }
 
 impl Preset {
+    pub(crate) fn reserve_wipe_paint(&mut self, rim: f64, hard_glow: f64, clip_pad: f64) {
+        if let Factory::Wipe(wipe) = &mut self.factory {
+            wipe.rim = rim;
+            wipe.hard_glow = hard_glow;
+            wipe.clip_pad = clip_pad;
+        }
+    }
+
     fn create(
         &self,
         id: &str,
@@ -136,6 +146,7 @@ impl Preset {
             inline: false,
             parts: Vec::new(),
             border: 0.,
+            after_border: None,
             rounded: false,
             flashes: Vec::new(),
             releases: Vec::new(),
@@ -149,7 +160,9 @@ impl Preset {
             Factory::Bars(mut bars) => {
                 bars.host_size = Some(style.size);
                 bars.steps = clock.steps;
-                let p = bars.plan()?;
+                let scale = bars.height.unwrap_or(style.size) / style.size;
+                let p = bars.plan(style.border * scale)?;
+                cue.shadow_scale = scale;
                 cue.size = p.size;
                 cue.border = p.border;
                 for [x, y, w, h, end] in p.bars {
@@ -193,6 +206,8 @@ impl Preset {
                 }
                 let plan = text::Input { metrics, steps }.plan()?;
                 cue.size = plan.size;
+                cue.shadow_scale = size / style.size;
+                cue.border = style.border * cue.shadow_scale;
                 for (label, [x, start, end]) in labels.into_iter().zip(plan.labels) {
                     cue.parts.push(Part {
                         rect: [x, 0., 0., 0.],
@@ -249,6 +264,8 @@ impl Preset {
                 cue.size = plan.size;
                 cue.ink_center_y = Some(plan.ink_center_y);
                 cue.border = plan.borders[0];
+                cue.after_border = (plan.borders[1] != cue.border).then_some(plan.borders[1]);
+                cue.shadow_scale = size / style.size;
                 for item in plan.icons {
                     for (role, clip) in item.clips.into_iter().enumerate() {
                         cue.parts.push(Part {

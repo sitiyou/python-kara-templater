@@ -246,20 +246,7 @@ impl Role {
                         },
                         |path| Source::Guide(path.clone()),
                     ),
-                    paint: super::shapes::Appearance {
-                        face_opacity: None,
-                        side: None,
-                        filled: brush.filled,
-                        solid_backing: false,
-                        color: brush.color,
-                        border: brush.border,
-                        scale_border: line.transitions.scale_border,
-                        blur: brush.blur,
-                        outline_color: brush.outline_color,
-                        shadow: brush.shadow,
-                        shadow_color: brush.shadow_color,
-                    }
-                    .into(),
+                    paint: brush.appearance(line.transitions.scale_border).into(),
                 }
                 .into(),
             ),
@@ -574,17 +561,14 @@ impl Output {
         for line in &plan.lines {
             for cue in &line.cue_plan.cues {
                 stop = stop.max(cue.lifetime[1]);
-                cues::append(
-                    line,
-                    cue,
-                    &body.fonts,
-                    self.color,
-                    after.unwrap_or(self.color),
-                    self.outline_color,
-                    self.shadow,
-                    self.shadow_color,
-                    &mut draws,
-                )?;
+                for (index, (role, _)) in layers.iter().enumerate() {
+                    let face = index + 1 == layers.len();
+                    cues::append(
+                        line, cue, role, face,
+                        [self.gradient.as_ref(), self.after_gradient.as_ref()],
+                        &mut draws,
+                    )?;
+                }
             }
         }
         for link in &row_links {
@@ -695,6 +679,13 @@ impl Input {
         {
             return Err("invalid secondary outline width or glow".into());
         }
+        let shadow_extent = self.output.shadow[0].abs().max(self.output.shadow[1].abs());
+        let cue_clip_pad = glows
+            .iter()
+            .flatten()
+            .filter(|g| g.opacity > 0.)
+            .map(|g| g.border + 4. * g.blur)
+            .fold(4. * self.output.blur + shadow_extent, f64::max);
         self.track.reserve_strokes(
             rims.iter().flatten().map(|r| r.width).fold(0., f64::max),
             glows
@@ -703,6 +694,7 @@ impl Input {
                 .filter(|g| g.blur == 0. && g.opacity > 0.)
                 .map(|g| g.border)
                 .fold(0., f64::max),
+            cue_clip_pad,
         )?;
         let wipe = match &mut self.output.highlight {
             Some(Highlight::Wipe(w)) => {

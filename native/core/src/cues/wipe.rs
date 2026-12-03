@@ -29,6 +29,12 @@ pub(super) struct Wipe {
     pub host_size: Option<f64>,
     pub host_border: Option<f64>,
     borders: Option<Point>,
+    #[serde(skip)]
+    pub(super) rim: f64,
+    #[serde(skip)]
+    pub(super) hard_glow: f64,
+    #[serde(skip)]
+    pub(super) clip_pad: f64,
     ink: Option<Rect>,
     count: Option<usize>,
     spacing: Option<f64>,
@@ -112,14 +118,15 @@ impl Wipe {
             return Err("negative cue border");
         }
         let [ix, iy, iw, ih] = ink;
-        let outline = borders[0].max(borders[1]);
+        let scale = size / host;
+        let outline = (borders[0].max(borders[1]) + self.rim * scale).max(self.hard_glow * scale);
         // A narrow icon can already have enough space inside its nominal canvas.
         // An explicit spacing is the authored gap between canvases (including zero).
         let pitch = self
             .spacing
             .map_or_else(|| size.max(iw + 2. * outline + size / 8.), |gap| size + gap);
         let width = size + (count - 1) as f64 * pitch;
-        let pad = outline + 1.;
+        let pad = outline + self.clip_pad * scale + 1.;
         let side = if count > 1 {
             pad.max((pitch - size) / 2.)
         } else {

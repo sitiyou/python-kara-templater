@@ -2,9 +2,6 @@
 use super::{Point, Result};
 use serde::{Deserialize, Serialize};
 
-fn two() -> f64 {
-    2.
-}
 fn three() -> f64 {
     3.
 }
@@ -25,9 +22,8 @@ pub(super) struct Bars {
     pub(super) steps: Vec<f64>,
     pub(super) host_size: Option<f64>,
     width: Option<f64>,
-    height: Option<f64>,
-    #[serde(default = "two")]
-    pub(super) border: f64,
+    pub(super) height: Option<f64>,
+    pub(super) border: Option<f64>,
     #[serde(default)]
     right_to_left: bool,
 }
@@ -38,17 +34,21 @@ pub(super) struct BarPlan {
     pub(super) bars: Vec<[f64; 5]>,
 }
 impl Bars {
-    pub(super) fn plan(&self) -> Result<BarPlan> {
+    pub(super) fn plan(&self, inherited_border: f64) -> Result<BarPlan> {
         let height = self.height.or(self.host_size).unwrap_or(48.);
         let width = self.width.unwrap_or(height * 1.5);
-        if width <= 0. || height <= 0. || self.border < 0. {
+        if width <= 0. || height <= 0. || self.border.is_some_and(|v| v < 0.) {
             return Err("rectangle dimensions must be positive and border nonnegative");
         }
         if self.steps.len() < 2 || self.steps.windows(2).any(|w| w[1] <= w[0]) {
             return Err("invalid countdown step times");
         }
         let count = self.steps.len() - 1;
-        let border = self.border.min(width / 4.).min(height / 4.);
+        let border = self
+            .border
+            .unwrap_or(inherited_border)
+            .min(width / 4.)
+            .min(height / 4.);
         let inner = width - 2. * border;
         let bar = if count == 1 {
             inner

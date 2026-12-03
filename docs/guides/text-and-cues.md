@@ -42,6 +42,8 @@ Use `"below"` for the lower edge. The layout measures the body and readings unde
 
 Signal lamps, wipe icons and the tallest volume column default to the body font size (`sizeRatio: 1.0`). Set `sizeRatio` to scale them with the lyrics. For a fixed size in pixels, use `size` for lamps and icons or `height` for volume columns. Text countdowns inherit the body font size unless you set `fontSize`. Compare all three placements in the `cue-placement` [component example](../examples/component-coverage.md).
 
+All five built-in cues inherit the body fill, outline, secondary outline, shadow, blur, glow and track-wide gradients. Their strokes and shadows scale with the cue size. Wipes use the corresponding waiting and sung paint on each side of the sweep. Set `before`, `after` or `outlineColor` in the cue preset to override that color.
+
 ### Choose a cue
 
 Set the preset’s `type` to one of the following values. Use `size` for a lamp, `fontSize` for a label and `height` for a column in script pixels.

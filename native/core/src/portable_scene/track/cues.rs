@@ -1,20 +1,16 @@
 //! Draw count-ins, sharing the authored marker's flash and reservation clocks.
-use super::{Draw, Shape, Source, TrackLine};
+use super::{gradient::Settings, Draw, Role, Shape, Source, TrackLine};
 use crate::{
     cues::source::{Cue, Symbol},
     portable_scene::{layers::Layer, Motion},
 };
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn append(
     line: &TrackLine,
     cue: &Cue,
-    fonts: &[usize],
-    before: u32,
-    after: u32,
-    outline: u32,
-    shadow: [f64; 2],
-    shadow_color: u32,
+    role: &Role,
+    face: bool,
+    gradients: [Option<&Settings>; 2],
     draws: &mut Vec<Draw>,
 ) -> Result<(), &'static str> {
     let [x, y] = if cue.attached {
@@ -34,11 +30,40 @@ pub(super) fn append(
     );
     for part in &cue.parts {
         let [px, py, w, h] = part.rect;
-        let color = if part.after {
-            cue.after.unwrap_or(after)
+        let sung = part.after && role.after.is_some();
+        let mut brush = if sung { role.after.unwrap() } else { role.base };
+        if brush.opacity == 0. || (!face && matches!(part.symbol, Symbol::Shine(..))) {
+            continue;
+        }
+        let color = if part.after { cue.after } else { cue.before };
+        let scale = cue.shadow_scale;
+        let border = if part.after {
+            cue.after_border.unwrap_or(cue.border)
         } else {
-            cue.before.unwrap_or(before)
+            cue.border
         };
+        brush.border = if face {
+            border
+        } else if !brush.filled {
+            border + (brush.border - role.style.border) * scale
+        } else {
+            brush.border * scale
+        };
+        brush.blur *= scale;
+        brush.shadow = brush.shadow.map(|v| v * scale);
+        let mut gradient = None;
+        if face {
+            brush.color = color.unwrap_or(brush.color);
+            brush.outline_color = cue.outline_color.unwrap_or(brush.outline_color);
+            gradient = gradients[usize::from(sung)].and_then(|g| {
+                g.cue(
+                    cue.size,
+                    [px, py],
+                    color.is_some(),
+                    cue.outline_color.is_some(),
+                )
+            });
+        }
         let mut layers = Vec::new();
         if cue.attached {
             layers.extend(Layer::transitions(
@@ -52,31 +77,19 @@ pub(super) fn append(
         if let Some(fade) = part.fade {
             layers.push(Layer::lamp_exit(part.lifetime[1], fade));
         }
-        let (source, color, opacity, border, shadow_scale) = match &part.symbol {
-            Symbol::Bar => (
-                Source::Rectangle {
-                    rectangle: [w, h],
-                    rounded: cue.rounded,
-                },
-                color,
-                1.,
-                cue.border,
-                cue.shadow_scale,
-            ),
-            Symbol::Icon(icon) => (
-                Source::Icon {
-                    icon: icon.clone(),
-                    size: w,
-                },
-                color,
-                1.,
-                cue.border,
-                cue.shadow_scale,
-            ),
+        let source = match &part.symbol {
+            Symbol::Bar => Source::Rectangle {
+                rectangle: [w, h],
+                rounded: cue.rounded,
+            },
+            Symbol::Icon(icon) => Source::Icon {
+                icon: icon.clone(),
+                size: w,
+            },
             Symbol::Label(text, size, indices) => {
                 let stack = indices.as_ref().map_or_else(
-                    || fonts.to_vec(),
-                    |ids| ids.iter().map(|&i| fonts[i]).collect(),
+                    || role.fonts.clone(),
+                    |ids| ids.iter().map(|&i| role.fonts[i]).collect(),
                 );
                 let text = super::super::shapes::Text {
                     value: text.clone(),
@@ -86,15 +99,21 @@ pub(super) fn append(
                     alignment: 7,
                     scale_x: 100.,
                     scale_y: 100.,
-                    bold: false,
-                    italic: false,
+                    bold: role.style.bold,
+                    italic: role.style.italic,
                     palt: false,
                     spacing: 0.,
                 };
-                (Source::Text(text), color, 1., 0., 0.)
+                Source::Text(text)
             }
             Symbol::Shine(disk, alpha) => {
-                (Source::Disk { disk: *disk }, 0xffffff00, *alpha, 0., 0.)
+                brush.color = 0xffffff00;
+                brush.opacity = *alpha;
+                brush.border = 0.;
+                brush.blur = 0.;
+                brush.shadow = [0.; 2];
+                gradient = None;
+                Source::Disk { disk: *disk }
             }
         };
         let draw = Draw {
@@ -113,7 +132,7 @@ pub(super) fn append(
             first: part.lifetime[0],
             stop: part.lifetime[1],
             transform: [1., 0., 0., 1., x + px, y + py],
-            opacity,
+            opacity: brush.opacity,
             motion: (!layers.is_empty()).then_some(Motion::Layers { layers }),
             clip: part
                 .clip
@@ -121,26 +140,13 @@ pub(super) fn append(
                 .map(crate::clips::Clip::local_keys)
                 .transpose()?
                 .map(Into::into),
-            gradient: None,
+            gradient,
             materials: Vec::new(),
             planes: Vec::new(),
             shape: Some(
                 Shape {
                     source,
-                    paint: super::super::shapes::Appearance {
-                        face_opacity: None,
-                        filled: true,
-                        solid_backing: false,
-                        color,
-                        border,
-                        scale_border: false,
-                        blur: 0.,
-                        outline_color: cue.outline_color.unwrap_or(outline),
-                        shadow: shadow.map(|v| v * shadow_scale),
-                        shadow_color,
-                        side: None,
-                    }
-                    .into(),
+                    paint: brush.appearance(line.transitions.scale_border).into(),
                 }
                 .into(),
             ),

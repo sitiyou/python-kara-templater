@@ -47,6 +47,38 @@ impl Settings {
         Ok(())
     }
 
+    fn ramp(&self, left: f64, width: f64) -> Vec<(f64, [u8; 3])> {
+        self.colors
+            .iter()
+            .enumerate()
+            .map(|(i, &color)| {
+                let offset = self.positions.as_ref().map_or_else(
+                    || width * i as f64 / (self.colors.len() - 1) as f64,
+                    |p| width * p[i],
+                );
+                (left + offset, color)
+            })
+            .collect()
+    }
+
+    pub(super) fn cue(
+        &self,
+        size: [f64; 2],
+        offset: [f64; 2],
+        fill_override: bool,
+        outline_override: bool,
+    ) -> Option<Gradient> {
+        if self.units.is_some() {
+            return None;
+        }
+        let axis = usize::from(self.axis == Axis::Y);
+        let ramp = || self.ramp(-offset[axis], size[axis]);
+        let fill = !fill_override && !matches!(self.channel, Channel::Outline);
+        let outline = !outline_override && !matches!(self.channel, Channel::Fill);
+        (size[axis] > 0. && (fill || outline))
+            .then(|| Gradient::local(self.axis, fill.then(ramp), outline.then(ramp)))
+    }
+
     fn gradient(
         &self,
         cell: &PlacedCell,
@@ -64,18 +96,7 @@ impl Settings {
         if width <= 0. {
             return Err("lyric gradient needs a positive measured extent".into());
         }
-        let ramp: Vec<_> = self
-            .colors
-            .iter()
-            .enumerate()
-            .map(|(i, &color)| {
-                let offset = self.positions.as_ref().map_or_else(
-                    || width * i as f64 / (self.colors.len() - 1) as f64,
-                    |p| width * p[i],
-                );
-                (left + offset, color)
-            })
-            .collect();
+        let ramp = self.ramp(left, width);
         let local_fill = || {
             if matches!(self.axis, Axis::X) {
                 let [x, _, w, _] = cell.ink.unwrap_or(cell.bounds);

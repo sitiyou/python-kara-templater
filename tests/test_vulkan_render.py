@@ -17,6 +17,7 @@ from kara_templater import (
     Gradient,
     Group,
     Keyframe,
+    LyricCue,
     LyricSegment,
     LyricSource,
     LyricUnit,
@@ -117,6 +118,32 @@ pytestmark = pytest.mark.skipif(
     not _vulkan_libplacebo_available(),
     reason="FFmpeg with Vulkan libplacebo filter is unavailable",
 )
+
+
+def test_count_ins_render_the_body_secondary_outline_on_all_five_presets(tmp_path: Path):
+    kinds = ("wipe", "signal", "volume", "bars", "text")
+    line = LyricSource(
+        "lead", 3, 4, "A", (LyricUnit(0, 1, (LyricSegment(3, 4),)),),
+        cues=tuple(LyricCue(kind, kind) for kind in kinds),
+    )
+    track = Track(
+        source=(line,), size=34, font="sans-serif", border=2,
+        secondary_outline=SecondaryOutline(width=5, color=Color.hex("#00ff00")),
+        cues={kind: {"type": kind, "steps": 1, "position": [40 + i * 110, 55]}
+              for i, kind in enumerate(kinds)},
+    )
+    hook = tmp_path / "count-ins.hook"
+    Scene(width=W, height=H).add(track).export(hook)
+    frame = _render_frames(hook, count=1)[0]
+    for i, kind in enumerate(kinds):
+        left = 30 + i * 110
+        green_pixels = 0
+        for y in range(40, 110):
+            for x in range(left, left + 88):
+                offset = (y * W + x) * 3
+                r, g, b = frame[offset:offset + 3]
+                green_pixels += g > max(r, b) + 80
+        assert green_pixels > 30, kind
 
 
 def test_default_scene_fps_renders_and_animates_in_vulkan(tmp_path: Path):

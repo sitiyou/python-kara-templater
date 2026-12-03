@@ -42,6 +42,8 @@ lead = Track(source=(marked,), cues={
 
 每盏指示灯、每个扫色图标和最高的音量柱默认都取正文字号（`sizeRatio: 1.0`）。调整 `sizeRatio` 可让它们按比例跟随正文字号。要固定像素大小，指示灯和图标用 `size`，音量柱用 `height`。文字倒数默认继承正文字号，可用 `fontSize` 调整。在[组件库示例](../examples/component-coverage.md)中用 `cue-placement` 对照三种摆位。
 
+五种内置导唱符默认沿用正文的填充、描边、二重描边、阴影、模糊、辉光和整轨渐变。描边和阴影随导唱符尺寸缩放。扫色导唱符的两侧分别使用正文的待唱和已唱样式。需要单独指定颜色时，在导唱预设中设置 `before`、`after` 或 `outlineColor`。
+
 ### 选择倒数形式
 
 在预设的 `type` 中选用下列值。灯的 `size`、文字的 `fontSize`、柱条的 `height` 都以脚本像素计。
