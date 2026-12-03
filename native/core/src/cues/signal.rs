@@ -17,11 +17,10 @@ fn brightness() -> f64 {
     0.6
 }
 #[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Signal {
-    #[serde(default)]
+    #[serde(skip)]
     pub steps: Vec<f64>,
-    pub lifetime: Option<Point>,
     size: Option<f64>,
     #[serde(default = "super::default_size_ratio")]
     size_ratio: f64,
@@ -34,7 +33,6 @@ pub(super) struct Signal {
     direction: Direction,
     #[serde(default)]
     spacing: f64,
-    countdown: Option<f64>,
     #[serde(default = "transition")]
     transition: f64,
     #[serde(default = "brightness")]
@@ -67,7 +65,6 @@ impl Signal {
             || self.spacing < 0.
             || !(0. ..=1.).contains(&self.transition)
             || !(0. ..=1.).contains(&self.edge_brightness)
-            || self.countdown.is_some_and(|v| v <= 0.)
         {
             return Err("invalid signal cue timing or dimensions");
         }
@@ -91,18 +88,6 @@ impl Signal {
         }
         .filter(|_| self.edge_brightness > 0.)
         .map(|v| v.map(|x| x * size));
-        let [first, end] = self
-            .lifetime
-            .unwrap_or([self.steps[0], *self.steps.last().unwrap()]);
-        let duration = end - first;
-        if first < 0. || duration <= 0. {
-            return Err("invalid signal cue lifetime");
-        }
-        let time = |t| {
-            self.countdown
-                .filter(|&d| d < duration)
-                .map_or(t, |d| end - (end - t) * d / duration)
-        };
         let count = self.steps.len() - 1;
         let pitch = size * 1.5 + self.spacing;
         let lamps = self
@@ -114,7 +99,7 @@ impl Signal {
                     Direction::LeftToRight => i,
                     Direction::RightToLeft => count - 1 - i,
                 };
-                let (start, stop) = (time(w[0]), time(w[1]));
+                let [start, stop] = [w[0], w[1]];
                 [
                     slot as f64 * pitch,
                     start,

@@ -69,6 +69,7 @@ pub(crate) struct Cue {
     pub attached: bool,
     pub inline: bool,
     pub lifetime: Point,
+    pub countdown_start: f64,
     pub parts: Vec<Part>,
     pub border: f64,
     pub rounded: bool,
@@ -89,36 +90,45 @@ pub(crate) struct Binding {
     pub lyric_width: Option<f64>,
 }
 impl Binding {
+    /// Hold each initially visible part at its first state until the countdown starts.
+    pub(crate) fn preview_from(&mut self, display_start: f64) -> bool {
+        let mut changed = false;
+        for cue in &mut self.cues {
+            let previous = cue.lifetime[0];
+            let start = display_start.min(cue.countdown_start).max(0.);
+            if previous == start {
+                continue;
+            }
+            for part in cue.parts.iter_mut().filter(|p| p.lifetime[0] == previous) {
+                part.lifetime[0] = start;
+                if let Some(keys) = &mut part.clip {
+                    for (time, _) in keys {
+                        *time += previous - start;
+                    }
+                }
+            }
+            cue.lifetime[0] = start;
+            changed = true;
+        }
+        changed
+    }
     pub fn empty(&self) -> bool {
         self.cues.is_empty()
     }
 }
 
 impl Preset {
-    pub(crate) fn lead(&self, bpm: Option<f64>) -> Result<f64, &'static str> {
-        self.timing(bpm, None).map(|clock| clock.lead)
-    }
-    fn timing(&self, bpm: Option<f64>, trigger: Option<f64>) -> Result<ClockPlan, &'static str> {
-        let mut clock = self.clock.clone();
-        clock.bpm = bpm.or(clock.bpm);
-        clock.trigger = trigger.map(|t| clock.trigger.unwrap_or(t));
-        if let Factory::Volume(v) = &self.factory {
-            clock.volume = Some([v.flashes as f64, v.flash_ratio]);
-        }
-        clock.plan()
-    }
     fn create(
         &self,
         id: &str,
         style: &Style,
         fonts: &[&crate::font::Font],
-        trigger: f64,
-        bpm: Option<f64>,
+        clock: ClockPlan,
     ) -> Result<Cue, String> {
-        let clock = self.timing(bpm, Some(trigger))?;
-        let lifetime = clock.lifetime.unwrap();
+        let lifetime = clock.lifetime;
         let mut cue = Cue {
             id: id.into(),
+            countdown_start: lifetime[0],
             lifetime,
             position: self.position,
             size: [0.; 2],
@@ -138,7 +148,7 @@ impl Preset {
         match self.factory.clone() {
             Factory::Bars(mut bars) => {
                 bars.host_size = Some(style.size);
-                bars.steps = clock.steps.unwrap();
+                bars.steps = clock.steps;
                 let p = bars.plan()?;
                 cue.size = p.size;
                 cue.border = p.border;
@@ -169,7 +179,11 @@ impl Preset {
                     return Err("empty countdown font stack".into());
                 }
                 let mut metrics = Vec::new();
-                for label in &text.labels {
+                let steps = clock.steps;
+                let labels = text
+                    .labels
+                    .unwrap_or_else(|| (1..steps.len()).rev().map(|n| n.to_string()).collect());
+                for label in &labels {
                     if label.contains(['\r', '\0']) {
                         return Err("countdown labels cannot contain CR or NUL".into());
                     }
@@ -177,13 +191,9 @@ impl Preset {
                         .ok_or("font stack does not cover countdown label")?;
                     metrics.push([m[0], m[1]]);
                 }
-                let plan = text::Input {
-                    metrics,
-                    steps: clock.steps.unwrap(),
-                }
-                .plan()?;
+                let plan = text::Input { metrics, steps }.plan()?;
                 cue.size = plan.size;
-                for (label, [x, start, end]) in text.labels.into_iter().zip(plan.labels) {
+                for (label, [x, start, end]) in labels.into_iter().zip(plan.labels) {
                     cue.parts.push(Part {
                         rect: [x, 0., 0., 0.],
                         lifetime: [start, end],
@@ -197,8 +207,7 @@ impl Preset {
             Factory::Signal(mut signal) => {
                 signal.host_size = Some(style.size);
                 signal.host_border = Some(style.border);
-                signal.steps = clock.steps.unwrap();
-                signal.lifetime = Some(lifetime);
+                signal.steps = clock.steps;
                 let plan = signal.plan()?;
                 let size = plan.size[1];
                 cue.size = plan.size;
@@ -232,9 +241,9 @@ impl Preset {
             Factory::Wipe(mut wipe) => {
                 wipe.host_size = Some(style.size);
                 wipe.host_border = Some(style.border);
-                wipe.steps = clock.steps.unwrap();
+                wipe.steps = clock.steps;
                 wipe.lifetime = lifetime;
-                let plan = wipe.plan()?;
+                let plan = wipe.plan(wipe.steps.len() - 1)?;
                 let size = plan.size[1];
                 let icon = wipe.shape.as_deref().unwrap_or("circle");
                 cue.size = plan.size;
@@ -257,7 +266,7 @@ impl Preset {
                 volume.host_size = Some(style.size);
                 volume.host_border = Some(style.border);
                 volume.lifetime = lifetime;
-                let p = volume.plan()?;
+                let p = volume.plan(clock.steps.len() - 1)?;
                 cue.size = p.size;
                 cue.border = p.edge / 2.;
                 cue.rounded = true;
@@ -306,7 +315,7 @@ pub(crate) fn bind(
     layout: &mut EventLayout,
     presets: &BTreeMap<String, Preset>,
     style: &Style,
-    trigger: f64,
+    [available_from, trigger]: Point,
     bpm: Option<f64>,
     fonts: &[&crate::font::Font],
     [vertical, rtl]: [bool; 2],
@@ -335,8 +344,15 @@ pub(crate) fn bind(
         let preset = presets
             .get(name)
             .ok_or_else(|| format!("cue {id}: unknown preset {name:?}"))?;
+        let Some(clock) = preset
+            .clock
+            .plan(bpm, trigger, available_from)
+            .map_err(|e| format!("cue {id}: {e}"))?
+        else {
+            continue;
+        };
         let mut cue = preset
-            .create(id, style, fonts, trigger, bpm)
+            .create(id, style, fonts, clock)
             .map_err(|e| format!("cue {id}: {e}"))?;
         let gap = preset.gap.unwrap_or(style.size / 8.);
         let in_flow = marker[3] == "inline";
@@ -368,6 +384,9 @@ pub(crate) fn bind(
             if vertical { distance } else { 0. },
         ]));
         cues.push(cue);
+    }
+    if cues.is_empty() {
+        return Ok(Binding::default());
     }
     let plan = Layout {
         length: layout.projection.size,

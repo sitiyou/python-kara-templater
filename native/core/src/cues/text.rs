@@ -37,14 +37,10 @@ impl Input {
     }
 }
 
-fn defaults() -> Vec<String> {
-    ["3", "2", "1"].map(str::to_owned).into()
-}
 #[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Text {
-    #[serde(default = "defaults")]
-    pub labels: Vec<String>,
+    pub labels: Option<Vec<String>>,
     pub font_size: Option<f64>,
     pub fonts: Option<Vec<usize>>,
 }

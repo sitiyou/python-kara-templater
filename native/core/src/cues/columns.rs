@@ -8,12 +8,6 @@ fn two() -> f64 {
 fn three() -> f64 {
     3.
 }
-fn one() -> f64 {
-    1.
-}
-fn three_flashes() -> usize {
-    3
-}
 fn four_columns() -> usize {
     4
 }
@@ -25,9 +19,9 @@ fn quarter() -> f64 {
 }
 
 #[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Bars {
-    #[serde(default)]
+    #[serde(skip)]
     pub(super) steps: Vec<f64>,
     pub(super) host_size: Option<f64>,
     width: Option<f64>,
@@ -91,15 +85,14 @@ enum Align {
     Bottom,
 }
 #[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Volume {
-    #[serde(default)]
+    #[serde(skip)]
     pub(super) lifetime: Point,
     pub(super) host_size: Option<f64>,
     pub(super) host_border: Option<f64>,
     height: Option<f64>,
     pub(super) border: Option<f64>,
-    countdown: Option<f64>,
     #[serde(default = "super::default_size_ratio")]
     size_ratio: f64,
     #[serde(default = "quarter")]
@@ -112,10 +105,6 @@ pub(super) struct Volume {
     align: Align,
     #[serde(default = "four_columns")]
     count: usize,
-    #[serde(default = "three_flashes")]
-    pub(super) flashes: usize,
-    #[serde(default = "one")]
-    pub(super) flash_ratio: f64,
     #[serde(default = "transition")]
     transition: f64,
 }
@@ -132,7 +121,7 @@ pub(super) struct VolumePlan {
     pub(super) columns: Vec<[f64; 5]>,
 }
 impl Volume {
-    pub(super) fn plan(&self) -> Result<VolumePlan> {
+    pub(super) fn plan(&self, steps: usize) -> Result<VolumePlan> {
         let [first, end] = self.lifetime;
         let duration = end - first;
         let host = self.host_size.unwrap_or(100.);
@@ -144,31 +133,22 @@ impl Volume {
             || self.size_ratio <= 0.
             || self.column_width_ratio <= 0.
             || self.spacing < 0.
-            || self.flash_ratio < 0.
             || !(0. ..=1.).contains(&self.transition)
             || self.height.is_some_and(|v| v <= 0.)
             || self.border.is_some_and(|v| v < 0.)
-            || self.countdown.is_some_and(|v| v <= 0.)
         {
             return Err("invalid volume cue timing or dimensions");
         }
-        let active = duration.min(self.countdown.unwrap_or(duration));
-        let fill = active / (self.flashes as f64 * self.flash_ratio + 1.);
-        let cycle = fill * self.flash_ratio;
+        let fill = duration / steps as f64;
         let mut flashes = Vec::new();
-        if cycle > 0. {
-            flashes
-                .try_reserve(self.flashes.checked_mul(2).ok_or("too many cue flashes")?)
-                .map_err(|_| "too many cue flashes")?;
-            for i in 0..self.flashes {
-                let start = duration - active + cycle * i as f64;
-                if self.transition == 0. {
-                    flashes.push((start + cycle / 4., cycle / 2., 0., false));
-                } else {
-                    let fade = cycle * self.transition / (6. * 0.67);
-                    flashes.push((start + cycle / 6., fade, 0., true));
-                    flashes.push((start + cycle * 5. / 6. - fade, fade, 1., true));
-                }
+        for i in 0..steps - 1 {
+            let start = fill * i as f64;
+            if self.transition == 0. {
+                flashes.push((start + fill / 4., fill / 2., 0., false));
+            } else {
+                let fade = fill * self.transition / (6. * 0.67);
+                flashes.push((start + fill / 6., fade, 0., true));
+                flashes.push((start + fill * 5. / 6. - fade, fade, 1., true));
             }
         }
         let size = self

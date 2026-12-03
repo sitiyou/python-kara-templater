@@ -25,7 +25,13 @@ pub(super) fn append(
     } else {
         cue.position
     };
-    let motion = Layer::cue(&cue.releases, &cue.flashes, cue.lifetime[0], [1., 1.], 0.);
+    let motion = Layer::cue(
+        &cue.releases,
+        &cue.flashes,
+        cue.countdown_start,
+        [1., 1.],
+        0.,
+    );
     for part in &cue.parts {
         let [px, py, w, h] = part.rect;
         let color = if part.after {
@@ -34,7 +40,7 @@ pub(super) fn append(
             cue.before.unwrap_or(before)
         };
         let mut layers = Vec::new();
-        if cue.inline {
+        if cue.attached {
             layers.extend(Layer::transitions(
                 line.transitions.line.iter(),
                 [0.; 2],

@@ -15,84 +15,82 @@ fn default_size_ratio() -> f64 {
     1.0
 }
 
-fn thirds() -> Vec<f64> {
-    vec![0., 1. / 3., 2. / 3., 1.]
+fn three_steps() -> usize {
+    3
+}
+fn one_second() -> f64 {
+    1.0
 }
 
 #[derive(Clone, Deserialize)]
-pub(crate) struct Clock {
-    bpm: Option<f64>,
-    lead: Option<f64>,
-    duration: Option<f64>,
-    #[serde(default = "thirds")]
-    steps: Vec<f64>,
-    // Number of flashes and their duration relative to the final fill.
-    volume: Option<Point>,
-    trigger: Option<f64>,
+struct Clock {
+    #[serde(default = "three_steps")]
+    steps: usize,
+    #[serde(default = "one_second")]
+    step_duration_hint: f64,
 }
-#[derive(Serialize)]
+
 struct ClockPlan {
-    lead: f64,
-    duration: f64,
-    lifetime: Option<Point>,
-    steps: Option<Vec<f64>>,
+    lifetime: Point,
+    steps: Vec<f64>,
 }
 
 impl Clock {
-    fn plan(self) -> Result<ClockPlan> {
-        if self.bpm.is_some_and(|b| b <= 0.) {
-            return Err("cue BPM must be positive");
+    fn plan(
+        &self,
+        bpm: Option<f64>,
+        trigger: f64,
+        available_from: f64,
+    ) -> Result<Option<ClockPlan>> {
+        let count = self.steps;
+        let hint = self.step_duration_hint;
+        if count == 0 || !hint.is_finite() || hint <= 0. {
+            return Err("cue steps and step_duration_hint must be positive");
         }
-        if self.steps.first() != Some(&0.)
-            || self.steps.last() != Some(&1.)
-            || self.steps.windows(2).any(|w| w[0] >= w[1])
-        {
-            return Err("cue steps must increase strictly from 0 to 1");
-        }
-        let duration = match (self.duration, self.bpm, self.volume) {
-            (Some(duration), _, _) => duration,
-            (_, None, _) => 1.,
-            (_, Some(bpm), Some([count, ratio]))
-                if count.fract() == 0. && count >= 0. && ratio >= 0. =>
-            {
-                (1. + count * ratio) * 60. / bpm
+        let step = if let Some(bpm) = bpm {
+            if !bpm.is_finite() || bpm <= 0. {
+                return Err("cue BPM must be positive");
             }
-            (_, Some(_), Some(_)) => return Err("invalid cue flash timing"),
-            (_, Some(bpm), None) => {
-                let ticks = (240_000. / bpm).round_ties_even();
-                let ticks = if ticks >= 1800. {
-                    (ticks / 2.).floor()
-                } else {
-                    ticks
-                };
-                if ticks == 0. {
-                    return Err("cue BPM yields a step shorter than one millisecond");
-                }
-                ticks * (self.steps.len() - 1) as f64 / 1000.
+            let beat = 60. / bpm;
+            // Scaling by powers of two keeps fractional beats without rounding to milliseconds.
+            if !beat.is_finite() {
+                return Err("invalid cue beat duration");
             }
+            let mut lower = beat;
+            while lower > hint {
+                lower *= 0.5;
+            }
+            while lower * 2. <= hint {
+                lower *= 2.;
+            }
+            if hint - lower <= lower * 2. - hint {
+                lower
+            } else {
+                lower * 2.
+            }
+        } else {
+            hint
         };
-        let lead = self
-            .lead
-            .unwrap_or(if self.bpm.is_some() { duration } else { 1. });
-        if !duration.is_finite() || duration <= 0. || lead < 0. {
-            return Err("cue lead must be finite and nonnegative and duration finite and positive");
+        let duration = step * count as f64;
+        if !duration.is_finite() || duration <= 0. {
+            return Err("invalid cue duration");
         }
-        let lifetime = self.trigger.map(|t| [t - lead, t - lead + duration]);
-        if lifetime.is_some_and(|[a, b]| a < 0. || b <= a || !b.is_finite()) {
-            return Err("lifetime requires 0 <= start < end");
+        // Allow one rounding unit when decimal inputs describe an exact fit.
+        let required_end = available_from + duration;
+        if trigger < required_end.next_down() {
+            return Ok(None);
         }
-        let steps = lifetime.map(|[start, _]| {
-            self.steps
-                .iter()
-                .map(|t| start + t * duration)
-                .collect::<Vec<_>>()
-        });
-        Ok(ClockPlan {
-            lead,
-            duration,
-            lifetime,
-            steps,
-        })
+        let start = (trigger - duration).max(available_from);
+        let mut boundaries = Vec::new();
+        boundaries
+            .try_reserve_exact(count.checked_add(1).ok_or("too many cue steps")?)
+            .map_err(|_| "too many cue steps")?;
+        boundaries.extend((0..count).map(|i| start + i as f64 * step));
+        boundaries.push(trigger);
+        Ok(Some(ClockPlan {
+            lifetime: [start, trigger],
+            steps: boundaries,
+        }))
     }
 }
 
@@ -236,5 +234,3 @@ impl Layout {
         })
     }
 }
-
-

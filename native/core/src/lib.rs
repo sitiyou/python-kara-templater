@@ -14,7 +14,6 @@ mod document;
 mod draws;
 mod event_text;
 mod font;
-mod front;
 mod gradient;
 mod highlights;
 mod hook_index;

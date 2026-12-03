@@ -61,6 +61,8 @@ pub(super) fn coordinate(plans: &mut [&mut TrackLayout]) -> Result<Vec<Conflict>
     for (track, i) in changed {
         let plan = &mut plans[track];
         let l = &mut plan.lines[i];
+        l.sync_cue_preview([&plan.style, &plan.ruby_style], plan.vertical)
+            .map_err(super::Error::Message)?;
         l.transitions = l.schedule.playback(
             &l.layout,
             [&plan.style, &plan.ruby_style],

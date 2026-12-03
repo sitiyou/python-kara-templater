@@ -177,6 +177,22 @@ pub(crate) struct TrackLine {
     pub layout: source::EventLayout,
 }
 impl TrackLine {
+    pub(crate) fn sync_cue_preview(
+        &mut self,
+        styles: [&source::Style; 2],
+        vertical: bool,
+    ) -> Result<(), String> {
+        if self.cue_plan.preview_from(self.display[0]) && self.targets.is_some() {
+            self.targets = Some(crate::bindings::line::source::catalog(
+                &self.id,
+                &self.layout,
+                styles,
+                vertical,
+                &self.cue_plan,
+            )?);
+        }
+        Ok(())
+    }
     pub(crate) fn underpaint(&self, cell: &source::PlacedCell) -> Option<f64> {
         self.transitions.releases.get(cell.slot).copied()
     }
@@ -387,32 +403,28 @@ impl Track {
             events.push(Event::new(index, id, times, measured, chapter)?);
         }
         events.sort_by(|a, b| a.timing[0].total_cmp(&b.timing[0]));
-        let chapter = self
+        if self
             .chapter_cue
             .as_ref()
-            .map(|name| {
-                let preset = self
-                    .cues
-                    .get(name)
-                    .ok_or("chapterCue must name a track cue preset")?;
-                Ok::<_, &'static str>((name, preset.lead(bpm)?))
-            })
-            .transpose()?;
+            .is_some_and(|name| !self.cues.contains_key(name))
+        {
+            return Err("chapterCue must name a track cue preset".into());
+        }
+        let mut available_from = 0_f64;
         let mut previous = None;
         for (i, e) in events.iter_mut().enumerate() {
             let chapter_start = i == 0 || e.chapter.as_ref() != previous;
-            if let Some((name, lead)) = chapter {
-                if chapter_start && !e.lead && e.source[0] >= lead {
+            if let Some(name) = &self.chapter_cue {
+                if chapter_start && !e.lead {
                     e.measured.cues = json!([["chapter", name, 0, self.chapter_cue_placement]]);
                     e.measured.projection.cues.push(0);
-                    e.lead = true;
                 }
             }
             e.cue_plan = cue_source::bind(
                 &mut e.measured,
                 &self.cues,
                 &layout.style,
-                e.timing[0],
+                [available_from, e.timing[0]],
                 bpm,
                 fonts,
                 [vertical, rtl],
@@ -421,7 +433,8 @@ impl Track {
             if e.cue_plan.lyric_width.is_some() {
                 e.measured.reading_wipes(&layout)?;
             }
-            e.lead |= e.chapter.is_some() && chapter_start;
+            e.lead = !e.cue_plan.empty() || (e.chapter.is_some() && chapter_start);
+            available_from = available_from.max(e.timing[1]);
             previous = e.chapter.as_ref();
         }
         if self.particles.is_none() && self.transitions.as_ref().is_some_and(Preset::has_particles)
@@ -481,7 +494,7 @@ impl Track {
             let [preview, tail] =
                 track_window::padded(e.source, e.timing, self.preview, self.tail)?;
             let mut required = reserve(&e.measured, e.timing);
-            for cue in e.cue_plan.cues.iter().filter(|c| c.attached) {
+            for cue in &e.cue_plan.cues {
                 required = [
                     required[0].min(cue.lifetime[0]),
                     required[1].max(cue.lifetime[1]),
@@ -656,8 +669,9 @@ impl Track {
             .zip(placed)
             .zip(schedules)
             .zip(inputs)
-            .map(|(((e, p), (s, particles)), input)| {
+            .map(|(((mut e, p), (s, particles)), input)| {
                 let w = p.timing;
+                e.cue_plan.preview_from(w.start);
                 let targets = self
                     .include_targets
                     .then(|| {

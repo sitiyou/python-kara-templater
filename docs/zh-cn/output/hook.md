@@ -80,7 +80,7 @@ const revised = core.exportDraws(scene, faces);
 
 #### 提示图形与计时
 
-在 `layout.track.cues` 中按预设名绑定歌词提示标记。例如，名为 `intro` 的标记可以使用 `{size: 100, track: {bpm: 120, cues: {intro: {type: "bars"}}}}`。`bars`、`volume` 和 `signal` 根据正文字号和速度计算提示的尺寸和时长。结构化歌曲可直接携带 `bpm`，Python 会保留 `Document.bpm`。也可用 `lead` 和 `duration` 以秒指定计时。行内提示会为正文与注音预留空间，设置 `keepSpace: false` 可在提示结束时收回占位。独立提示可用 `position: [x, y]` 指定画布坐标，或用 `lineEdge: "above"`、`"below"` 跟随歌词行。灯号提示 `signal` 可通过 `shape: "star"` 选择形状、`slide: [x, y]` 指定灭灯时的位移。要在每章的第一行自动插入提示，可将 `layout.track.chapterCue` 设为预设名。已有提示或起始前时间不足的行会跳过。设置 `reverseTiming: true` 可按逆序把时间分配给正文，并隐藏该行注音。可通过 `before`、`after` 和 `outlineColor` 指定 0xRRGGBBAA 颜色，其中 AA 为 ASS 透明度。
+在 `layout.track.cues` 中按预设名绑定歌词提示标记。例如，名为 `intro` 的标记可以使用 `{size: 100, track: {bpm: 120, cues: {intro: {type: "bars"}}}}`。`bars`、`volume` 和 `signal` 根据正文字号和速度计算提示的尺寸和时长。结构化歌曲可直接携带 `bpm`，Python 会保留 `Document.bpm`。五种预设统一用 `steps`（默认 3）和 `step_duration_hint`（默认 1 秒）。无 BPM 时直接使用期望秒数，有 BPM 时取最近的二次幂拍长。[导唱计时](../guides/text-and-cues.md)。行内提示会为正文与注音预留空间，设置 `keepSpace: false` 可在提示结束时收回占位。独立提示可用 `position: [x, y]` 指定画布坐标，或用 `lineEdge: "above"`、`"below"` 跟随歌词行。灯号提示 `signal` 可通过 `shape: "star"` 选择形状、`slide: [x, y]` 指定灭灯时的位移。要在每章的第一行自动插入提示，可将 `layout.track.chapterCue` 设为预设名。已有提示或起始前时间不足的行会跳过。设置 `reverseTiming: true` 可按逆序把时间分配给正文，并隐藏该行注音。可通过 `before`、`after` 和 `outlineColor` 指定 0xRRGGBBAA 颜色，其中 AA 为 ASS 透明度。
 
 `type: "text"` 会测量每步的文字，在同一个占位框内居中显示。默认按顺序显示 3、2、1，可通过 `labels` 为每步设置文字。`fontSize` 使用脚本像素，`fonts` 使用轨道正文字体栈的索引。`type: "wipe"` 可对一个或多个图标连续扫色。设置 `progress: "stepped"` 可在每一步的起点切换，或用 `front: [[0, 0], [0.5, 1], [1, 0]]` 指定局部秒数和进度。在相同时间写入两个关键帧可产生跳变。
 

@@ -100,14 +100,107 @@ def test_track_ruby_size_actually_changes_layout_and_hook():
 
 @pytest.mark.parametrize("kind", ["signal", "wipe", "volume"])
 def test_graphic_cue_size_follows_track_font(kind):
-    unit = LyricUnit(0, 1, (LyricSegment(1, 2),))
-    line = LyricSource("line", 1, 2, "A", (unit,), cues=(LyricCue("start", "pickup"),))
+    unit = LyricUnit(0, 1, (LyricSegment(3, 4),))
+    line = LyricSource("line", 3, 4, "A", (unit,), cues=(LyricCue("start", "pickup"),))
     fixed_size_key = "height" if kind == "volume" else "size"
     for options, height in [({}, 36), ({"sizeRatio": 0.5}, 18), ({"sizeRatio": 0.5, fixed_size_key: 12}, 12)]:
         track = Track(source=(line,), size=36, font="sans-serif", cues={"pickup": {"type": kind, **options}})
         tracks = cast(list[dict[str, Any]], layout_tracks([track])["tracks"])
         cue = tracks[0]["lines"][0]["cuePlan"]["cues"][0]
         assert cue["size"][1] == height
+
+
+@pytest.mark.parametrize(("size", "border"), [(16, 0), (66, 3), (100, 12)])
+def test_wipe_row_spacing_reserves_painted_icons_and_preserves_authored_pitch(size, border):
+    line = LyricSource("line", 3, 4, "A", (LyricUnit(0, 1, (LyricSegment(3, 4),)),),
+                       cues=(LyricCue("start", "pickup"),))
+
+    def planned(**options):
+        preset = {"type": "wipe", "count": 3, **options}
+        track = Track(source=(line,), size=size, border=border, font="sans-serif", cues={"pickup": preset})
+        tracks = cast(list[dict[str, Any]], layout_tracks([track])["tracks"])
+        return tracks[0]["lines"][0]["cuePlan"]["cues"][0]
+
+    for shape in ("circle", "square"):
+        cue = planned(shape=shape)
+        parts = [part for part in cue["parts"] if not part["after"]]
+        positions = [part["rect"][0] for part in parts]
+        pitch = positions[1]
+        assert positions == [0, pitch, 2 * pitch]
+        assert pitch - size - 2 * cue["border"] == pytest.approx(size / 8)
+        assert cue["size"] == [positions[-1] + size, size]
+        # Both masks use the same row-wide sweep edge in each icon's local coordinates.
+        assert all(part["clip"][0][1][0] + x == pytest.approx(parts[0]["clip"][0][1][0])
+                   for part, x in zip(parts, positions, strict=True))
+
+    for spacing in (0, 5):
+        assert planned(spacing=spacing)["size"] == [3 * size + 2 * spacing, size]
+    assert planned(count=1)["size"] == [size, size]
+    # Petals already have left and right bearings within their square canvas.
+    assert planned(shape="petal")["size"] == [3 * size, size]
+
+
+def _cue_line(name, start, end, *, marked=True):
+    return LyricSource(name, start, end, "A", (LyricUnit(0, 1, (LyricSegment(start, end),)),),
+                       cues=(LyricCue("start", "pickup", placement="inline"),) if marked else ())
+
+
+def _cue_rows(track):
+    return cast(list[dict[str, Any]], layout_tracks([track])["tracks"])[0]["lines"]
+
+
+@pytest.mark.parametrize("kind", ["signal", "text", "bars", "volume", "wipe"])
+def test_countdown_waits_with_the_row_then_finishes_on_the_first_note(kind):
+    preset = {"type": kind, "steps": 4, "step_duration_hint": 0.3}
+    track = Track(source=(_cue_line("line", 6, 7),), font="sans-serif",
+                  bpm=120, preview=3, cues={"pickup": preset})
+    row = _cue_rows(track)[0]
+    cue = row["cuePlan"]["cues"][0]
+    assert cue["lifetime"] == [row["display"][0], 6]
+    assert cue["lifetime"][0] == 3
+    assert cue["countdownStart"] == 5
+    assert min(p["lifetime"][0] for p in cue["parts"]) == 3
+    assert max(p["lifetime"][1] for p in cue["parts"]) == 6
+    if kind == "text":
+        assert [p["symbol"]["label"][0] for p in cue["parts"]] == ["4", "3", "2", "1"]
+        assert [p["lifetime"][1] for p in cue["parts"]] == [5.25, 5.5, 5.75, 6]
+    if kind == "wipe":
+        assert len(cue["parts"]) == 8
+        assert all(p["clip"][0][0] == 2 for p in cue["parts"])
+    if kind == "volume":
+        assert len(cue["flashes"]) == 2 * (4 - 1)
+    assert b"//!HOOK MAIN" in Scene(width=1280, height=720).add(track).compile_hook()
+
+
+@pytest.mark.parametrize(("bpm", "hint", "expected"),
+                         [(None, 0.31, 0.31), (120, 0.375, 0.25), (120, 0.032, 0.03125),
+                          (120, 1.7, 2), (140, 0.5, 60 / 140)])
+def test_step_duration_is_exact_or_the_nearest_dyadic_beat(bpm, hint, expected):
+    track = Track(source=(_cue_line("line", 8, 9),), font="sans-serif", bpm=bpm,
+                  cues={"pickup": {"type": "bars", "steps": 3, "step_duration_hint": hint}})
+    assert _cue_rows(track)[0]["cuePlan"]["cues"][0]["countdownStart"] == pytest.approx(8 - 3 * expected)
+
+
+def test_short_gap_omits_whole_countdown_and_its_inline_space():
+    from dataclasses import replace
+
+    track = Track(source=(_cue_line("early", 0.25, 1), _cue_line("short", 2, 3), _cue_line("fits", 6, 7)),
+                  font="sans-serif", cues={"pickup": {"type": "text"}})
+    early, short, fits = _cue_rows(track)
+    clean = replace(track, source=tuple(replace(line, cues=()) for line in cast(tuple[LyricSource, ...], track.source)))
+    for row, unmarked in zip((early, short), _cue_rows(clean)[:2], strict=True):
+        assert not row.get("cuePlan", {}).get("cues")
+        assert row["layout"]["body"] == unmarked["layout"]["body"]
+    assert fits["cuePlan"]["cues"][0]["countdownStart"] == 3
+
+
+@pytest.mark.parametrize("options", [{"steps": 0}, {"steps": -1}, {"steps": 1.5},
+                                     {"step_duration_hint": 0}, {"duration": 1}, {"lead": 1}])
+def test_invalid_countdown_configuration_raises(options):
+    track = Track(source=(_cue_line("line", 4, 5),), font="sans-serif",
+                  cues={"pickup": {"type": "signal", **options}})
+    with pytest.raises(ValueError):
+        _cue_rows(track)
 
 
 def test_text_and_path_draw_gradients_compile_and_differ_from_solid():

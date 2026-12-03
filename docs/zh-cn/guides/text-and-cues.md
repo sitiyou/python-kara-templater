@@ -25,7 +25,7 @@ from kara_templater import LyricCue, Track
 
 marked = replace(line, cues=(LyricCue("pickup", "lamps", placement="inline"),))
 lead = Track(source=(marked,), cues={
-    "lamps": {"type": "signal", "duration": 1.0, "lead": 1.0},
+    "lamps": {"type": "signal", "steps": 3, "step_duration_hint": 1 / 3},
 })
 ```
 
@@ -34,7 +34,7 @@ lead = Track(source=(marked,), cues={
 ```python
 marked = replace(line, cues=(LyricCue("pickup", "lamps", placement="independent"),))
 lead = Track(source=(marked,), cues={
-    "lamps": {"type": "signal", "lineEdge": "above", "duration": 1.0, "lead": 1.0},
+    "lamps": {"type": "signal", "lineEdge": "above", "steps": 3, "step_duration_hint": 1 / 3},
 })
 ```
 
@@ -48,23 +48,27 @@ lead = Track(source=(marked,), cues={
 
 | 工厂 | 起唱前的表现 | 提示结束时 |
 | --- | --- | --- |
-| `wipe` | 单个图标从唱前色扫到唱后色，可连续或分步。默认圆形，从左向右扫色。 | 图标消失。 |
-| `volume` | 递减音量柱整体闪烁脉冲（默认 `flashes=3`），随后从左到右依次填满高亮色（默认 `count=4`）。 | 全部音量柱消失。 |
+| `wipe` | 一排图标（默认每步一个）从唱前色扫到唱后色，可连续或分步。默认圆形，从左向右扫色。 | 图标消失。 |
+| `volume` | 递减音量柱在最后一步前每步闪烁一次，最后一步从左到右依次填满高亮色（默认 `count=4`）。 | 全部音量柱消失。 |
 | `signal` | 一排图标依次熄灭。与 `wipe` 共用同一组图标选项。 | 最后一盏灯消失。 |
 | `bars` | 递减条状倒数按步依次减少一条。 | 最后一条消失。 |
-| `text` | 每步显示对应的文字标签（默认 `("3", "2", "1")`）。 | 最后一个标签消失。 |
+| `text` | 每步显示对应的文字标签（默认从 `steps` 倒数到 1）。 | 最后一个标签消失。 |
 
 指示灯逐个熄灭。`direction="left_to_right"` 可颠倒默认方向，`spacing` 控制灯距，`slide` 决定熄灭时的偏移。图标扫色可选圆形、星形或花瓣，也可连续推进或逐步切换。
 
+一排扫色图标默认在相邻描边之间留出至少八分之一图标尺寸的间隙，图标画布内已有的留白也计入。可用 `spacing` 按脚本像素指定画布之间的距离。`spacing: 0` 表示画布边缘相接。
+
 ```python
 stars = {"type": "wipe", "shape": "star", "progress": "stepped",
-         "direction": "right_to_left", "count": 3, "lead": 1, "duration": 1}
+         "direction": "right_to_left", "steps": 3, "step_duration_hint": 1 / 3}
 lead = replace(lead, cues={"lamps": stars})
 ```
 
 ## 计时、BPM 与提示放置方式
 
-已量好起唱前的时长时，显式指定提前量和持续秒数。需要按节拍推算默认倒数时设置 `Track.bpm`。分别停在最后一盏灯和第一拍，检查两者是否接上。
+五种预设都用 `steps` 指定步数（默认 3），用 `step_duration_hint` 指定期望的单步秒数（默认 1）。没有 BPM 时，每步恰好持续这么久。有 BPM 时，从 `(60 / BPM) × 2ⁿ`（n 为任意整数）中取最接近期望值的时长，距离相同取较短者。例如 120 BPM 下，期望 0.3 秒会得到 0.25 秒，也就是半拍。
+
+倒数在第一个演唱音符开始时结束。歌词行提前入场时，导唱符随行出现，保持初始状态直到倒数开始。从本轨上一句唱完或歌曲开头算起，若放不下完整倒数，排版器会跳过整组导唱符及其占位。
 
 ## 提示标记语法
 

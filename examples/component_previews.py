@@ -189,7 +189,7 @@ def count_in() -> Scene:
     lead = replace(
         sample_track(sample_line(("光の中へ", 2.0), cue="signal")),
         region=Rect(0, 0, WIDTH, HEIGHT / 2),
-        cues={"signal": {"type": "signal", "duration": 1, "lead": 1.0}},
+        cues={"signal": {"type": "signal", "steps": 3, "step_duration_hint": 1 / 3}},
     )
     harmony = replace(
         sample_track(sample_line(("声を重ねて", 2.0))),
@@ -204,7 +204,7 @@ def cue_placement() -> Scene:
     scene = Scene(width=WIDTH, height=HEIGHT, start=0.22, end=1.44)
     # The inline example needs room for both the lamps and the lyric.
     for edge, left, width in ((None, 0, 300), ("above", 300, 170), ("below", 470, 170)):
-        preset: dict[str, object] = {"type": "signal", "duration": 1, "lead": 1}
+        preset: dict[str, object] = {"type": "signal", "steps": 3, "step_duration_hint": 1 / 3}
         if edge:
             preset["lineEdge"] = edge
         marker = LyricCue("pickup", "lamps", placement="independent" if edge else "inline")
@@ -755,9 +755,8 @@ def build(effect: str) -> Scene:
                     "wipe": {
                         "type": "wipe",
                         "progress": "stepped",
-                        "count": 3,
-                        "lead": 1,
-                        "duration": 1,
+                        "steps": 3,
+                        "step_duration_hint": 1 / 3,
                     }
                 },
             )
@@ -858,7 +857,7 @@ def build(effect: str) -> Scene:
             ),
         )
     elif cue:
-        track = replace(base, cues={cue: {"type": cue, "duration": 1, "lead": 1.0}})
+        track = replace(base, cues={cue: {"type": cue, "steps": 3, "step_duration_hint": 1 / 3}})
     elif effect == "glow":
         track = replace(
             base,

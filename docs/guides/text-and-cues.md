@@ -25,7 +25,7 @@ from kara_templater import LyricCue, Track
 
 marked = replace(line, cues=(LyricCue("pickup", "lamps", placement="inline"),))
 lead = Track(source=(marked,), cues={
-    "lamps": {"type": "signal", "duration": 1.0, "lead": 1.0},
+    "lamps": {"type": "signal", "steps": 3, "step_duration_hint": 1 / 3},
 })
 ```
 
@@ -34,7 +34,7 @@ The marker selects the preset by name. The lamps occupy the second before the fi
 ```python
 marked = replace(line, cues=(LyricCue("pickup", "lamps", placement="independent"),))
 lead = Track(source=(marked,), cues={
-    "lamps": {"type": "signal", "lineEdge": "above", "duration": 1.0, "lead": 1.0},
+    "lamps": {"type": "signal", "lineEdge": "above", "steps": 3, "step_duration_hint": 1 / 3},
 })
 ```
 
@@ -48,23 +48,27 @@ Set the preset’s `type` to one of the following values. Use `size` for a lamp,
 
 | Factory | Before the lyric starts | At the cue end |
 | --- | --- | --- |
-| `wipe` | One icon sweeps from waiting to sung color, continuously or in steps. The default is a circle swept from left to right. | The icon clears. |
-| `volume` | Descending columns pulse together (`flashes=3`), then fill to the highlight color left to right (`count=4`). | All columns clear. |
+| `wipe` | A row of icons (one per step by default) sweeps from waiting to sung color, continuously or in steps. The default is a circle swept from left to right. | The icon clears. |
+| `volume` | Descending columns pulse together on each step except the last, then fill to the highlight color left to right (`count=4`). | All columns clear. |
 | `signal` | A row of icons extinguishes one at a time. It shares the same icon choices as `wipe`. | The last lamp clears. |
 | `bars` | A descending bar countdown drops one bar per step. | The last bar clears. |
-| `text` | Each step displays its text label (default `("3", "2", "1")`). | The last label clears. |
+| `text` | Each step displays its text label (default counts down from `steps` to 1). | The last label clears. |
 
 A signal extinguishes lamps one by one. Set `direction="left_to_right"` to reverse the default order, `spacing` to separate the lamps and `slide` to move them while they fade. A wipe can use a circle, star or petal with continuous or stepped progress.
 
+For a row of wipe icons, the default pitch leaves at least one eighth of the icon size between adjacent outlines, counting any space already inside the icon canvas. To position the canvases yourself, set `spacing` in script pixels. At `spacing: 0`, their edges touch.
+
 ```python
 stars = {"type": "wipe", "shape": "star", "progress": "stepped",
-         "direction": "right_to_left", "count": 3, "lead": 1, "duration": 1}
+         "direction": "right_to_left", "steps": 3, "step_duration_hint": 1 / 3}
 lead = replace(lead, cues={"lamps": stars})
 ```
 
 ## Timing, BPM, and cue placement
 
-Set the lead and duration explicitly to match a pickup already measured in seconds. Set `Track.bpm` when the cue should derive its default timing from the beat. Pause on the final lamp and on the first sung frame to check the join.
+All five presets use `steps` (default 3) and `step_duration_hint` in seconds (default 1). Without BPM, each step lasts exactly the hint. With BPM, the compiler selects the closest duration of the form `(60 / bpm) × 2ⁿ` for any integer n, choosing the shorter duration on a tie. At 120 BPM, a 0.3-second hint gives a 0.25-second step.
+
+The countdown ends at the first sung note. When the lyric row appears earlier, it shows the initial cue until the countdown starts. If the full countdown cannot fit since the previous sung line on the track or the start of the song, the compiler omits the entire cue and its reserved space.
 
 ## Cue marker syntax
 
