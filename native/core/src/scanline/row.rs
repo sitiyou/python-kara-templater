@@ -1,5 +1,5 @@
 //! Resolve a line's shared body front and independent reading fronts once.
-use super::{encoded, front_paths, releases, Result, SweepAxis};
+use super::{encoded, front_paths, join_front, releases, Result, SweepAxis};
 use serde::Deserialize;
 use std::{collections::BTreeMap, slice};
 
@@ -64,28 +64,11 @@ impl Input {
             (group.first, group.releases) =
                 releases(std::mem::take(&mut group.notes), group.finish);
         }
-        let mut last = None;
-        let previous: Vec<_> = self
-            .units
-            .iter()
-            .enumerate()
-            .map(|(i, u)| {
-                let before = last;
-                if u.active {
-                    last = Some(i);
-                }
-                before
-            })
-            .collect();
         let mut glyphs: Vec<Front> = Vec::with_capacity(self.glyphs.len());
-        for (index, glyph) in self.glyphs.into_iter().enumerate() {
+        for (index, glyph) in self.glyphs.iter().enumerate() {
             let group_id = glyph.reading.then_some(glyph.unit);
             let group = groups.get_mut(&group_id).unwrap();
             let slot = if glyph.reading { index } else { glyph.unit };
-            let previous = previous[glyph.unit]
-                .filter(|_| !glyph.reading && !self.reverse)
-                .and_then(|slot| group.edges.get(&slot))
-                .map_or(&[][..], |edge| glyphs[edge[1]].passes.as_slice());
             let (first, holds) = if glyph.reading && self.transformed {
                 (glyph.parts.first().map(|p| p[0] + glyph.delay), &[][..])
             } else {
@@ -99,7 +82,7 @@ impl Input {
                 pixel: if glyph.reading { 0. } else { 0.5 },
                 reverse: self.reverse,
             };
-            let passes = axis.sweeps(&glyph.parts, previous, holds);
+            let passes = axis.sweeps(&glyph.parts, holds);
             group.edges.entry(slot).or_insert([index, index])[1] = index;
             glyphs.push(Front {
                 group: group_id,
@@ -107,6 +90,34 @@ impl Input {
                 hidden: !glyph.reading && self.units[glyph.unit].reading_only,
                 passes,
             });
+        }
+        if let Some(body) = groups.get(&None) {
+            // Traverse the body in sweep direction, including RTL layouts and
+            // reversed timing. Only notes that meet in time share an edge.
+            let mut units: Vec<_> = body
+                .edges
+                .iter()
+                .filter(|(unit, _)| self.units[**unit].active)
+                .collect();
+            let center = |edge: &[usize; 2]| {
+                let [x, w] = self.glyphs[edge[0]].axis;
+                x + w / 2.
+            };
+            units.sort_by(|(_, a), (_, b)| center(a).total_cmp(&center(b)));
+            if self.reverse {
+                units.reverse();
+            }
+            for pair in units.windows(2) {
+                let [(prev, before), (next, after)] = [pair[0], pair[1]];
+                let outgoing = before[usize::from(prev < next)];
+                if let Some(&[_, end, _, edge]) = glyphs[outgoing].passes.last() {
+                    for glyph in &mut glyphs[after[0]..=after[1]] {
+                        if glyph.group.is_none() && glyph.slot == *next {
+                            join_front(&mut glyph.passes, [end, edge], self.reverse);
+                        }
+                    }
+                }
+            }
         }
         Ok(Row {
             groups,
@@ -274,4 +285,50 @@ unsafe extern "C" fn kara_scanline_row_bands(
         )
         .map(|(disjoint, bands)| band_values(Vec::new(), disjoint, bands));
     encoded(result, size)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn overlapping_body_bounds_hold_the_front_until_the_next_note_catches_up() {
+        for reverse in [false, true] {
+            let units = (0..2)
+                .map(|i| Unit {
+                    active: true,
+                    reading_only: false,
+                    end: f64::from(i + 1),
+                })
+                .collect();
+            let glyphs = (0..2)
+                .map(|unit| {
+                    let start = unit as f64;
+                    let x = if (unit == 0) == reverse { 75. } else { 0. };
+                    Glyph {
+                        unit,
+                        reading: false,
+                        axis: [x, 100.],
+                        delay: 0.,
+                        notes: vec![[start, start + 1.]],
+                        parts: vec![[start, start + 1., 0., 1.]],
+                    }
+                })
+                .collect();
+            let row = Input {
+                reverse,
+                transformed: true,
+                units,
+                glyphs,
+            }
+            .plan()
+            .unwrap();
+            let edge = if reverse { 75. } else { 100. };
+            let end = if reverse { 0. } else { 175. };
+            assert_eq!(
+                row.glyphs[1].passes,
+                [[1., 1.25, edge, edge], [1.25, 2., edge, end]]
+            );
+        }
+    }
 }

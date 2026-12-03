@@ -186,7 +186,6 @@ impl SweepAxis {
     fn sweeps(
         &self,
         parts: &[[f64; 4]],
-        previous: &[[f64; 4]],
         releases: &[[f64; 2]],
     ) -> Vec<[f64; 4]> {
         let Self {
@@ -235,24 +234,11 @@ impl SweepAxis {
             let onset = start;
             let duration = end - start;
             let span = to - from;
-            let mut arrival = previous
-                .iter()
-                .rev()
-                .find(|p| a == 0. && p[1] <= start + 1e-9)
-                .map_or(from, |p| p[3]);
             if first == Some(start) && a == 0. {
                 let threshold = (pixel / span.abs()).min(1.);
                 let ticks = (100. * duration * threshold).floor() + 1.;
                 start = end.min(start + ticks / 100.);
                 from += span * (start - onset) / duration;
-                arrival = from;
-            }
-            if arrival != from {
-                let join = (start + 0.01).min(end);
-                let next = to - span * (end - join) / duration;
-                out.push([start, join, arrival, next]);
-                start = join;
-                from = next;
             }
             if start < end {
                 out.push([start, end, from, to]);
@@ -260,6 +246,48 @@ impl SweepAxis {
             out.extend(release());
         }
         out
+    }
+}
+
+/// Stitch touching notes in row coordinates, before glyph clipping or pulse scaling.
+fn join_front(passes: &mut Vec<[f64; 4]>, [end, edge]: [f64; 2], reverse: bool) {
+    let Some(&[start, stop, from, to]) = passes.first() else {
+        return;
+    };
+    if (end - start).abs() > 1e-9 || from == edge {
+        return;
+    }
+    let direction = if reverse { -1. } else { 1. };
+    if (from - edge) * direction > 0. {
+        // Bridge whitespace in the first centisecond.
+        if stop > start {
+            let join = (start + 0.01).min(stop);
+            let x = from + (to - from) * ((join - start) / (stop - start));
+            passes[0] = [start, join, edge, x];
+            if join < stop {
+                passes.insert(1, [join, stop, x, to]);
+            }
+        }
+        return;
+    }
+
+    // Tilted glyph bounds overlap. Hold at the old edge until the incoming
+    // path crosses it, even if that takes several reading checkpoints.
+    let mut last = from;
+    for i in 0..passes.len() {
+        let [a, b, x, y] = passes[i];
+        if (x - last) * direction < 0. || (x - edge) * direction >= 0. {
+            break; // A repeated note starts its own sweep.
+        }
+        last = y;
+        if (y - edge) * direction <= 0. {
+            passes[i] = [a, b, edge, edge];
+        } else {
+            let cross = a + (b - a) * ((edge - x) / (y - x));
+            passes[i] = [a, cross, edge, edge];
+            passes.insert(i + 1, [cross, b, edge, y]);
+            break;
+        }
     }
 }
 
@@ -355,3 +383,25 @@ fn releases(mut notes: Vec<[f64; 2]>, complete: Option<f64>) -> (Option<f64>, Ve
     (Some(first), out)
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::join_front;
+
+    #[test]
+    fn hold_spans_reading_checkpoints_and_keeps_the_original_finish_time() {
+        let mut passes = vec![[1., 2., 0., 4.], [2., 3., 4., 12.]];
+        join_front(&mut passes, [1., 8.], false);
+        assert_eq!(passes, [[1., 2., 8., 8.], [2., 2.5, 8., 8.], [2.5, 3., 8., 12.]]);
+    }
+
+    #[test]
+    fn repeated_notes_and_new_attacks_after_a_rest_restart_the_band() {
+        let mut passes = vec![[1., 2., 2., 4.], [2., 3., 2., 4.]];
+        join_front(&mut passes, [1., 5.], false);
+        assert_eq!(passes, [[1., 2., 5., 5.], [2., 3., 2., 4.]]);
+        let mut after_rest = vec![[4., 5., 3., 8.]];
+        join_front(&mut after_rest, [3., 5.], false);
+        assert_eq!(after_rest, [[4., 5., 3., 8.]]);
+    }
+}
