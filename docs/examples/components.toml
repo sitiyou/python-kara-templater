@@ -358,14 +358,6 @@ title = "Secondary outline"
 zh = "外层描边"
 
 [[component]]
-id = "ruby"
-group = "layout"
-api = "reading_units=True"
-reference = "tracks#wipehighlight"
-title = "Timed ruby and body text"
-zh = "注音与正文同步走字"
-
-[[component]]
 id = "type-family"
 group = "typography"
 api = "Track.font"

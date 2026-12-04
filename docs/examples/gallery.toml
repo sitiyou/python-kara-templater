@@ -25,22 +25,6 @@ scanline_strength = "强度"
 scanline_color = "颜色"
 
 [[demo]]
-id = "ruby-sweep"
-components = ["ruby", "highlight-none"]
-title = "Timed ruby readings"
-category = "Timing"
-summary = "The body and the readings follow the same syllable timing."
-details = "星 carries the reading ほし and 声 carries こえ. Scrub through the held 声 to compare the sweep on the character and its reading."
-guide = "guides/text-and-cues/"
-accent = "#f3a7db"
-still = 2.0
-[demo.zh-cn]
-title = "同步注音"
-category = "计时"
-summary = "正文与注音使用同一组音节时间。"
-details = "「星の声」中，「星」注作「ほし」，「声」注作「こえ」。缓慢拖过末尾的长音，对照「声」和「こえ」的扫色。"
-
-[[demo]]
 id = "sweep-particles"
 components = ["highlight-none", "decoration-twinkle"]
 title = "Note-onset sparkles"

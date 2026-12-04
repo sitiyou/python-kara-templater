@@ -151,14 +151,6 @@ def scanline_and_glow() -> Scene:
     return Scene(width=WIDTH, height=HEIGHT, end=4).add(track)
 
 
-def timed_ruby() -> Scene:
-    track = replace(
-        sample_track(sample_line(("星|ほし", 0.48), ("の", 0.20), ("声|こえ", 1.32))),
-        highlight=WipeHighlight(color=CYAN, ruby_color=GOLD, reading_units=True),
-    )
-    return Scene(width=WIDTH, height=HEIGHT, end=4).add(track)
-
-
 def onset_sparkles() -> Scene:
     track = replace(
         sample_track(
@@ -271,7 +263,6 @@ def moving_gradient(text: str = "Sing in color") -> Scene:
 
 GALLERY = {
     "scanline-and-glow": scanline_and_glow,
-    "ruby-sweep": timed_ruby,
     "sweep-particles": onset_sparkles,
     "pulse-and-drift": pulse_and_slide,
     "count-in": count_in,
@@ -625,10 +616,6 @@ def build(effect: str) -> Scene:
         scene = ribbon_scene()
         scene.start, scene.end = 0.8, 3.2
         return scene
-    if effect == "ruby":
-        scene = timed_ruby()
-        scene.start, scene.end = 1.1, 3.35
-        return scene
     if effect == "shader-paint":
         scene = ribbon_scene("Sing", "DejaVu Sans")
         scene.start, scene.end = 1.4, 2.6
@@ -899,7 +886,6 @@ def build(effect: str) -> Scene:
             wipe = replace(
                 wipe,
                 ruby_color=GOLD,
-                reading_units=True,
                 scanline=replace(band, reading_only=True),
             )
         elif name == "feather":

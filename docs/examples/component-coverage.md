@@ -123,7 +123,6 @@ The settings below include Python arguments such as `enter="wave_in"` and portab
 
 | Card | Setting or type |
 | --- | --- |
-| Timed ruby and body text | [`reading_units=True`](../reference/tracks.md#wipehighlight) |
 | Alternating lyric rows | [`Track(rows=2)`](../reference/tracks.md#track) |
 | Custom timed lyric symbol | [`layout.guideSymbols`](../reference/tracks.md#track) |
 | Scale lettering and a vector ring together | [`Group`](../reference/scenes.md#group) |

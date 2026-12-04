@@ -48,7 +48,7 @@ from kara_templater import Color, Document, Scene, Track, WipeHighlight
 
 def build(document: Document) -> Scene:
     lead = Track(source=document, font="Noto Sans CJK JP",
-                 highlight=WipeHighlight(color=Color.hex("#ffe09a"), reading_units=True))
+                 highlight=WipeHighlight(color=Color.hex("#ffe09a")))
     return Scene(width=document.width, height=document.height).add(lead)
 ```
 
@@ -58,7 +58,7 @@ python -m kara_templater examples/multi_reading.ass build/lead.hook --effect lea
 
 ## 在浏览器中预览
 
-在文档站顶部打开「特效画廊」，选择同步注音示例。暂停后拖动「声」的长音，比较正文与「こえ」的走字。要加载自己的场景，参见[在浏览器中编译](output/hook.md#在浏览器中编译)。
+在文档站顶部打开「特效画廊」，选择「起唱指示灯」。拖到 0.8 秒，查看第一句歌词起唱前的行内倒数灯。要加载自己的场景，参见[在浏览器中编译](output/hook.md#在浏览器中编译)。
 
 ## 播放或渲染 Hook
 

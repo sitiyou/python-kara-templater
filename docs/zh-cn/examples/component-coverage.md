@@ -123,7 +123,6 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 
 | 卡片 | 参数或类型 |
 | --- | --- |
-| 注音与正文同步走字 | [`reading_units=True`](../../reference/tracks.md#wipehighlight) |
 | 交替放置歌词行 | [`Track(rows=2)`](../../reference/tracks.md#track) |
 | 带时间轴的自定义歌词符号 | [`layout.guideSymbols`](../../reference/tracks.md#track) |
 | 文字与矢量图形一起缩放 | [`Group`](../../reference/scenes.md#group) |

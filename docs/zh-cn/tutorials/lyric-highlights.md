@@ -19,7 +19,7 @@ song = Document.from_lyrics([line], width=640, height=360)
 from kara_templater import Color, Scanline, Scene, Track, TransitionPreset, WipeHighlight, em
 
 highlight = WipeHighlight(color=Color.hex("#68d8ff"), ruby_color=Color.hex("#ffe09a"),
-                          reading_units=True, pulse="utopia",
+                          pulse="utopia",
                           scanline=Scanline(width=em(0.12), softness=em(0.05)))
 lead = Track(source=song, font="Noto Sans CJK JP", highlight=highlight, include_targets=True,
              transitions=TransitionPreset(enter="fade", exit="fade"))

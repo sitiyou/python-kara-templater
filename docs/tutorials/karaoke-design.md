@@ -23,7 +23,7 @@ from kara_templater import Color, LyricCue, Rect, Scene, Track, TransitionPreset
 lead_line = replace(line, cues=(LyricCue("pickup", "lamps", placement="inline"),))
 lead = Track(source=(lead_line,), font="Noto Sans CJK JP", rows=1,
              region=Rect(96, 480, 1728, 540),
-             highlight=WipeHighlight(color=Color.hex("#ffe09a"), reading_units=True),
+             highlight=WipeHighlight(color=Color.hex("#ffe09a")),
              transitions=TransitionPreset(enter="fade", exit="fade"),
              cues={"lamps": {"type": "signal", "steps": 3, "step_duration_hint": 1 / 3}})
 ```

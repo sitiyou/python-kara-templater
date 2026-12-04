@@ -83,3 +83,29 @@ impl<'a> Projection<'a> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Clock, Projection};
+
+    #[test]
+    fn default_wipe_uses_the_whole_ruby_span() {
+        for (second_start, end) in [(0.4, 0.6), (0.5, 0.7)] {
+            let mut clock = Clock::new(
+                &[
+                    (0., 0.4, Some("か".into())),
+                    (second_start, end, Some("い".into())),
+                ],
+                false,
+            );
+            Projection::new(&[], 1, 0, false)
+                .apply(&mut clock, [0, 1], true)
+                .unwrap();
+            assert_eq!(clock.parts(false), &[[0., end, 0., 1.]]);
+            assert_eq!(
+                clock.parts(true),
+                &[[0., 0.4, 0., 0.5], [second_start, end, 0.5, 1.]]
+            );
+        }
+    }
+}

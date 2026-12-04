@@ -3,8 +3,7 @@
 ## Highlight and paint
 
 `SwitchHighlight` changes the fill at syllable onset. `WipeHighlight`
-sweeps across the shaped text. Set `reading_units=True` to time the body
-sweep to the ruby segments, or attach a `Scanline` to draw a band at the
+sweeps across the shaped text. Attach a `Scanline` to draw a band at the
 active front. Use `feather` for a soft color boundary and `pulse` for an
 onset animation. See the [highlight parameters](../reference/tracks.md).
 
@@ -14,6 +13,16 @@ A track `Gradient` places its stops along a normalized 0–1 axis. `Glow` and
 [basic wipe example](../../examples/basic_wipe.py) and [paint reference](../reference/paint.md).
 
 To accent a name as it is sung, give the track a `SungAccent` in `sung_accents`. Select a half-open character range in the body and, independently, in the line’s concatenated ruby. The selected glyphs use your fill and outline during the normal sweep and as the starting colours of a row morph.
+
+### Adjust the body sweep for segmented ruby
+
+Each ruby segment sweeps over its assigned time. When several ruby segments share a continuous body sweep, the default `reading_units=False` sweeps the body at a constant speed from the first segment's start to the last segment's end, including pauses between them. Set `reading_units=True` to divide the body sweep by the number of reading characters in each segment and hold it during pauses. The ruby timing stays the same.
+
+```text
+{\k30}世|せ{\k40}界|か{\k20}#|い
+```
+
+When か finishes, the default has swept two thirds of 界 (40 out of 60 centiseconds). With `reading_units=True` it has swept halfway, since か and い each contain one kana. For horizontal lyrics, `True` can also adjust the sweep at glyph boundaries when several body characters share one reading.
 
 ## Layout and transitions
 

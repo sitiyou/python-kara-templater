@@ -102,7 +102,6 @@ python -m examples.component_previews gradient-outline-wipe build/gradient.hook
 | Example | What to watch |
 | --- | --- |
 | `scanline-and-glow` | Pause halfway through the last syllable. The two halos share the same blur radius. Adjust the band width or strength to see how much it obscures the letters. |
-| `ruby-sweep` | 星 carries the reading ほし and 声 carries こえ. Scrub through the held 声 to compare the sweep on the character and its reading. |
 | `sweep-particles` | Each note starts a burst. The fixed seed gives the same flight paths when you replay the scene or seek back to a note. |
 | `pulse-and-drift` | Scrub across the attacks at 1.2 and 1.4 seconds, then inspect the horizontal slide after the final note. |
 | `count-in` | Seek to 0.8 seconds to see the inline signal. The first sung unit starts at 1.2 seconds; the cue uses the preceding second. |

@@ -24,48 +24,50 @@ pub(super) fn body(notes: &[Note], repeat: bool) -> Timing {
     } else {
         notes.iter().enumerate().map(|(i, n)| (i, n.1)).collect()
     };
-    let parts = |weighted: bool| {
-        if merged {
-            let mut weights: Vec<usize> = notes
-                .iter()
-                .map(|n| {
-                    n.2.as_deref()
-                        .unwrap_or("")
-                        .chars()
-                        .enumerate()
-                        .filter(|&(i, c)| i == 0 || !matches!(c, '\u{3099}' | '\u{309a}'))
-                        .count()
-                })
-                .collect();
-            if !weighted || weights.iter().all(|&n| n == 0) {
-                weights.fill(1);
-            }
-            let total = weights.iter().sum::<usize>() as f64;
-            let mut dist = 0;
-            let parts: Vec<_> = notes
-                .iter()
-                .zip(weights)
-                .enumerate()
-                .map(|(i, (n, w))| {
-                    let first = dist;
-                    dist += w;
-                    (i, n.1, first as f64 / total, dist as f64 / total)
-                })
-                .collect();
-            let duration = notes.last().unwrap().1 - notes[0].0;
-            if parts
-                .iter()
-                .any(|&(i, end, a, b)| (end - notes[i].0 - duration * (b - a)).abs() > 1e-9)
-            {
-                return parts;
-            }
+    let checkpoints: Vec<_> = spans.iter().map(|&(i, end)| (i, end, 0., 1.)).collect();
+    let readings = if merged {
+        let mut weights: Vec<usize> = notes
+            .iter()
+            .map(|n| {
+                n.2.as_deref()
+                    .unwrap_or("")
+                    .chars()
+                    .enumerate()
+                    .filter(|&(i, c)| i == 0 || !matches!(c, '\u{3099}' | '\u{309a}'))
+                    .count()
+            })
+            .collect();
+        if weights.iter().all(|&n| n == 0) {
+            weights.fill(1);
         }
-        spans.iter().map(|&(i, end)| (i, end, 0., 1.)).collect()
+        let total = weights.iter().sum::<usize>() as f64;
+        let mut dist = 0;
+        let parts: Vec<_> = notes
+            .iter()
+            .zip(weights)
+            .enumerate()
+            .map(|(i, (n, w))| {
+                let first = dist;
+                dist += w;
+                (i, n.1, first as f64 / total, dist as f64 / total)
+            })
+            .collect();
+        let duration = notes.last().unwrap().1 - notes[0].0;
+        if parts
+            .iter()
+            .any(|&(i, end, a, b)| (end - notes[i].0 - duration * (b - a)).abs() > 1e-9)
+        {
+            parts
+        } else {
+            checkpoints.clone()
+        }
+    } else {
+        checkpoints.clone()
     };
     Timing {
-        checkpoints: parts(false),
-        readings: parts(true),
         spans,
+        checkpoints,
+        readings,
     }
 }
 
@@ -141,5 +143,3 @@ pub(super) fn utopia_peak(duration: f64) -> f64 {
     let attack = (milliseconds.round_ties_even() / 4.).floor().min(100.);
     attack / milliseconds
 }
-
-

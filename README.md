@@ -48,7 +48,7 @@ line = LyricSource("lead-1", 0, 3, "星に届け", (
 song = Document.from_lyrics([line], width=1920, height=1080)
 
 lead = Track(source=song, font="Noto Sans CJK JP", color=Color.hex("#281c26"),
-             highlight=WipeHighlight(color=Color.hex("#FFE09A"), reading_units=True))
+             highlight=WipeHighlight(color=Color.hex("#FFE09A")))
 Scene(width=song.width, height=song.height).add(lead).export("chorus.hook")
 ```
 

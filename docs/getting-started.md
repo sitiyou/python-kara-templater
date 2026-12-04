@@ -50,7 +50,7 @@ from kara_templater import Color, Document, Scene, Track, WipeHighlight
 
 def build(document: Document) -> Scene:
     lead = Track(source=document, font="Noto Sans CJK JP",
-                 highlight=WipeHighlight(color=Color.hex("#ffe09a"), reading_units=True))
+                 highlight=WipeHighlight(color=Color.hex("#ffe09a")))
     return Scene(width=document.width, height=document.height).add(lead)
 ```
 
@@ -60,7 +60,7 @@ python -m kara_templater examples/multi_reading.ass build/lead.hook --effect lea
 
 ## Preview in your browser
 
-Open the effect gallery from the site header and choose Timed ruby readings. Pause and drag through the held 声 to compare the body with こえ. To load your own scene, follow [Compile in a browser](output/hook.md#compile-in-a-browser).
+Open the effect gallery from the site header and choose Count-in lamps. Seek to 0.8 seconds to see the inline lamps before the first lyric. To load your own scene, follow [Compile in a browser](output/hook.md#compile-in-a-browser).
 
 ## Play or render a Hook
 
