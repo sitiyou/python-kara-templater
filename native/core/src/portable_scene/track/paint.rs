@@ -1,67 +1,16 @@
 //! Face, outer stroke and halo paint for the waiting and sung states.
-use super::{Error, Glow, PlacedCell, Rim, Role, TrackLayout, TrackLine};
+use super::{Glow, PlacedCell, Rim, Role, TrackLine};
 use crate::gradient::Gradient;
-use serde::Deserialize;
 use std::{collections::HashMap, rc::Rc};
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Accent {
-    line: String,
-    body: Option<[usize; 2]>,
-    ruby: Option<[usize; 2]>,
-    color: u32,
-    outline_color: u32,
-}
-
-type GlyphColors = HashMap<(usize, usize), (u32, u32)>;
+pub(super) type GlyphColors = HashMap<(usize, usize), (Option<u32>, Option<u32>)>;
 
 #[derive(Clone, Default)]
 pub(super) struct Accents(Option<Rc<GlyphColors>>);
 
 impl Accents {
-    pub(super) fn prepare(plan: &TrackLayout, accents: &[Accent]) -> Result<Self, Error> {
-        if accents.is_empty() {
-            return Ok(Self::default());
-        }
-        let mut colors = HashMap::new();
-        for accent in accents {
-            let Some(line) = plan.lines.iter().find(|line| line.id == accent.line) else {
-                continue;
-            };
-            let mut select = |cells: &[PlacedCell], offset: usize, span: [usize; 2]| {
-                for cell in cells {
-                    if span[0] <= offset + cell.start && offset + cell.end <= span[1] {
-                        colors.insert(
-                            (line.record, cell.slot),
-                            (accent.color, accent.outline_color),
-                        );
-                    }
-                }
-            };
-            let check = |span: [usize; 2], len: usize| -> Result<(), Error> {
-                if span[0] >= span[1] || span[1] > len {
-                    return Err(Error::Message(format!(
-                        "invalid sung accent range on {}",
-                        line.id
-                    )));
-                }
-                Ok(())
-            };
-            if let Some(span) = accent.body {
-                check(span, line.layout.body.text.chars().count())?;
-                select(&line.layout.body.cells, 0, span);
-            }
-            if let Some(span) = accent.ruby {
-                let mut offset = 0;
-                for reading in &line.layout.readings {
-                    select(&reading.row.cells, offset, span);
-                    offset += reading.row.text.chars().count();
-                }
-                check(span, offset)?;
-            }
-        }
-        Ok(Self(Some(Rc::new(colors))))
+    pub(super) fn new(colors: GlyphColors) -> Self {
+        Self((!colors.is_empty()).then(|| Rc::new(colors)))
     }
 }
 
@@ -128,29 +77,35 @@ impl Role {
         line: &TrackLine,
         waiting: bool,
     ) -> (Brush, Option<Gradient>) {
+        let mut brush = if waiting {
+            self.base
+        } else {
+            self.after.unwrap()
+        };
+        let mut gradient = self.gradients.get(line, cell, waiting);
         if !waiting {
-            if let Some(&(color, outline_color)) = self
+            if let Some(&(fill, outline)) = self
                 .accents
                 .0
                 .as_ref()
                 .and_then(|m| m.get(&(line.record, cell.slot)))
             {
-                return (
-                    Brush {
-                        color,
-                        outline_color,
-                        ..self.after.unwrap()
-                    },
-                    None,
-                );
+                if let Some(color) = fill {
+                    brush.color = color;
+                    if let Some(g) = &mut gradient {
+                        g.fill = None;
+                    }
+                }
+                if let Some(color) = outline {
+                    brush.outline_color = color;
+                    if let Some(g) = &mut gradient {
+                        g.outline = None;
+                    }
+                }
+                gradient = gradient.filter(|g| g.fill.is_some() || g.outline.is_some());
             }
         }
-        let brush = if waiting {
-            self.base
-        } else {
-            self.after.unwrap()
-        };
-        (brush, self.gradients.get(line, cell, waiting))
+        (brush, gradient)
     }
     pub(super) fn glow(&self, before: Option<Glow>, after: Option<Glow>, blend: bool) -> Self {
         Self {

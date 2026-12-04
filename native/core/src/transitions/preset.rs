@@ -1,12 +1,42 @@
 //! Schedule the portable fade and affine glyph transitions against allocated rows.
 use super::{durations, Anchor, Binding, Clock, Request};
 use crate::particles::schedule::{transition_kind, Phases};
+use crate::portable_scene::{
+    layers::Layer,
+    phase::{Pattern, Phase},
+};
 use crate::ruby_layout::source::{EventLayout, PlacedCell, Style};
 use crate::timeline::Rate;
 use serde::Deserialize;
+use std::{
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
+};
 
-fn none() -> String {
-    "none".into()
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum PhaseSpec {
+    Named(String),
+    Authored(Phase),
+}
+
+impl PhaseSpec {
+    fn name(&self) -> &str {
+        match self {
+            Self::Named(name) => name,
+            Self::Authored(_) => "none",
+        }
+    }
+    fn pattern(&self, em: f64) -> Result<Option<Pattern>, &'static str> {
+        match self {
+            Self::Authored(phase) => Ok(Some(phase.bind(em)?)),
+            Self::Named(_) => Ok(None),
+        }
+    }
+}
+
+fn none() -> PhaseSpec {
+    PhaseSpec::Named("none".into())
 }
 fn seconds() -> f64 {
     0.3
@@ -18,10 +48,14 @@ fn stagger() -> f64 {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Preset {
     #[serde(default = "none")]
-    entry: String,
+    entry: PhaseSpec,
+    #[serde(default)]
+    entry_by_line: BTreeMap<String, PhaseSpec>,
     pub(crate) morph: Option<f64>,
     #[serde(default = "none")]
-    exit: String,
+    exit: PhaseSpec,
+    #[serde(default)]
+    exit_by_line: BTreeMap<String, PhaseSpec>,
     #[serde(default = "seconds")]
     entry_duration: f64,
     #[serde(default = "seconds")]
@@ -60,8 +94,22 @@ pub(crate) struct PlaybackSet {
     pub pulse_resume: Option<f64>,
     pub pulse_end: Option<f64>,
     glyphs: Vec<Vec<Playback>>,
+    local: HashMap<usize, LocalMotion>,
+}
+#[derive(Default)]
+pub(crate) struct LocalMotion {
+    pub layers: Vec<Rc<Layer>>,
+    pub pivot: Option<[f64; 2]>,
 }
 impl PlaybackSet {
+    pub(crate) fn attach(&mut self, slot: usize, layers: &[Rc<Layer>], pivot: Option<[f64; 2]>) {
+        let local = self.local.entry(slot).or_default();
+        local.layers.extend_from_slice(layers);
+        local.pivot = pivot;
+    }
+    pub(crate) fn local(&self, slot: usize) -> Option<&LocalMotion> {
+        self.local.get(&slot)
+    }
     pub(crate) fn push(&mut self, slot: usize, rule: Playback) {
         if self.glyphs.len() <= slot {
             self.glyphs.resize_with(slot + 1, Vec::new);
@@ -82,15 +130,24 @@ pub(crate) struct Schedule {
     rules: Vec<(Binding, &'static str)>,
     adaptive: bool,
     zoom: bool,
+    patterns: [Option<Pattern>; 2],
     underpaint: Option<super::ornament::Underpaint>,
     pub phases: Phases,
 }
 impl Preset {
     pub fn has_particles(&self) -> bool {
-        transition_kind(&self.entry).is_some() || transition_kind(&self.exit).is_some()
+        [&self.entry, &self.exit]
+            .into_iter()
+            .chain(self.entry_by_line.values())
+            .chain(self.exit_by_line.values())
+            .any(|p| transition_kind(p.name()).is_some())
+    }
+    pub(crate) fn line_ids(&self) -> impl Iterator<Item = &String> {
+        self.entry_by_line.keys().chain(self.exit_by_line.keys())
     }
     pub(crate) fn schedule(
         &self,
+        id: &str,
         layout: &EventLayout,
         timing: [f64; 2],
         display: [f64; 2],
@@ -107,7 +164,6 @@ impl Preset {
                 "fade" => "fade",
                 "rise" => "rise",
                 "slide_in" if entering => "slide_in",
-                "four_way_in" if entering => "four_way_in",
                 "slide_out" if !entering => "slide_out",
                 "wave_in" if entering && !vertical => "wave_in",
                 "tracking_in" if entering && !vertical => "tracking_in",
@@ -150,12 +206,19 @@ impl Preset {
                 "tilt_pop" if entering && !vertical => "tilt_pop",
                 "spin_flip" if !vertical => "spin_flip",
                 "char_drip" | "char_fade" | "spin_flip" | "tilt_pop" if vertical => "none",
-                _ => return Err("unsupported source track transition"),
+                _ => return Err("unsupported source track transition in kara-templater 2.2; supply a phase cycle for custom motion"),
             })
         };
-        let entry = kind(if edges[0] { &self.entry } else { "none" }, true)?;
-        let exit = kind(if edges[1] { &self.exit } else { "none" }, false)?;
-        let [entrance, departure, release] = durations(&Clock {
+        let phases = [
+            self.entry_by_line.get(id).unwrap_or(&self.entry),
+            self.exit_by_line.get(id).unwrap_or(&self.exit),
+        ];
+        let [mut entry, mut exit] = [
+            kind(if edges[0] { phases[0].name() } else { "none" }, true)?,
+            kind(if edges[1] { phases[1].name() } else { "none" }, false)?,
+        ];
+        let mut patterns = [None, None];
+        let [mut entrance, mut departure, release] = durations(&Clock {
             entry: entry.into(),
             exit: exit.into(),
             entry_duration: self.entry_duration,
@@ -163,6 +226,27 @@ impl Preset {
             zoom,
             timing: Some(timing),
         })?;
+        for (side, seconds) in [&mut entrance, &mut departure].into_iter().enumerate() {
+            if edges[side] {
+                patterns[side] = phases[side].pattern(layout.em)?;
+                if patterns[side].is_some() {
+                    *seconds = if side == 0 {
+                        self.entry_duration.min(timing[0])
+                    } else {
+                        self.exit_duration
+                    };
+                }
+            }
+        }
+        for (side, (kind, unit)) in [(&mut entry, &self.entry_unit), (&mut exit, &self.exit_unit)]
+            .into_iter()
+            .enumerate()
+        {
+            if *kind == "fade" && *unit == Unit::Preset {
+                patterns[side] = Some(Pattern::fade());
+                *kind = "none";
+            }
+        }
         let authored = [
             display[0].min((timing[0] - entrance).max(0.)),
             display[1].max(timing[1] + release + departure),
@@ -217,6 +301,9 @@ impl Preset {
         .bindings()?;
         let mut schedule = Schedule {
             authored,
+            enter: if patterns[0].is_some() { entrance } else { 0. },
+            exit: if patterns[1].is_some() { departure } else { 0. },
+            patterns,
             phases: Phases {
                 entry: (entry, entrance),
                 exit: (exit, departure),
@@ -279,7 +366,7 @@ impl Schedule {
         display: [f64; 2],
         row: usize,
     ) -> PlaybackSet {
-        if self.rules.is_empty() {
+        if self.rules.is_empty() && self.patterns.iter().all(Option::is_none) {
             return PlaybackSet::default();
         }
         let mut cells: Vec<(&PlacedCell, &Style, Option<f64>)> =
@@ -328,6 +415,7 @@ impl Schedule {
             pulse_end: self
                 .adaptive
                 .then_some(timing[1].max(display[1] - self.exit * exit)),
+            local: HashMap::new(),
             glyphs: (0..cells.len()).map(|_| Vec::new()).collect(),
         };
         let window = crate::bindings::FitWindow {
@@ -337,6 +425,9 @@ impl Schedule {
             release: display[1] - self.exit * exit,
             adaptive: self.adaptive,
         };
+        if let Some(pattern) = &self.patterns[0] {
+            pattern.play(&mut out, layout, true, display[0], entry_phase.1, &bounds);
+        }
         for (
             Binding(
                 target,
@@ -367,15 +458,6 @@ impl Schedule {
                 };
                 (cells[i].0.em, ordinal, count)
             });
-            let (em, ordinal) = if *kind == "four_way_in" {
-                // All body and ruby glyphs in one unit share a direction and travel.
-                (
-                    layout.em,
-                    target.and_then(|slot| pivots[slot]).unwrap_or(ordinal),
-                )
-            } else {
-                (em, ordinal)
-            };
             let mut center = [0.; 2];
             let mut baseline = center;
             let mut shared_center = None;
@@ -433,6 +515,16 @@ impl Schedule {
                 rate: motion.rate,
             });
         }
+        if let Some(pattern) = &self.patterns[1] {
+            pattern.play(
+                &mut out,
+                layout,
+                false,
+                display[1] - exit_phase.1,
+                exit_phase.1,
+                &bounds,
+            );
+        }
         out
     }
 }
@@ -458,7 +550,7 @@ Dialogue: 0:00:01.00,0:00:02.00,{\k25}AA|AA{\k25}A{\k25}A{\k25}A";
         let track: Track = serde_json::from_value(json!({
             "source": source,
             "layout": {"size": 32},
-            "transitions": {"entry": "four_way_in", "entryDuration": 0.6}
+            "transitions": {"entry": {"cycle": ([[-0.6,0.],[0.,-0.85],[0.,0.85],[0.6,0.]].map(|offset| json!({"type":"slide","offset":offset,"curve":"smooth"})))}, "entryDuration": 0.6}
         }))
         .unwrap();
         let plan = track

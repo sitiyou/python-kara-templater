@@ -44,7 +44,7 @@ pub(crate) struct Style {
     pub(crate) palt: bool,
 }
 impl Style {
-    fn options(&self) -> [f64; 6] {
+    pub(crate) fn options(&self) -> [f64; 6] {
         [self.size, self.scale_x, self.scale_y, self.spacing, 0., 0.]
     }
 }

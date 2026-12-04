@@ -26,6 +26,7 @@ Scene(
 - `Scene.export_resources(self, directory: 'str | Path', *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'Path'` — Export shader, textures, and metadata to a new directory for preview/debugging.
 - `Scene.layout(self, *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'dict[str, object]'` — Measure the top-level Track objects in this scene.
 - `Scene.material_inputs(self) -> 'dict[str, float | Color | tuple[float, float] | tuple[float, float, float]]'` — Collect all declared live `PaintInput` defaults referenced in this Scene.
+- `Scene.measure(self, track: 'Track', spans: 'Mapping[str, LyricSpan]', *, target: "Literal['both', 'body', 'ruby']" = 'both', fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'dict[str, MeasuredSpan]'` — Measure named selections in one layout pass across the scene's top-level tracks.
 - `Scene.morph_lines(self, outgoing: 'str', incoming: 'str') -> 'Self'` — Morph between two lyric line IDs in their measured display gap.
 - `Scene.prepare(self, *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'PreparedScene'` — Snapshot and prepare this Scene for fast multi-window compilation.
 - `Scene.register_material(self, paint: 'ShaderPaint') -> 'Self'` — Register a custom WGSL ShaderPaint program by name.
@@ -44,6 +45,63 @@ Create one with `Scene.prepare()` and close it or use it as a context manager.
 - `PreparedScene.close(self) -> 'None'` — Release retained native resources.
 - `PreparedScene.export_hook(self, *, start: 'float | None' = None, end: 'float | None' = None, fps: 'float | None' = None, max_bytes: 'int | None' = None, overlay: 'bool | None' = None) -> 'bytes'` — Compile an independently playable standalone Hook for the given time window.
 - `PreparedScene.export_resources(self, directory: 'str | Path', *, start: 'float | None' = None, end: 'float | None' = None, fps: 'float | None' = None) -> 'Path'` — Write shader, textures, and metadata for this window to a new directory.
+
+## `LyricAnchor`
+
+Place a group at a selected glyph center in a sibling track.
+
+The group follows the glyph's placement, transitions and bound motion.
+Set detach_at to capture its pose at that scene time and move independently.
+Cell and optional track indices start at zero within the selection and group.
+
+```python
+LyricAnchor(
+    span: LyricSpan,
+    target: Literal['body', 'ruby'] = 'body',
+    cell: int = 0,
+    track: int | None = None,
+    detach_at: float | None = None,
+)
+```
+
+### Methods
+
+- `LyricAnchor.to_portable(self) -> 'dict[str, object]'`
+
+## `MeasuredGlyph`
+
+One shaped cell, with its canvas geometry and singing interval in seconds.
+
+```python
+MeasuredGlyph(
+    text: str,
+    role: Literal['body', 'ruby'],
+    bounds: Rect,
+    ink: Rect | None,
+    baseline: float,
+    local_center: Vec2,
+    timing: tuple[float, float],
+    body_range: tuple[int, int],
+    line: str,
+)
+```
+
+## `MeasuredSpan`
+
+Geometry and clocks of the selected body and reading cells after row placement.
+
+```python
+MeasuredSpan(
+    bounds: Rect,
+    timing: tuple[float, float],
+    display: tuple[float, float],
+    glyphs: tuple[MeasuredGlyph, ...],
+)
+```
+
+### Methods
+
+- `MeasuredSpan.readings_for(self, cell: 'MeasuredGlyph') -> 'tuple[MeasuredGlyph, ...]'` — Return selected readings whose source unit overlaps this measured body cell.
 
 ## `TextDraw`
 
@@ -141,6 +199,7 @@ Group(
     start: float | None = None,
     end: float | None = None,
     motion: Motion | None = None,
+    anchor: LyricAnchor | None = None,
 )
 ```
 
@@ -157,7 +216,7 @@ def compile_hook(scene: 'Scene | Mapping[str, object]', *, fonts: 'Sequence[Font
 Measure and lay out one or more lyric tracks together in Rust.
 
 ```python
-def layout_tracks(tracks: 'Sequence[Track | Mapping[str, object]]', *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'dict[str, object]'
+def layout_tracks(tracks: 'Sequence[Track | Mapping[str, object]]', *, reconcile: 'bool' = True, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'dict[str, object]'
 ```
 
 ## `wasm_assets_dir`

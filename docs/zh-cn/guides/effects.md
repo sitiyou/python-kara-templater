@@ -11,7 +11,40 @@
 设置轨道的 `after_*` 参数。参见[扫色示例](../../../examples/basic_wipe.py)
 与[着色参考](../../reference/paint.md)。
 
-要在唱到名字时为它换色，可在轨道的 `sung_accents` 中添加 `SungAccent`。分别指定正文和注音的字符范围，包含起点，不含终点。注音按该行所有注音拼接后的顺序计数。选中字形随扫色切换到指定的填充色和描边色，换行变形也从这套颜色开始。
+用 `LyricSpan.text` 选中词组，在轨道的 `effects` 中加一个 `LyricEffect`。默认同时选中正文和归属注音。只指定 `sung_outline` 就只改已唱描边，填充渐变和走字继续沿用轨道设置。
+
+```python
+word = LyricSpan.text("verse", "茜色")
+effects = (
+    LyricEffect(word.slice(0, 1), target="body", sung_outline=Color.hex("#FF91A4")),
+    LyricEffect(word.with_reading("あかね"), target="ruby", sung_fill=Color.hex("#FF91A4")),
+)
+```
+
+词组重复时，用 `occurrence=2` 选择第二处。共享注音时，从完整正文词组选取读音。可以在同一选区上叠加材质和动作。`LyricSpan()` 选整轨，`LyricSpan(chapter="coda")` 选指定章节。给默认效果设置 `binding="halo"`，后续规则可用同名绑定及 `mode="replace"` 或 `mode="remove"` 替换或停用选区上的效果。各规则按声明顺序生效。
+
+动作的默认时钟 `syllable` 从各自音节起音开始。`span` 从词组起音开始，`release` 从词组收音开始，`display` 从歌词行实际出现时开始。用 `scene.measure(track, {"word": word})["word"]` 读取选区的画布边界、正文、注音与各自时钟。字形的 `local_center` 可直接用于局部遮罩。
+
+用 `occurrence="all"` 选中所有互不重叠的匹配项。默认会检查选区是否切开字簇或共享注音。希望扩大到完整字簇和注音归属范围时，传入 `boundary="expand"`。用 `hit.readings_for(cell)` 可以取得一个正文字形对应的注音，包括和相邻字共用的注音。
+
+把 `anchor=LyricAnchor(word)` 传给与歌词轨同层的 `Group`，该组就会跟随词组首字。组内坐标以字形中心为原点。要跟随注音或另一个字形，可以指定 `target="ruby"` 或从 0 起算的 `cell`。同一个装饰加上 `detach_at`，便会在指定的场景秒数取位，随后独立运动。出生时的姿态须能在编译时求值，遇到只能在 GPU 上运行的自定义动作会报错。[可运行示例](../../../examples/phrase_overrides.py)
+
+**从 2.1 迁移。** 原先写在 `SungAccent` 里的颜色现由 `Track.effects` 中的 `LyricEffect` 提供。选好词组与注音后，按需给出 `sung_fill` 和 `sung_outline`。原先的转场字符串 `"four_way_in"` 改为调用公开配方 `four_way_in()`。
+
+要在一个词收音前 40 ms 开始切片或移动，给规则设置 `relative_to=word, clock="release", clock_offset=-0.04`。在这个时点之前，仍由原轨道正常绘制该字。
+
+### 临时换字和后缀重排
+
+在从左向右的横排歌词轨上，把 `LyricReplacement` 加入 `Track.replacements`。换入的文字采用原字的已唱样式，其余歌词沿用各自的音符时间。
+
+```python
+from kara_templater import LyricReplacement, LyricSpan
+
+title = LyricSpan.text("chorus", "Rewriter")
+rewrite = LyricReplacement(title, "リライター", at="release", duration=0.6, layout="reflow")
+```
+
+词组收音后，片假名显示 0.6 秒。这段时间内，后面的正文、注音和标点一起按实测宽差移动。到时恢复原词和原位。默认的 `layout="slot"` 把新词放进原字宽，后文留在原位。替换为空字符串就能暂时隐藏文字。例如选中 `title.slice(7, 8)`，设 `relative_to=title, offset=-0.3, duration=0.2`，就能在整词开唱前短暂删去末字。同一时段对同一字位重复换字会报错。
 
 ### 按注音分段调整正文扫色
 

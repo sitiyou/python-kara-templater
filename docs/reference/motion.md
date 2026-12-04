@@ -63,8 +63,8 @@ Lyric entrances and exits, with optional same-row morph duration in seconds.
 
 ```python
 TransitionPreset(
-    enter: TransitionKind = 'fade',
-    exit: TransitionKind = 'fade',
+    enter: TransitionKind | PhaseMotion = 'fade',
+    exit: TransitionKind | PhaseMotion = 'fade',
     enter_duration: float = 0.25,
     exit_duration: float = 0.25,
     stagger: float = 0.5833333333333334,
@@ -72,6 +72,8 @@ TransitionPreset(
     exit_unit: TransitionUnit = 'preset',
     seed: int = 0,
     morph: float | None = None,
+    enter_by_line: Mapping[str, TransitionKind | PhaseMotion] | None = None,
+    exit_by_line: Mapping[str, TransitionKind | PhaseMotion] | None = None,
 )
 ```
 
@@ -79,10 +81,49 @@ TransitionPreset(
 
 - `TransitionPreset.to_portable(self) -> 'dict[str, object]'` — Serialize to the native Rust transitions::preset::Preset wire format.
 
+## `PhaseMotion`
+
+Cycle operations over lyric units. Keyframe and shader times use 0..1 of the fitted phase.
+
+```python
+PhaseMotion(
+    cycle: tuple[Slide | Motion, ...],
+    target: Literal['both', 'body', 'ruby'] = 'both',
+    stagger: float = 0.0,
+)
+```
+
+### Methods
+
+- `PhaseMotion.to_portable(self) -> 'dict[str, object]'`
+
+## `Slide`
+
+Fade and translate by a body-em offset. The phase determines the direction of playback.
+
+```python
+Slide(
+    offset: Vec2 = Vec2(x=0.0, y=0.0),
+    easing: EasingName = 'smooth',
+)
+```
+
+### Methods
+
+- `Slide.to_portable(self) -> 'dict[str, object]'`
+
+## `four_way_in`
+
+Move successive lyric units and their readings from left, top, bottom and right.
+
+```python
+def four_way_in() -> 'PhaseMotion'
+```
+
 ## `TransitionKind`
 
 ```python
-TransitionKind = Literal['none', 'fade', 'rise', 'slide_in', 'slide_out', 'four_way_in', 'wave_in', 'tracking_in', 'stretch_in', 'stretch_out', 'glow_in', 'glow_out', 'utopia', 'char_fade', 'char_drip', 'tilt_pop', 'spin_flip', 'scatter_out', 'converge_out']
+TransitionKind = Literal['none', 'fade', 'rise', 'slide_in', 'slide_out', 'wave_in', 'tracking_in', 'stretch_in', 'stretch_out', 'glow_in', 'glow_out', 'utopia', 'char_fade', 'char_drip', 'tilt_pop', 'spin_flip', 'scatter_out', 'converge_out']
 ```
 
 ## `TransitionUnit`

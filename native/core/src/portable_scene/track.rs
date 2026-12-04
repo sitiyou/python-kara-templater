@@ -1,4 +1,5 @@
 //! Compile a paginated timed ASS track with template-selected text paint.
+pub(super) mod anchor;
 mod cues;
 mod effects;
 mod gradient;
@@ -6,7 +7,9 @@ pub(super) mod morph;
 mod ornaments;
 mod paint;
 mod pulse;
+mod replacement;
 mod scanline;
+pub(super) mod selection;
 mod wipe;
 use super::shapes::{Source, Text};
 use super::{compile, response, white, Draw, Error, Font, Scene, Shape};
@@ -17,8 +20,14 @@ use paint::Brush;
 use serde::Deserialize;
 use std::slice;
 
+fn reject_legacy_accents<'de, D: serde::Deserializer<'de>>(_: D) -> Result<(), D::Error> {
+    Err(serde::de::Error::custom(
+        "kara-templater 2.2: replace output.sungAccents with output.effects and a lyric span",
+    ))
+}
+
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Output {
     #[serde(default)]
     start: f64,
@@ -48,9 +57,15 @@ struct Output {
     after_gradient: Option<gradient::Settings>,
     highlight: Option<Highlight>,
     #[serde(default)]
-    sung_accents: Vec<paint::Accent>,
-    #[serde(default)]
     effects: Vec<effects::Effect>,
+    #[serde(
+        default,
+        rename = "sungAccents",
+        deserialize_with = "reject_legacy_accents"
+    )]
+    _legacy_accents: (),
+    #[serde(default)]
+    replacements: Vec<replacement::Replacement>,
     #[serde(skip)]
     bindings: effects::Bindings,
     glow: Option<Glow>,
@@ -95,6 +110,78 @@ struct Role {
     gradients: gradient::Paints,
     accents: paint::Accents,
 }
+fn cell_placement(
+    cell: &PlacedCell,
+    line: &TrackLine,
+    style: &Style,
+    glyph: &[crate::transitions::preset::Playback],
+    cues: bool,
+) -> ([f64; 6], Vec<std::rc::Rc<super::layers::Layer>>) {
+    let [sx, sy] = cell.scale(style);
+    let pose = crate::affine::State::from([
+        line.position[0] + cell.position[0],
+        line.position[1] + cell.position[1],
+        sx,
+        sy,
+        0.,
+        0.,
+        cell.rotation,
+        1.,
+    ])
+    .matrix();
+    let transform = [pose.a, pose.b, pose.c, pose.d, pose.x, pose.y];
+    let local = cues.then(|| line.transitions.local(cell.slot)).flatten();
+    let pivot = local
+        .and_then(|v| v.pivot)
+        .or_else(|| glyph.first().and_then(|rule| rule.pivot));
+    let mut layers = Vec::new();
+    layers.extend(super::layers::Layer::transitions(
+        line.transitions.line.iter(),
+        [0., 0.],
+        [1., 1.],
+        0.,
+    ));
+    if let Some(local) = local {
+        layers.extend_from_slice(&local.layers);
+    }
+    let transform = if let Some([x, y]) = pivot {
+        layers.push(super::layers::Layer::glyph_pose(
+            glyph,
+            [cell.position[0] - x, cell.position[1] - y],
+            [sx, sy],
+            cell.rotation,
+        ));
+        [1., 0., 0., 1., line.position[0] + x, line.position[1] + y]
+    } else {
+        layers.extend(super::layers::Layer::transitions(
+            glyph.iter(),
+            [0., 0.],
+            [1., 1.],
+            0.,
+        ));
+        transform
+    };
+    let transform = if let Some(releases) = line
+        .cue_plan
+        .glyph_releases
+        .get(cell.slot)
+        .filter(|r| cues && !r.is_empty())
+    {
+        let (scale, rotation) = if pivot.is_some() {
+            ([1., 1.], 0.)
+        } else {
+            ([sx, sy], cell.rotation)
+        };
+        if let Some(layer) = super::layers::Layer::cue(releases, &[], 0., scale, rotation) {
+            layers.insert(0, layer);
+        }
+        [1., 0., 0., 1., transform[4], transform[5]]
+    } else {
+        transform
+    };
+    (transform, layers)
+}
+
 impl Role {
     fn append(
         &self,
@@ -153,62 +240,7 @@ impl Role {
         cues: bool,
     ) -> Draw {
         let style = &self.style;
-        let [sx, sy] = cell.scale(style);
-        let pose = crate::affine::State::from([
-            line.position[0] + cell.position[0],
-            line.position[1] + cell.position[1],
-            sx,
-            sy,
-            0.,
-            0.,
-            cell.rotation,
-            1.,
-        ])
-        .matrix();
-        let transform = [pose.a, pose.b, pose.c, pose.d, pose.x, pose.y];
-        let pivot = glyph.first().and_then(|rule| rule.pivot);
-        let mut layers = Vec::new();
-        layers.extend(super::layers::Layer::transitions(
-            line.transitions.line.iter(),
-            [0., 0.],
-            [1., 1.],
-            0.,
-        ));
-        let transform = if let Some([x, y]) = pivot {
-            layers.extend(super::layers::Layer::transitions(
-                glyph.iter(),
-                [cell.position[0] - x, cell.position[1] - y],
-                [sx, sy],
-                cell.rotation,
-            ));
-            [1., 0., 0., 1., line.position[0] + x, line.position[1] + y]
-        } else {
-            layers.extend(super::layers::Layer::transitions(
-                glyph.iter(),
-                [0., 0.],
-                [1., 1.],
-                0.,
-            ));
-            transform
-        };
-        let transform = if let Some(releases) = line
-            .cue_plan
-            .glyph_releases
-            .get(cell.slot)
-            .filter(|r| cues && !r.is_empty())
-        {
-            let (scale, rotation) = if pivot.is_some() {
-                ([1., 1.], 0.)
-            } else {
-                ([sx, sy], cell.rotation)
-            };
-            if let Some(layer) = super::layers::Layer::cue(releases, &[], 0., scale, rotation) {
-                layers.insert(0, layer);
-            }
-            [1., 0., 0., 1., transform[4], transform[5]]
-        } else {
-            transform
-        };
+        let (transform, layers) = cell_placement(cell, line, style, glyph, cues);
         Draw {
             _nested: (),
             lyric_cell: Some((line.record, cell.slot, self.scanline && self.base.filled)),
@@ -261,7 +293,7 @@ impl Role {
 }
 impl Output {
     fn lower(
-        self,
+        mut self,
         mut plan: TrackLayout,
         feathers: [f64; 2],
         font_stacks: [Vec<usize>; 2],
@@ -313,7 +345,10 @@ impl Output {
             &plan,
             [self.gradient.as_ref(), self.after_gradient.as_ref()],
         )?;
-        let accents = paint::Accents::prepare(&plan, &self.sung_accents)?;
+        if self.bindings.needs_refit(&plan) {
+            self.bindings = effects::Bindings::prepare(&plan, &self.effects)?;
+        }
+        let accents = paint::Accents::new(std::mem::take(&mut self.bindings.colors));
         let role =
             |style: &Style, color, outline_color, shadow: [f64; 2], after: Option<u32>, fonts| {
                 let base = Brush {
@@ -378,6 +413,7 @@ impl Output {
                 brush.outline_color = color;
             }
         }
+        let rewrites = replacement::Edits::prepare(&self.replacements, &plan, &body, fonts)?;
         endpoints.capture(&plan, [&body, &reading], rims, glows, fonts)?;
         let mut row_endpoints = morph::Endpoints::default();
         let row_links: Vec<_> = plan.morphs.iter()
@@ -499,6 +535,7 @@ impl Output {
                             .into(),
                     );
                 }
+                rewrites.draw(line, body, layer + 1 == layers.len(), &mut draws);
                 stop = stop.max(line.display[1]);
                 let copies = if layer == backing {
                     decorations[index].as_mut_slice()
@@ -595,6 +632,7 @@ impl Output {
             }
         }
         self.bindings.apply(&mut draws);
+        rewrites.apply(&mut draws);
         Ok(Scene {
             width: plan.width,
             height: plan.height,

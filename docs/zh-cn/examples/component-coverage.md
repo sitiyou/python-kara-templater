@@ -20,7 +20,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 整行淡入淡出 | [`enter="fade"`](../../reference/motion.md#transitionpreset) |
 | 上移 | [`enter="rise"`](../../reference/motion.md#transitionpreset) |
 | 滑入 | [`enter="slide_in"`](../../reference/motion.md#transitionpreset) |
-| 四向滑入 | [`enter="four_way_in"`](../../reference/motion.md#transitionpreset) |
+| 四向滑入 | [`enter=four_way_in()`](../../reference/motion.md#transitionpreset) |
 | 波浪入场 | [`enter="wave_in"`](../../reference/motion.md#transitionpreset) |
 | 字距收拢 | [`enter="tracking_in"`](../../reference/motion.md#transitionpreset) |
 | 拉伸入场 | [`enter="stretch_in"`](../../reference/motion.md#transitionpreset) |
@@ -115,7 +115,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 外层描边 | [`SecondaryOutline`](../../reference/paint.md#secondaryoutline) |
 | 可调色带 | [`PaintInput`](../../reference/paint.md#paintinput) |
 | 局部渐变 | [`DrawGradient`](../../reference/paint.md#drawgradient) |
-| 按音节设定走字色 | [`Track / WipeHighlight`](../../reference/tracks.md#wipehighlight) |
+| 按音节设定走字色 | [`LyricEffect.sung_fill`](../../reference/tracks.md#lyriceffect) |
 | 共享歌词配色 | [`Track / WipeHighlight`](../../reference/tracks.md#wipehighlight) |
 | 带明暗变化的立体侧面 | [`Brush(extrusion=…)`](../../reference/paint.md#extrusion) |
 | 动态 WGSL 材质 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |

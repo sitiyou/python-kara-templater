@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from .ass import Document, LyricSource, SourceFilter
 from .motion import Motion, TransitionPreset
-from .paint import Glow, Gradient, MaterialClip, SecondaryOutline
+from .paint import Brush, Glow, Gradient, MaterialClip, SecondaryOutline
 from .types import DEFAULT_LYRIC_SIZE, Color, FontSpec, LengthExpr, Rect, Vec2
 
 
@@ -124,40 +124,53 @@ Highlight = SwitchHighlight | WipeHighlight
 
 
 @dataclass(frozen=True, slots=True)
-class SungAccent:
-    """Override the sung fill and outline on a line. Ranges are half-open Unicode character offsets in the body and concatenated displayed ruby."""
+class LyricSpan:
+    """Select shaped text on a track, chapter, or line. Phrase occurrences start at one."""
 
-    line: str
-    color: Color
-    outline_color: Color
-    body: tuple[int, int] | None = None
-    ruby: tuple[int, int] | None = None
+    line: str | None = None
+    phrase: str | None = None
+    occurrence: int | Literal["all"] | None = None
+    bounds: tuple[int, int] | None = None
+    reading: str | None = None
+    reading_occurrence: int | Literal["all"] | None = None
+    chapter: str | None = None
+    boundary: Literal["strict", "expand"] = "strict"
+
+    def slice(self, start: int, end: int) -> LyricSpan:
+        """Select a half-open Unicode range relative to this body phrase or line."""
+        if self.bounds is not None:
+            raise ValueError("a lyric span already has a slice")
+        return replace(self, bounds=(start, end))
+
+    def with_reading(
+        self, phrase: str, *, occurrence: int | Literal["all"] | None = None
+    ) -> LyricSpan:
+        """Restrict the reading selection to a phrase within the selected units."""
+        return replace(self, reading=phrase, reading_occurrence=occurrence)
 
     def to_portable(self) -> dict[str, object]:
-        """Serialize the selected spans and their sung paint."""
         return {
             "line": self.line,
-            "color": self.color.to_u32(),
-            "outlineColor": self.outline_color.to_u32(),
-            "body": self.body,
-            "ruby": self.ruby,
+            "chapter": self.chapter,
+            "phrase": self.phrase,
+            "occurrence": self.occurrence,
+            "bounds": self.bounds,
+            "reading": self.reading,
+            "readingOccurrence": self.reading_occurrence,
+            "boundary": self.boundary,
         }
-
-
-@dataclass(frozen=True, slots=True)
-class LyricSpan:
-    """A literal phrase on one lyric line. Occurrences are numbered from one."""
-
-    line: str
-    phrase: str
-    occurrence: int | None = None
 
     @classmethod
     def text(
-        cls, line: str, phrase: str, *, occurrence: int | None = None
+        cls,
+        line: str,
+        phrase: str,
+        *,
+        occurrence: int | Literal["all"] | None = None,
+        boundary: Literal["strict", "expand"] = "strict",
     ) -> LyricSpan:
-        """Select a unique phrase, or a numbered match when the phrase repeats."""
-        return cls(line, phrase, occurrence)
+        """Select a unique phrase, a numbered occurrence or all non-overlapping matches."""
+        return cls(line, phrase, occurrence, boundary=boundary)
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,26 +187,36 @@ class LyricFragment:
 
 @dataclass(frozen=True, slots=True)
 class LyricEffect:
-    """Style measured glyphs, including their readings. Motion times are onset-relative seconds."""
+    """Apply paint, motion or fragments to selected cells. Times are seconds from the chosen clock."""
 
     span: LyricSpan
     material: MaterialClip | None = None
     motion: Motion | None = None
-    clock: Literal["syllable", "span"] = "syllable"
+    clock: Literal["syllable", "span", "release", "display"] = "syllable"
     target: Literal["both", "body", "ruby"] = "both"
     fragments: tuple[LyricFragment, ...] = ()
+    sung_fill: Color | None = None
+    sung_outline: Color | None = None
+    relative_to: LyricSpan | None = None
+    clock_offset: float = 0.0
+    binding: str | None = None
+    mode: Literal["add", "replace", "remove"] = "add"
 
     def to_portable(self) -> dict[str, object]:
         """Encode the selection and its effects for native or browser compilation."""
         out: dict[str, object] = {
-            "span": {
-                "line": self.span.line,
-                "phrase": self.span.phrase,
-                "occurrence": self.span.occurrence,
-            },
+            "span": self.span.to_portable(),
             "clock": self.clock,
+            "clockOffset": self.clock_offset,
             "target": self.target,
+            "relativeTo": self.relative_to.to_portable() if self.relative_to else None,
+            "binding": self.binding,
+            "mode": self.mode,
         }
+        if self.sung_fill is not None:
+            out["sungFill"] = self.sung_fill.to_u32()
+        if self.sung_outline is not None:
+            out["sungOutline"] = self.sung_outline.to_u32()
         if self.material is not None:
             out["material"] = self.material.to_portable()
         if self.motion is not None:
@@ -201,6 +224,41 @@ class LyricEffect:
         if self.fragments:
             out["fragments"] = [piece.to_portable() for piece in self.fragments]
         return out
+
+
+@dataclass(frozen=True, slots=True)
+class LyricReplacement:
+    """Show a new word in a measured lyric slot for part of the line's display interval.
+
+    The offset and duration use seconds. A slot fits the replacement to the source
+    width. Reflow keeps its natural width and shifts subsequent text and readings.
+    An empty string hides the selection. The replacement inherits the host's sung paint, or accepts its own Brush.
+    """
+
+    span: LyricSpan
+    text: str
+    at: Literal["onset", "release", "display"] = "onset"
+    offset: float = 0.0
+    duration: float | None = None
+    layout: Literal["slot", "reflow"] = "slot"
+    relative_to: LyricSpan | None = None
+    motion: Motion | None = None
+    brush: Brush | None = None
+
+    def to_portable(self) -> dict[str, object]:
+        return {
+            "span": self.span.to_portable(),
+            "text": self.text,
+            "at": self.at,
+            "relativeTo": self.relative_to.to_portable() if self.relative_to else None,
+            "offset": self.offset,
+            "duration": self.duration,
+            "layout": self.layout,
+            "motion": self.motion.to_portable() if self.motion else None,
+            "brush": {**self.brush.to_portable(), "opacity": self.brush.opacity}
+            if self.brush
+            else None,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,8 +311,8 @@ class Track:
     cues: Mapping[str, Mapping[str, object]] | None = None
     particles: Mapping[str, object] | None = None
     section_gap: float = 4.0
-    sung_accents: tuple[SungAccent, ...] = ()
     effects: tuple[LyricEffect, ...] = ()
+    replacements: tuple[LyricReplacement, ...] = ()
     row_policy: Literal["pages", "strict", "available"] = "pages"
     row_alignment: Literal["left", "center", "right", "alternating"] | None = None
     row_gap: float | None = None
@@ -367,10 +425,10 @@ class Track:
             output["gradient"] = self.gradient.to_portable()
         if self.after_gradient is not None:
             output["afterGradient"] = self.after_gradient.to_portable()
+        if self.replacements:
+            output["replacements"] = [r.to_portable() for r in self.replacements]
         if self.effects:
             output["effects"] = [effect.to_portable() for effect in self.effects]
-        if self.sung_accents:
-            output["sungAccents"] = [accent.to_portable() for accent in self.sung_accents]
         if self.glow is not None:
             output["glow"] = self.glow.to_portable()
         if self.after_glow is not None:

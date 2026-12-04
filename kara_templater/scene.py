@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from struct import pack
-from typing import Self, cast
+from typing import Any, Literal, Self, cast
 
 from . import _core
 from .fonts import FontSource
@@ -16,13 +16,85 @@ from .motion import Motion, ShaderMotion
 from .output.hook.resources import write_packed_resources
 from .paint import Brush, DrawGradient, MaterialClip, PaintInput, ShaderPaint
 from .path import VectorPath
-from .track import Track
-from .types import Color, EasingName, LengthExpr, TimeExpr, Vec2, encode_curve
+from .track import LyricSpan, Track
+from .types import Color, EasingName, LengthExpr, Rect, TimeExpr, Vec2, encode_curve
 
 try:
     import orjson
 except ImportError:  # pragma: no cover
     orjson = None
+
+
+@dataclass(frozen=True, slots=True)
+class MeasuredGlyph:
+    """One shaped cell, with its canvas geometry and singing interval in seconds."""
+
+    text: str
+    role: Literal["body", "ruby"]
+    bounds: Rect
+    ink: Rect | None
+    baseline: float
+    local_center: Vec2
+    timing: tuple[float, float]
+    body_range: tuple[int, int]
+    line: str
+
+    @property
+    def body_span(self) -> LyricSpan:
+        """Select this shaped body cell, or the complete body unit owning this reading."""
+        return LyricSpan(self.line).slice(*self.body_range)
+
+
+@dataclass(frozen=True, slots=True)
+class MeasuredSpan:
+    """Geometry and clocks of the selected body and reading cells after row placement."""
+
+    bounds: Rect
+    timing: tuple[float, float]
+    display: tuple[float, float]
+    glyphs: tuple[MeasuredGlyph, ...]
+
+    @property
+    def body(self) -> tuple[MeasuredGlyph, ...]:
+        """Selected body cells in logical order."""
+        return tuple(glyph for glyph in self.glyphs if glyph.role == "body")
+
+    @property
+    def ruby(self) -> tuple[MeasuredGlyph, ...]:
+        """Selected reading cells in lyric unit and segment order."""
+        return tuple(glyph for glyph in self.glyphs if glyph.role == "ruby")
+
+    def readings_for(self, cell: MeasuredGlyph) -> tuple[MeasuredGlyph, ...]:
+        """Return selected readings whose source unit overlaps this measured body cell."""
+        if cell.role != "body" or cell not in self.body:
+            raise ValueError("readings_for needs a body cell from this selection")
+        start, end = cell.body_range
+        return tuple(
+            g for g in self.ruby if g.body_range[0] < end and start < g.body_range[1]
+        )
+
+    @classmethod
+    def _from_wire(cls, data: dict[str, Any]) -> MeasuredSpan:
+        cells = tuple(
+            MeasuredGlyph(
+                cell["text"],
+                cell["role"],
+                Rect(*cell["bounds"]),
+                Rect(*cell["ink"]) if cell["ink"] is not None else None,
+                cell["baseline"],
+                Vec2(*cell["localCenter"]),
+                (cell["timing"][0], cell["timing"][1]),
+                (cell["bodyRange"][0], cell["bodyRange"][1]),
+                data["line"],
+            )
+            for cell in data["glyphs"]
+        )
+        return cls(
+            Rect(*data["bounds"]),
+            (data["timing"][0], data["timing"][1]),
+            (data["display"][0], data["display"][1]),
+            cells,
+        )
 
 
 _ZERO = Vec2()
@@ -219,6 +291,31 @@ class Transform:
 
 
 @dataclass(frozen=True, slots=True)
+class LyricAnchor:
+    """Place a group at a selected glyph center in a sibling track.
+
+    The group follows the glyph's placement, transitions and bound motion.
+    Set detach_at to capture its pose at that scene time and move independently.
+    Cell and optional track indices start at zero within the selection and group.
+    """
+
+    span: LyricSpan
+    target: Literal["body", "ruby"] = "body"
+    cell: int = 0
+    track: int | None = None
+    detach_at: float | None = None
+
+    def to_portable(self) -> dict[str, object]:
+        return {
+            "span": self.span.to_portable(),
+            "target": self.target,
+            "cell": self.cell,
+            "track": self.track,
+            "detachAt": self.detach_at,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class Group:
     """Place and animate child draws together around the group origin.
 
@@ -234,6 +331,7 @@ class Group:
     start: float | None = None
     end: float | None = None
     motion: Motion | None = None
+    anchor: LyricAnchor | None = None
 
 
 SceneItem = Track | TextDraw | PathDraw | Transform | Group | Mapping[str, object]
@@ -376,7 +474,27 @@ class Scene:
                   for item in self._items if isinstance(item, Track)]
         if not tracks:
             return {"tracks": [], "conflicts": []}
-        return layout_tracks(tracks, fonts=fonts)
+        return layout_tracks(tracks, fonts=fonts, reconcile=self.reconcile_tracks)
+
+    def measure(
+        self, track: Track, spans: Mapping[str, LyricSpan], *,
+        target: Literal["both", "body", "ruby"] = "both",
+        fonts: Sequence[FontSource | bytes | tuple[bytes, int]] = (),
+    ) -> dict[str, MeasuredSpan]:
+        """Measure named selections in one layout pass across the scene's top-level tracks."""
+        tracks = [item for item in self._items if isinstance(item, Track)]
+        matches = [i for i, item in enumerate(tracks) if item is track]
+        if len(matches) != 1:
+            raise ValueError("measure needs a track present once at the top level of the scene")
+        if not spans:
+            return {}
+        entries = [item.to_portable(width=self.width, height=self.height) for item in tracks]
+        entries[matches[0]]["queries"] = {
+            name: {"span": span.to_portable(), "target": target} for name, span in spans.items()
+        }
+        result = layout_tracks(entries, fonts=fonts, reconcile=self.reconcile_tracks)
+        rows = cast(list[dict[str, Any]], result["measurements"])[matches[0]]
+        return {name: MeasuredSpan._from_wire(row) for name, row in rows.items()}
 
     def to_portable(self, *, max_bytes: int | None = None) -> dict[str, object]:
         """Serialize the entire Scene into a single portable_scene dictionary."""
@@ -414,6 +532,8 @@ class Scene:
                     },
                     "draws": [encode_item(child) for child in item.draws],
                 }
+                if item.anchor is not None:
+                    grp["anchor"] = item.anchor.to_portable()
                 if item.start is not None:
                     grp["first"] = item.start
                 if item.end is not None:
@@ -740,6 +860,7 @@ class Scene:
 def layout_tracks(
     tracks: Sequence[Track | Mapping[str, object]],
     *,
+    reconcile: bool = True,
     fonts: Sequence[FontSource | bytes | tuple[bytes, int]] = (),
 ) -> dict[str, object]:
     """Measure and lay out one or more lyric tracks together in Rust."""
@@ -748,7 +869,7 @@ def layout_tracks(
         for track in tracks
     ]
     data = json.dumps(
-        encoded,
+        {"tracks": encoded, "reconcile": reconcile},
         ensure_ascii=False,
         allow_nan=False,
         default=_json_default,

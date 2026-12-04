@@ -17,6 +17,7 @@ pub(super) struct Group {
     motion: Option<Motion>,
     #[serde(flatten)]
     layer: Definition,
+    pub anchor: Option<super::track::anchor::Anchor>,
     pub draws: Vec<super::composition::Input>,
 }
 
@@ -73,7 +74,7 @@ impl Group {
     }
 }
 impl Layer {
-    fn attach_to(self: &Rc<Self>, draws: &mut [Draw]) -> Result<()> {
+    pub(super) fn attach_to(self: &Rc<Self>, draws: &mut [Draw]) -> Result<()> {
         let fixed = self.static_transform()?;
         for draw in draws {
             if let Some((matrix, alpha)) = fixed {

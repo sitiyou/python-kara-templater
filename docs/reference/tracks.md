@@ -52,8 +52,8 @@ Track(
     cues: Mapping[str, Mapping[str, object]] | None = None,
     particles: Mapping[str, object] | None = None,
     section_gap: float = 4.0,
-    sung_accents: tuple[SungAccent, ...] = (),
     effects: tuple[LyricEffect, ...] = (),
+    replacements: tuple[LyricReplacement, ...] = (),
     row_policy: Literal['pages', 'strict', 'available'] = 'pages',
     row_alignment: Literal['left', 'center', 'right', 'alternating'] | None = None,
     row_gap: float | None = None,
@@ -68,52 +68,48 @@ Track(
 
 - `Track.to_portable(self, *, width: 'int' = 1920, height: 'int' = 1080) -> 'dict[str, object]'` — Serialize to the native Rust portable_scene wire format.
 
-## `SungAccent`
-
-Override the sung fill and outline on a line. Ranges are half-open Unicode character offsets in the body and concatenated displayed ruby.
-
-```python
-SungAccent(
-    line: str,
-    color: Color,
-    outline_color: Color,
-    body: tuple[int, int] | None = None,
-    ruby: tuple[int, int] | None = None,
-)
-```
-
-### Methods
-
-- `SungAccent.to_portable(self) -> 'dict[str, object]'` — Serialize the selected spans and their sung paint.
-
 ## `LyricSpan`
 
-A literal phrase on one lyric line. Occurrences are numbered from one.
+Select shaped text on a track, chapter, or line. Phrase occurrences start at one.
 
 ```python
 LyricSpan(
-    line: str,
-    phrase: str,
-    occurrence: int | None = None,
+    line: str | None = None,
+    phrase: str | None = None,
+    occurrence: int | Literal['all'] | None = None,
+    bounds: tuple[int, int] | None = None,
+    reading: str | None = None,
+    reading_occurrence: int | Literal['all'] | None = None,
+    chapter: str | None = None,
+    boundary: Literal['strict', 'expand'] = 'strict',
 )
 ```
 
 ### Methods
 
-- `LyricSpan.text(line: 'str', phrase: 'str', *, occurrence: 'int | None' = None) -> 'LyricSpan'` — Select a unique phrase, or a numbered match when the phrase repeats.
+- `LyricSpan.slice(self, start: 'int', end: 'int') -> 'LyricSpan'` — Select a half-open Unicode range relative to this body phrase or line.
+- `LyricSpan.text(line: 'str', phrase: 'str', *, occurrence: "int | Literal['all'] | None" = None, boundary: "Literal['strict', 'expand']" = 'strict') -> 'LyricSpan'` — Select a unique phrase, a numbered occurrence or all non-overlapping matches.
+- `LyricSpan.to_portable(self) -> 'dict[str, object]'`
+- `LyricSpan.with_reading(self, phrase: 'str', *, occurrence: "int | Literal['all'] | None" = None) -> 'LyricSpan'` — Restrict the reading selection to a phrase within the selected units.
 
 ## `LyricEffect`
 
-Style measured glyphs, including their readings. Motion times are onset-relative seconds.
+Apply paint, motion or fragments to selected cells. Times are seconds from the chosen clock.
 
 ```python
 LyricEffect(
     span: LyricSpan,
     material: MaterialClip | None = None,
     motion: Motion | None = None,
-    clock: Literal['syllable', 'span'] = 'syllable',
+    clock: Literal['syllable', 'span', 'release', 'display'] = 'syllable',
     target: Literal['both', 'body', 'ruby'] = 'both',
     fragments: tuple[LyricFragment, ...] = (),
+    sung_fill: Color | None = None,
+    sung_outline: Color | None = None,
+    relative_to: LyricSpan | None = None,
+    clock_offset: float = 0.0,
+    binding: str | None = None,
+    mode: Literal['add', 'replace', 'remove'] = 'add',
 )
 ```
 
@@ -135,6 +131,32 @@ LyricFragment(
 ### Methods
 
 - `LyricFragment.to_portable(self) -> 'dict[str, object]'` — Encode the mask and motion relative to the selected singing onset.
+
+## `LyricReplacement`
+
+Show a new word in a measured lyric slot for part of the line's display interval.
+
+The offset and duration use seconds. A slot fits the replacement to the source
+width. Reflow keeps its natural width and shifts subsequent text and readings.
+An empty string hides the selection. The replacement inherits the host's sung paint, or accepts its own Brush.
+
+```python
+LyricReplacement(
+    span: LyricSpan,
+    text: str,
+    at: Literal['onset', 'release', 'display'] = 'onset',
+    offset: float = 0.0,
+    duration: float | None = None,
+    layout: Literal['slot', 'reflow'] = 'slot',
+    relative_to: LyricSpan | None = None,
+    motion: Motion | None = None,
+    brush: Brush | None = None,
+)
+```
+
+### Methods
+
+- `LyricReplacement.to_portable(self) -> 'dict[str, object]'`
 
 ## `WipeHighlight`
 

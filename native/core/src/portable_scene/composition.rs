@@ -200,13 +200,17 @@ impl Composition<'_> {
         parent: &super::groups::Ancestry,
     ) -> Result<(), Error> {
         let mut entries = entries;
-        if self.reconcile_tracks
-            && entries
-                .iter()
-                .filter(|e| matches!(e, Input::Track(_)))
-                .take(2)
-                .count()
-                == 2
+        let anchored = entries
+            .iter()
+            .any(|e| matches!(e, Input::Group(g) if g.anchor.is_some()));
+        if anchored
+            || self.reconcile_tracks
+                && entries
+                    .iter()
+                    .filter(|e| matches!(e, Input::Track(_)))
+                    .take(2)
+                    .count()
+                    == 2
         {
             entries = entries
                 .into_iter()
@@ -224,12 +228,34 @@ impl Composition<'_> {
                     _ => None,
                 })
                 .collect();
-            handoffs::coordinate(&mut plans)?;
+            if self.reconcile_tracks && plans.len() > 1 {
+                handoffs::coordinate(&mut plans)?;
+            }
         }
         let mut endpoints = track::morph::Endpoints::default();
         for entry in &entries {
             if let Input::LyricTransform(link) = entry {
                 endpoints.request(link);
+            }
+        }
+        let mut anchors = std::collections::HashMap::new();
+        if anchored {
+            let tracks: Vec<_> = entries
+                .iter()
+                .filter_map(|e| {
+                    if let Input::Prepared(p) = e {
+                        Some(p.as_ref())
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            for (i, e) in entries.iter().enumerate() {
+                if let Input::Group(g) = e {
+                    if let Some(spec) = &g.anchor {
+                        anchors.insert(i, spec.bind(&tracks)?);
+                    }
+                }
             }
         }
         let mut shapes = super::shape_draws::Records::new(shape_draws)?;
@@ -244,6 +270,10 @@ impl Composition<'_> {
                     let first = self.draws.len();
                     self.expand(std::mem::take(&mut group.draws), &[], &inherited)?;
                     group.attach(&mut self.draws[first..], &self.definitions.animations)?;
+                    if let Some(anchor) = anchors.remove(&index) {
+                        let children = self.draws.split_off(first);
+                        anchor.attach(children, &mut self.draws)?;
+                    }
                 }
                 Input::Track(layer) => {
                     let track = layer.prepare(self.fonts)?;

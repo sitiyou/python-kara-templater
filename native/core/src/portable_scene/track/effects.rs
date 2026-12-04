@@ -3,59 +3,11 @@ use super::{Draw, Error, TrackLayout};
 use crate::{
     material::Clip,
     portable_scene::{layers::Layer, Motion},
-    ruby_layout::source::EventLayout,
 };
 use serde::Deserialize;
 use std::{collections::HashMap, rc::Rc};
 
-#[derive(Deserialize)]
-struct Span {
-    line: String,
-    phrase: String,
-    occurrence: Option<usize>,
-}
-impl Span {
-    fn range(&self, text: &str) -> Result<[usize; 2], Error> {
-        if self.phrase.is_empty() || self.occurrence == Some(0) {
-            return Err("lyric phrase must be nonempty and occurrence starts at one".into());
-        }
-        let mut matches = text
-            .char_indices()
-            .filter(|(i, _)| text[*i..].starts_with(&self.phrase));
-        let (byte, _) = matches
-            .nth(self.occurrence.unwrap_or(1) - 1)
-            .ok_or_else(|| {
-                Error::Message(format!(
-                    "phrase {:?} occurrence not found on {}",
-                    self.phrase, self.line
-                ))
-            })?;
-        if self.occurrence.is_none() && matches.next().is_some() {
-            return Err(Error::Message(format!(
-                "ambiguous phrase {:?} on {}: select an occurrence",
-                self.phrase, self.line
-            )));
-        }
-        let start = text[..byte].chars().count();
-        Ok([start, start + self.phrase.chars().count()])
-    }
-}
-
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Clock {
-    #[default]
-    Syllable,
-    Span,
-}
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum Target {
-    #[default]
-    Both,
-    Body,
-    Ruby,
-}
+use super::selection::{Clock, Span, Target};
 
 #[derive(Deserialize)]
 struct Fragment {
@@ -63,10 +15,19 @@ struct Fragment {
     motion: Motion,
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Effect {
+    relative_to: Option<Span>,
+    binding: Option<String>,
+    #[serde(default)]
+    mode: Mode,
+    sung_fill: Option<u32>,
+    sung_outline: Option<u32>,
     span: Span,
     #[serde(default)]
     clock: Clock,
+    #[serde(default)]
+    clock_offset: f64,
     #[serde(default)]
     target: Target,
     material: Option<Clip>,
@@ -75,6 +36,14 @@ pub(super) struct Effect {
     fragments: Vec<Fragment>,
 }
 
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Mode {
+    #[default]
+    Add,
+    Replace,
+    Remove,
+}
 struct Piece {
     mask: Rc<Clip>,
     motion: Vec<Rc<Layer>>,
@@ -86,65 +55,6 @@ struct Bound {
     pieces: Vec<Piece>,
 }
 impl Effect {
-    fn select(&self, layout: &EventLayout) -> Result<Vec<(usize, [f64; 2])>, Error> {
-        let [a, b] = self.span.range(&layout.body.text)?;
-        let inside = |s, e| a <= s && e <= b;
-        let overlaps = |s, e| s < b && a < e;
-        let mut selected = Vec::new();
-        for c in &layout.body.cells {
-            if !overlaps(c.start, c.end) {
-                continue;
-            }
-            if !inside(c.start, c.end) {
-                return Err("lyric phrase splits a shaped cluster".into());
-            }
-            let u = c.unit.ok_or("missing lyric unit")?;
-            let timing = &layout.clocks[u].timing;
-            let clock = [
-                timing.first().ok_or("untimed lyric unit")?[0],
-                timing.last().unwrap()[1],
-            ];
-            if clock[0] == clock[1] && c.text.trim().is_empty() {
-                continue; // An untimed separator contributes spacing but no ink.
-            }
-            selected.push((c.slot, clock));
-        }
-        if selected.is_empty() {
-            return Err("lyric phrase has no shaped glyphs".into());
-        }
-        let span_clock = selected
-            .iter()
-            .fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], (_, t)| {
-                [a.min(t[0]), b.max(t[1])]
-            });
-        if matches!(self.target, Target::Ruby) {
-            selected.clear()
-        }
-        if !matches!(self.target, Target::Body) {
-            for reading in &layout.readings {
-                let [s, e] = layout.range(reading.unit);
-                if !overlaps(s, e) {
-                    continue;
-                }
-                if !inside(s, e) {
-                    return Err("lyric phrase splits a shared reading; select its whole unit or target body".into());
-                }
-                for c in &reading.row.cells {
-                    selected.push((c.slot, c.timing.ok_or("untimed lyric reading")?));
-                }
-            }
-        }
-        if selected.is_empty() {
-            return Err("lyric phrase has no matching reading".into());
-        }
-        if matches!(self.clock, Clock::Span) {
-            for (_, clock) in &mut selected {
-                *clock = span_clock;
-            }
-        }
-        Ok(selected)
-    }
-
     fn bind(&self, clock: [f64; 2]) -> Result<Bound, Error> {
         if clock[0] >= clock[1] {
             return Err("lyric effect requires a positive singing interval".into());
@@ -176,44 +86,150 @@ impl Effect {
     }
 }
 
+type TimedBindings = Vec<(usize, [f64; 2])>;
+
 #[derive(Default)]
-pub(super) struct Bindings(HashMap<(usize, usize), Vec<Rc<Bound>>>);
+pub(super) struct Bindings {
+    stacks: HashMap<(usize, usize), Vec<Rc<Bound>>>,
+    pub(super) colors: super::paint::GlyphColors,
+    display_clocks: HashMap<usize, [f64; 2]>,
+}
 
 impl Bindings {
+    pub(super) fn motions(&self, record: usize, slot: usize) -> Vec<(f64, Vec<Rc<Layer>>)> {
+        self.stacks
+            .get(&(record, slot))
+            .into_iter()
+            .flatten()
+            .filter(|b| !b.motion.is_empty())
+            .map(|b| (b.onset, b.motion.clone()))
+            .collect()
+    }
+
+    pub fn needs_refit(&self, plan: &TrackLayout) -> bool {
+        !self.display_clocks.is_empty()
+            && plan.lines.iter().any(|l| {
+                self.display_clocks
+                    .get(&l.record)
+                    .is_some_and(|t| *t != l.display)
+            })
+    }
     pub fn prepare(plan: &TrackLayout, effects: &[Effect]) -> Result<Self, Error> {
         let mut bindings = Self::default();
-        for effect in effects {
-            if effect.material.is_none() && effect.motion.is_none() && effect.fragments.is_empty() {
-                return Err("empty lyric effect".into());
+        let mut resolved: HashMap<(usize, usize), TimedBindings> = HashMap::new();
+        for (index, effect) in effects.iter().enumerate() {
+            let empty = effect.material.is_none()
+                && effect.motion.is_none()
+                && effect.fragments.is_empty()
+                && effect.sung_fill.is_none()
+                && effect.sung_outline.is_none();
+            if empty != matches!(effect.mode, Mode::Remove) {
+                return Err("empty lyric effect or removal with an operation".into());
             }
-            let line = plan
+            if effect.binding.as_deref() == Some("")
+                || !matches!(effect.mode, Mode::Add) && effect.binding.is_none()
+            {
+                return Err("lyric override needs a nonempty binding name".into());
+            }
+            let mut matched = false;
+            for line in plan
                 .lines
                 .iter()
-                .find(|l| l.id == effect.span.line)
-                .ok_or_else(|| {
-                    Error::Message(format!("unknown lyric effect line: {}", effect.span.line))
-                })?;
-            let mut clocks = HashMap::new();
-            for (slot, t) in effect.select(&line.layout)? {
-                let key = t.map(f64::to_bits);
-                let bound = match clocks.entry(key) {
-                    std::collections::hash_map::Entry::Occupied(e) => Rc::clone(e.get()),
-                    std::collections::hash_map::Entry::Vacant(e) => {
-                        Rc::clone(e.insert(Rc::new(effect.bind(t)?)))
+                .filter(|line| effect.span.applies_to(line, &effect.target))
+            {
+                matched = true;
+                if matches!(effect.clock, Clock::Display | Clock::Release) {
+                    bindings.display_clocks.insert(line.record, line.display);
+                }
+                let selected = effect
+                    .span
+                    .select(&line.layout, &effect.target, &effect.clock)
+                    .map_err(|e| match e {
+                        Error::Message(m) => Error::Message(format!("line {}: {m}", line.id)),
+                        other => other,
+                    })?;
+                let reference = effect
+                    .relative_to
+                    .as_ref()
+                    .map(|s| s.singing(line))
+                    .transpose()?;
+                for (slot, timing) in selected {
+                    let timing = reference.unwrap_or(timing);
+                    let t = match effect.clock {
+                        Clock::Display => line.display,
+                        Clock::Release => [timing[1], line.display[1]],
+                        _ => timing,
+                    };
+                    let t = t.map(|seconds| seconds + effect.clock_offset);
+                    let stack = resolved.entry((line.record, slot)).or_default();
+                    let existing = effect.binding.as_ref().and_then(|id| {
+                        stack
+                            .iter()
+                            .position(|(idx, _)| effects[*idx].binding.as_ref() == Some(id))
+                    });
+                    match (&effect.mode, existing) {
+                        (Mode::Add, None) => stack.push((index, t)),
+                        (Mode::Replace, Some(pos)) => stack[pos] = (index, t),
+                        (Mode::Remove, Some(pos)) => {
+                            stack.remove(pos);
+                        }
+                        _ => {
+                            return Err(Error::Message(format!(
+                                "binding {:?} {} on line {}, glyph {}",
+                                effect.binding.as_deref().unwrap(),
+                                if existing.is_some() {
+                                    "already exists"
+                                } else {
+                                    "does not exist"
+                                },
+                                line.id,
+                                slot
+                            )))
+                        }
                     }
-                };
-                let stack = bindings.0.entry((line.record, slot)).or_default();
-                if !bound.pieces.is_empty() && stack.iter().any(|other| !other.pieces.is_empty()) {
+                }
+            }
+            if !matched {
+                return Err(Error::Message(format!(
+                    "unknown lyric effect line or chapter, or no target glyphs: {:?} {:?}",
+                    effect.span.line, effect.span.chapter
+                )));
+            }
+        }
+        let mut cache = HashMap::new();
+        for (cell, stack) in resolved {
+            let mut pieces = false;
+            for (index, clock) in stack {
+                let effect = &effects[index];
+                if effect.sung_fill.is_some() || effect.sung_outline.is_some() {
+                    let colors = bindings.colors.entry(cell).or_default();
+                    colors.0 = effect.sung_fill.or(colors.0);
+                    colors.1 = effect.sung_outline.or(colors.1);
+                }
+                if (effect.material.is_none()
+                    && effect.motion.is_none()
+                    && effect.fragments.is_empty())
+                    || (matches!(effect.clock, Clock::Release) && clock[1] <= clock[0])
+                {
+                    continue;
+                }
+                if !effect.fragments.is_empty() && std::mem::replace(&mut pieces, true) {
                     return Err("multiple fragment sets select the same lyric glyph".into());
                 }
-                stack.push(bound);
+                let bound = match cache.entry((index, clock.map(f64::to_bits))) {
+                    std::collections::hash_map::Entry::Occupied(e) => Rc::clone(e.get()),
+                    std::collections::hash_map::Entry::Vacant(e) => {
+                        Rc::clone(e.insert(Rc::new(effect.bind(clock)?)))
+                    }
+                };
+                bindings.stacks.entry(cell).or_default().push(bound);
             }
         }
         Ok(bindings)
     }
 
     pub fn apply(&self, draws: &mut Vec<Draw>) {
-        if self.0.is_empty() {
+        if self.stacks.is_empty() {
             return;
         }
         let input = std::mem::take(draws);
@@ -223,7 +239,7 @@ impl Bindings {
                 draws.push(draw);
                 continue;
             };
-            let Some(stack) = self.0.get(&(record, slot)) else {
+            let Some(stack) = self.stacks.get(&(record, slot)) else {
                 draws.push(draw);
                 continue;
             };

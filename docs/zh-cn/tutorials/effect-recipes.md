@@ -109,12 +109,19 @@ scene.export("build/typewriter.hook")
 
 ## 让各音节从不同边缘切入汇合
 
-用 `four_way_in` 给歌词单元循环分配左、上、下、右四个起始方向。各单元带着注音同时滑入并渐显，在首音前一起到位。入场会按可用的时间缩短。
+用 `four_way_in()` 给歌词单元循环分配左、上、下、右四个起始方向。各单元带着注音同时滑入并渐显，在首音前一起到位。入场会按可用的时间缩短。
 
 ```python
+from kara_templater import PhaseMotion, Slide, TransitionPreset, Vec2, four_way_in
+
+vertical = PhaseMotion((Slide(Vec2(0, -0.7)), Slide(Vec2(0, 0.7))))
 lead = replace(lead, transitions=TransitionPreset(
-    enter="four_way_in", enter_duration=0.48, exit="fade"))
+    enter="fade", enter_duration=0.48,
+    enter_by_line={"verse": four_way_in(), "chorus": vertical},
+))
 ```
+
+把 `verse` 和 `chorus` 换成工程里的歌词行 ID。其余行沿用整轨淡入。`PhaseMotion` 也接受 `Motion` 关键帧或着色器，时间从 0 到 1，对应实际分配到的入场或退场窗口。
 
 ## 为唱前与唱后分别指定描边
 

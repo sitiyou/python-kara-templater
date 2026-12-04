@@ -12,7 +12,38 @@ A track `Gradient` places its stops along a normalized 0–1 axis. `Glow` and
 `after_*` settings for paint that changes with the sung state. See the
 [basic wipe example](../../examples/basic_wipe.py) and [paint reference](../reference/paint.md).
 
-To accent a name as it is sung, give the track a `SungAccent` in `sung_accents`. Select a half-open character range in the body and, independently, in the line’s concatenated ruby. The selected glyphs use your fill and outline during the normal sweep and as the starting colours of a row morph.
+Select a phrase with `LyricSpan.text` and add a `LyricEffect` to the track’s `effects`. The selection includes the body and its readings. Set only `sung_outline` to change the sung outline while keeping the track’s fill gradient and wipe.
+
+```python
+word = LyricSpan.text("verse", "茜色")
+effects = (
+    LyricEffect(word.slice(0, 1), target="body", sung_outline=Color.hex("#FF91A4")),
+    LyricEffect(word.with_reading("あかね"), target="ruby", sung_fill=Color.hex("#FF91A4")),
+)
+```
+
+Use `occurrence=2` to select the second match of a repeated phrase. Select the complete body unit before narrowing a shared reading. Add material and motion rules to the same selection. Use `LyricSpan()` for the whole track or `LyricSpan(chapter="coda")` for a chapter. Give a default effect a name such as `binding="halo"`. A later rule with the same name can replace it with `mode="replace"` or turn it off with `mode="remove"` on the selected cells. Rules apply in declaration order.
+
+Motion uses seconds from each syllable’s onset by default. Choose `clock="span"` for the phrase onset, `"release"` for its end or `"display"` for the actual row entrance. Read the canvas bounds, body and reading cells, and their clocks with `scene.measure(track, {"word": word})["word"]`. Each cell’s `local_center` anchors a glyph-local mask. Set `relative_to=word, clock="release", clock_offset=-0.04` to begin a fragment or motion 40 ms before that word ends. Until that instant, the track draws its ordinary glyph.
+
+Use `occurrence="all"` for all non-overlapping matches. The default boundary check catches a selection that cuts through a shaped cluster or a shared reading. Pass `boundary="expand"` to include its full owner. `hit.readings_for(cell)` returns the measured readings for a body cell, including readings shared with neighboring cells.
+
+A `Group` with `anchor=LyricAnchor(word)` follows the first selected body cell. Use `target="ruby"` or a zero-based `cell` to pick another anchor. The group's position is relative to the glyph center. The group and track must be siblings. Set `detach_at` to an absolute scene time to capture the target pose at birth and continue independently. A detached pose must be computable at compile time. A running custom GPU shader without CPU sampling support produces a diagnostic. [Runnable example](../../examples/phrase_overrides.py)
+
+**Migrating from 2.1.** Replace a `SungAccent` entry with a `LyricEffect` in `Track.effects`. Select the body phrase and its readings and supply `sung_fill` or `sung_outline`. Replace the transition string `"four_way_in"` with the public recipe `four_way_in()`.
+
+### Temporarily replace a word
+
+For a horizontal left-to-right lyric track, add a `LyricReplacement` to `Track.replacements`. The replacement inherits the host’s sung paint. The rest of the line keeps its own note timing.
+
+```python
+from kara_templater import LyricReplacement, LyricSpan
+
+title = LyricSpan.text("chorus", "Rewriter")
+rewrite = LyricReplacement(title, "リライター", at="release", duration=0.6, layout="reflow")
+```
+
+During those 0.6 seconds the suffix, including its readings and punctuation, moves by the measured width difference. When the interval ends the original text and positions return. The default `layout="slot"` fits the new text to the original width. An empty string hides the selection. To backspace letters before a word starts, select a letter with `title.slice(7, 8)` and use `relative_to=title, offset=-0.3, duration=0.2`. Overlapping substitutions on the same cells and time are errors.
 
 ### Adjust the body sweep for segmented ruby
 

@@ -33,3 +33,5 @@ For a phrase-specific material, motion or shatter, select the original text with
 Use a passage with a held vowel, a quick row change and ruby when present. Include overlapping voices for multi-voice songs. Check layout, timing and font coverage in preview and verify the exported Hook against the intended footage at the target frame rate (`libplacebo=custom_shader_path=...`).
 
 Inspect the first highlight, a mid-word sweep, a row handoff and the release. Check the longest line and densest reading before exporting the whole song.
+
+Use a shared `LyricSpan` for a phrase and its readings. Override sung fill or outline with `LyricEffect`. Read glyph bounds and release times with `Scene.measure`. Use `LyricAnchor` on a sibling group to follow a moving glyph or detach at birth. Use `LyricReplacement` for an interval of fixed-slot or reflowed text. To vary a display entrance, supply a `PhaseMotion` cycle in `TransitionPreset.enter_by_line`. [Local effects and clocks](../../docs/guides/effects.md)

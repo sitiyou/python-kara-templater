@@ -31,7 +31,6 @@ from kara_templater import (
     SecondaryOutline,
     ShaderMotion,
     ShaderPaint,
-    SungAccent,
     TextDraw,
     Track,
     Transform,
@@ -415,14 +414,18 @@ def test_row_morph_keeps_body_and_ruby_outline_in_the_display_gap(tmp_path: Path
 
 
 def test_sung_accent_selects_independent_body_and_ruby_ranges(tmp_path: Path):
+    from kara_templater import LyricEffect, LyricSpan
+
     unit = LyricUnit(0, 2, (LyricSegment(0.3, 0.6, "a"), LyricSegment(0.6, 0.9, "b")))
     line = LyricSource("word", 0.3, 0.9, "AB", (unit,))
     scene = Scene(width=W, height=H, end=1.3, fps=24).add(Track(
         source=(line,), font="DejaVu Sans", size=60, ruby_size=32, rows=1,
         tail=1, highlight=WipeHighlight(color=Color(255, 255, 0)),
         after_gradient=Gradient(((0, Color(255, 255, 0)), (1, Color(220, 200, 0)))),
-        sung_accents=(SungAccent("word", Color(255, 0, 255), Color(100, 0, 80),
-                                 body=(0, 1), ruby=(1, 2)),),
+        effects=tuple(LyricEffect(span, target=role, sung_fill=Color(255, 0, 255),
+                                  sung_outline=Color(100, 0, 80))
+                      for span, role in ((LyricSpan.text("word", "A"), "body"),
+                                         (LyricSpan("word").with_reading("b"), "ruby"))),
         transitions=TransitionPreset(enter="none", exit="none"),
     ))
     hook = tmp_path / "accent.hook"
@@ -556,3 +559,112 @@ def test_phrase_ruby_uses_its_segment_clock_and_compiles_the_same_in_a_window(
     window = render("syllable", 0.75)
     assert window[0] == units[6]
     assert window[2] == units[8]
+
+
+def test_temporary_replacement_moves_only_the_suffix_and_restores_its_clock(
+    tmp_path: Path,
+):
+    from kara_templater import LyricEffect, LyricReplacement, LyricSpan
+
+    line = LyricSource(
+        "row",
+        0.1,
+        1.6,
+        "ABI!",
+        tuple(
+            LyricUnit(i, i + 1, (LyricSegment(0.1 + i * 0.35, 0.45 + i * 0.35),))
+            for i in range(4)
+        ),
+    )
+    word = LyricSpan.text("row", "B")
+    suffix = LyricSpan.text("row", "I!")
+    track = Track(
+        (line,),
+        font="DejaVu Sans",
+        size=48,
+        rows=1,
+        tail=1,
+        highlight=WipeHighlight(Color(255, 255, 255)),
+        effects=(LyricEffect(suffix, sung_fill=Color(255, 0, 0)),),
+        transitions=TransitionPreset(enter="none", exit="none"),
+    )
+
+    def render(label, *edits):
+        scene = Scene(width=W, height=H, end=2.4, fps=10)
+        scene.add(replace(track, replacements=edits))
+        path = tmp_path / (label + ".hook")
+        scene.export(path)
+        return _render_frames(path, fps=10, count=22)
+
+    def red_bounds(frame):
+        xs = [
+            p % W
+            for p in range(W * H)
+            if frame[3 * p] > 150 and max(frame[3 * p + 1 : 3 * p + 3]) < 75
+        ]
+        return (min(xs), max(xs))
+
+    original = render("original")
+    for word_text, direction in (("WWW", 1), ("i", -1)):
+        edit = LyricReplacement(
+            word, word_text, at="release", offset=0.55, duration=0.62
+        )
+        slot = render("slot-" + word_text, edit)
+        reflow = render("reflow-" + word_text, replace(edit, layout="reflow"))
+        for frame in (8, 21):
+            assert original[frame] == slot[frame] == reflow[frame]
+        for frame in (15, 17):
+            assert _diff_pixels(original[frame], slot[frame]) > 50
+            before = red_bounds(original[frame])
+            assert red_bounds(slot[frame]) == before
+            after = red_bounds(reflow[frame])
+            assert all(
+                (b - a) * direction > 5 for a, b in zip(before, after, strict=True)
+            )
+
+
+def test_lyric_anchor_follows_bound_motion_or_detaches_at_birth(tmp_path: Path):
+    from kara_templater import LyricAnchor, LyricEffect, LyricSpan
+
+    source = LyricSource(
+        "row", 0.5, 1.5, "A", (LyricUnit(0, 1, (LyricSegment(0.5, 1.5),)),)
+    )
+    span = LyricSpan.text("row", "A")
+    track = Track(
+        (source,),
+        font="DejaVu Sans",
+        size=50,
+        rows=1,
+        tail=1,
+        transitions=TransitionPreset(enter="none", exit="none"),
+        effects=(LyricEffect(span, motion=Motion((Keyframe(0), Keyframe(1, x=80)))),),
+    )
+
+    def positions(detach):
+        dot = PathDraw(
+            VectorPath.rectangle(7, 7),
+            0.5,
+            2,
+            position=Vec2(0, -40),
+            brush=Brush(Color(255, 0, 0)),
+        )
+        group = Group((dot,), anchor=LyricAnchor(span, detach_at=detach))
+        scene = Scene(width=W, height=H, end=2, fps=10).add(group, track)
+        path = tmp_path / ("follow.hook" if detach is None else "detach.hook")
+        scene.export(path)
+        frames = _render_frames(path, fps=10, count=17)
+
+        def center(frame):
+            xs = [
+                i % W
+                for i in range(W * H)
+                if frame[3 * i] > 180 and frame[3 * i + 1] < 60
+            ]
+            return (min(xs) + max(xs)) / 2
+
+        return [center(frames[i]) for i in (10, 15)]
+
+    follow, frozen = positions(None), positions(1.0)
+    assert abs(follow[0] - frozen[0]) < 2
+    assert follow[1] - follow[0] > 30
+    assert frozen[1] == frozen[0]

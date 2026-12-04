@@ -44,7 +44,7 @@ fn line_motion(kind: &str) -> bool {
 fn window(kind: &str, seconds: f64, entering: bool) -> Result<f64, &'static str> {
     let supported = match kind {
         "slide_in" | "tilt_pop" | "tracking_in" | "wave_in" | "stretch_in" | "glow_in"
-        | "assemble_in" | "four_way_in" => entering,
+        | "assemble_in" => entering,
         "slide_out" | "scatter_out" | "converge_out" | "stretch_out" | "glow_out"
         | "dissolve_out" => !entering,
         "none" | "utopia" | "rise" | "fade" | "sparkle" | "ripple" | "note" | "petal" | "snow"
@@ -231,7 +231,6 @@ impl Request {
             }
             let spread = total
                 * match kind {
-                    "four_way_in" => 0.,
                     "utopia" | "tilt_pop" => 2. / 7.,
                     _ => self.stagger,
                 };

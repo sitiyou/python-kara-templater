@@ -16,8 +16,10 @@ from kara_templater import (
     Group,
     Keyframe,
     LyricCue,
+    LyricEffect,
     LyricSegment,
     LyricSource,
+    LyricSpan,
     LyricUnit,
     MaterialClip,
     Motion,
@@ -38,6 +40,7 @@ from kara_templater import (
     Vec2,
     VectorPath,
     WipeHighlight,
+    four_way_in,
 )
 
 WIDTH, HEIGHT = 640, 240
@@ -669,27 +672,15 @@ def build(effect: str) -> Scene:
         return scene
     if effect == "lyric-highlights":
         line = next(iter(cast(tuple[LyricSource, ...], base.source)))
-        for i, (unit, color) in enumerate(
-            zip(line.units, (CYAN, PINK, GOLD, CYAN), strict=True)
-        ):
-            segment = unit.segments[0]
-            cell = replace(
-                sample_line(
-                    (line.text[i], segment.end - segment.start), start=segment.start
+        return scene.add(
+            replace(
+                base,
+                effects=(
+                    LyricEffect(LyricSpan.text(line.id, "i"), sung_fill=PINK),
+                    LyricEffect(LyricSpan.text(line.id, "n"), sung_fill=GOLD),
                 ),
-                id=f"slot-{i}",
-                start=line.start,
-                end=line.end,
             )
-            scene.add(
-                replace(
-                    base,
-                    source=(cell,),
-                    region=Rect(206 + i * 56, 0, 56, HEIGHT),
-                    highlight=WipeHighlight(color=color),
-                )
-            )
-        return scene
+        )
     if effect in {"stroke-flash", "vector-guide"}:
         if effect == "vector-guide":
             base = replace(base, source=(sample_line(("◆", 0.4), ("Sing", 1.6)),))
@@ -831,7 +822,7 @@ def build(effect: str) -> Scene:
                 "exitDuration": 0.65,
             }
             return scene.add({"track": entry})
-        kind = cast(TransitionKind, name.replace("-", "_"))
+        kind = four_way_in() if name == "four-way-in" else cast(TransitionKind, name.replace("-", "_"))
         track = replace(
             base,
             transitions=TransitionPreset(

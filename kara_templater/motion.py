@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from .types import Curve, encode_curve
+from .types import Curve, EasingName, Vec2, encode_curve
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,7 +138,6 @@ TransitionKind = Literal[
     "rise",
     "slide_in",
     "slide_out",
-    "four_way_in",
     "wave_in",
     "tracking_in",
     "stretch_in",
@@ -158,11 +157,59 @@ TransitionUnit = Literal["preset", "character"]
 
 
 @dataclass(frozen=True, slots=True)
+class Slide:
+    """Fade and translate by a body-em offset. The phase determines the direction of playback."""
+
+    offset: Vec2 = Vec2()
+    easing: EasingName = "smooth"
+
+    def to_portable(self) -> dict[str, object]:
+        return {
+            "type": "slide",
+            "offset": self.offset.to_list(),
+            "curve": encode_curve(self.easing),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class PhaseMotion:
+    """Cycle operations over lyric units. Keyframe and shader times use 0..1 of the fitted phase."""
+
+    cycle: tuple[Slide | Motion, ...]
+    target: Literal["both", "body", "ruby"] = "both"
+    stagger: float = 0.0
+
+    def to_portable(self) -> dict[str, object]:
+        if not self.cycle or not 0 <= self.stagger < 1:
+            raise ValueError("a phase needs a nonempty cycle and stagger in [0, 1)")
+        return {
+            "cycle": [
+                op.to_portable()
+                if isinstance(op, Slide)
+                else {"type": "motion", "motion": op.to_portable()}
+                for op in self.cycle
+            ],
+            "target": self.target,
+            "stagger": self.stagger,
+        }
+
+
+def four_way_in() -> PhaseMotion:
+    """Move successive lyric units and their readings from left, top, bottom and right."""
+    return PhaseMotion(
+        tuple(
+            Slide(Vec2(x, y))
+            for x, y in ((-0.6, 0.0), (0.0, -0.85), (0.0, 0.85), (0.6, 0.0))
+        )
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class TransitionPreset:
     """Lyric entrances and exits, with optional same-row morph duration in seconds."""
 
-    enter: TransitionKind = "fade"
-    exit: TransitionKind = "fade"
+    enter: TransitionKind | PhaseMotion = "fade"
+    exit: TransitionKind | PhaseMotion = "fade"
     enter_duration: float = 0.25
     exit_duration: float = 0.25
     stagger: float = 7.0 / 12.0
@@ -170,13 +217,29 @@ class TransitionPreset:
     exit_unit: TransitionUnit = "preset"
     seed: int = 0
     morph: float | None = None
+    enter_by_line: Mapping[str, TransitionKind | PhaseMotion] | None = None
+    exit_by_line: Mapping[str, TransitionKind | PhaseMotion] | None = None
 
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust transitions::preset::Preset wire format."""
+
+        def encode(phase: TransitionKind | PhaseMotion) -> object:
+            return phase.to_portable() if isinstance(phase, PhaseMotion) else phase
+
         return {
+            **(
+                {"entryByLine": {k: encode(v) for k, v in self.enter_by_line.items()}}
+                if self.enter_by_line
+                else {}
+            ),
+            **(
+                {"exitByLine": {k: encode(v) for k, v in self.exit_by_line.items()}}
+                if self.exit_by_line
+                else {}
+            ),
             **({"morph": self.morph} if self.morph is not None else {}),
-            "entry": self.enter,
-            "exit": self.exit,
+            "entry": encode(self.enter),
+            "exit": encode(self.exit),
             "entryDuration": self.enter_duration,
             "exitDuration": self.exit_duration,
             "stagger": self.stagger,

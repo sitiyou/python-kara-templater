@@ -78,7 +78,22 @@ const revised = core.exportDraws(scene, faces);
 
 用 `layout.track.transitions` 在每行的显示时段内安排入退场。入场与退场均支持 `none`、`fade`、`rise`、`char_fade`、`char_drip` 和 `spin_flip`。`slide_in` 和 `slide_out` 可沿水平方向滑动，第一行与后续各行的滑动方向相反。入场还支持 `tilt_pop`、`wave_in` 和 `tracking_in`。入场和退场都可选择 `utopia`，默认绕基线运动，退场跟随各歌词单元的时值。`scatter_out` 让字形向外散开，`converge_out` 让字形聚拢。`glow_in` 和 `glow_out` 在每个正文字形两侧展开残影。`stretch_in` 和 `stretch_out` 横向拉伸字形及其五层描边。用 `output.shine` 指定这些装饰的颜色。散开的方向由整数 `seed` 控制，默认值为零。逐字特效适用于横排。默认情况下，注音跟随所属正文。设置 `entryUnit: "character"` 或 `exitUnit: "character"` 可让注音逐字独立运动。整行淡入淡出的时长由 `entryDuration` 和 `exitDuration` 指定，单位为秒。例如可以用 `{size: 100, track: {transitions: {entry: "tilt_pop", exit: "spin_flip"}}}` 作为排版选项。
 
-设置 `entry: "four_way_in"` 后，歌词单元从四个方向同时滑入，各自带着注音一起到位。用 `entryDuration` 控制入场时长。
+在 `entry.cycle` 中逐项提供动作。例中四个滑动偏移按正文 em 计，依次应用到歌词单元及其注音。
+
+```json
+{"entry": {"cycle": [
+  {"type": "slide", "offset": [-0.6, 0], "curve": "smooth"},
+  {"type": "slide", "offset": [0, -0.85], "curve": "smooth"},
+  {"type": "slide", "offset": [0, 0.85], "curve": "smooth"},
+  {"type": "slide", "offset": [0.6, 0], "curve": "smooth"}
+]}, "entryDuration": 0.48}
+```
+
+用 `entryByLine` 或 `exitByLine` 按歌词行 ID 覆盖进出场。阶段可声明 `target`（`both`、`body`、`ruby`）及错峰比例 `stagger`。动作 `{"type":"motion","motion":…}` 使用 0 到 1 的阶段时间。
+
+`output.effects` 的每条规则都有一个 `span`。可按行 `line`、章节 `chapter`、词组 `phrase`、从 1 开始的出现序号 `occurrence` 或 `"all"` 选择，`bounds` 是相对于词组的左闭右开区间。用 `reading` 和 `readingOccurrence` 缩小归属注音的范围。规则可以给出 `sungFill`、`sungOutline`、`motion`、`material` 或 `fragments`。用 `binding` 命名后，后续规则可用 `mode: "replace"` 或 `"remove"` 在自己的选区内替换或移除它。可用 `relativeTo` 指定另一个选区作为演唱时钟。
+
+在 `output.replacements` 中声明临时换字，每项包含 `span`、`text`、`at`、`offset` 和 `layout`，还可传入 `duration`、`relativeTo`、`motion` 或 `brush`。组的 `anchor` 引用同层歌词轨上的选区。用 `target` 及从 0 开始的 `cell` 选择字形，传入场景秒数 `detachAt` 可让装饰出生后独立运动。[模板写法与时钟](../guides/effects.md)
 
 用 `layout.track.particles` 在音符开始时生成粒子。例如，`{particles: {kind: "twinkle", size: 0.3, colors: [0xFFCC5500]}}` 在正文字形处绘制星星。`kind` 支持 `ripple`、`note`、`petal`、`snow`、`snow_solid`、`twinkle` 和 `twinkle_classic`。`size` 以字形 em 为单位，默认 0.4。省略 `colors` 使用扫过后的文字颜色。`rate` 可按每秒粒子数覆盖各音符的默认发射数量，涟漪保持固定间隔。入退场也支持 `sparkle`、`ripple`、`note`、`petal`、`snow` 和 `snow_solid`。碎片入场使用 `assemble_in`，退场使用 `dissolve_out`。`layout.track.particles.maxParticles` 限制一行歌词的粒子总数，默认 512。
 

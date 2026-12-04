@@ -109,12 +109,19 @@ The short example uses equally spaced Japanese characters. For proportional type
 
 ## Bring syllables in from different edges
 
-Use `four_way_in` to cycle the starting direction of each lyric unit through left, top, bottom and right. The units and their ruby fade in and slide into place together. The entrance fits the time available before the first note.
+Use `four_way_in()` to cycle the starting direction of each lyric unit through left, top, bottom and right. The units and their ruby fade in and slide into place together. The entrance fits the time available before the first note.
 
 ```python
+from kara_templater import PhaseMotion, Slide, TransitionPreset, Vec2, four_way_in
+
+vertical = PhaseMotion((Slide(Vec2(0, -0.7)), Slide(Vec2(0, 0.7))))
 lead = replace(lead, transitions=TransitionPreset(
-    enter="four_way_in", enter_duration=0.48, exit="fade"))
+    enter="fade", enter_duration=0.48,
+    enter_by_line={"verse": four_way_in(), "chorus": vertical},
+))
 ```
+
+Use line IDs from your own lyrics for `verse` and `chorus`. Other lines inherit the default fade. A `PhaseMotion` cycle also accepts a keyframe or shader `Motion` with time from 0 to 1 over the allocated entrance or exit.
 
 ## Give each timing state its own outline
 

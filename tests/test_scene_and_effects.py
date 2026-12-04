@@ -660,3 +660,75 @@ def test_registered_signal_path_is_scaled_and_uses_the_authored_geometry():
     other = make_scene(24)
     other.register_path("stamp", VectorPath.polygon(((0, 0), (1, 0), (1, 1), (0, 1))))
     assert first != other.compile_hook()
+
+
+def test_phase_override_and_selection_share_portable_lyric_geometry():
+    from dataclasses import replace
+
+    from kara_templater import LyricEffect, LyricSpan, PhaseMotion, Slide, four_way_in
+
+    line = LyricSource("verse", 1, 3, "ABAB", tuple(
+        LyricUnit(i, i + 1, (LyricSegment(1 + i * .5, 1.5 + i * .5, ch),))
+        for i, ch in enumerate("abab")
+    ))
+    span = LyricSpan.text("verse", "AB", occurrence=2)
+    accent = LyricEffect(LyricSpan(), sung_outline=Color.hex("441122"), binding="edge")
+    track = Track(
+        (line,), font="DejaVu Sans", size=36,
+        highlight=WipeHighlight(Color.hex("FFEEDD")),
+        transitions=TransitionPreset(enter_by_line={"verse": four_way_in()}),
+        effects=(accent, LyricEffect(span.with_reading("b"), target="ruby",
+                                     binding="edge", mode="remove")),
+    )
+    scene = Scene(width=320, height=180).add(track)
+    hit = scene.measure(track, {"word": span.with_reading("b")})["word"]
+    assert [g.text for g in hit.glyphs] == ["A", "B", "b"]
+    assert hit.timing == (2, 3)
+    assert hit.ruby[0].body_range == (3, 4)
+    assert hit.bounds.width > 0
+    baseline = scene.compile_hook()
+    alternating = PhaseMotion((Slide(Vec2(0, -.5)), Slide(Vec2(0, .5))), stagger=.3)
+    local = PhaseMotion((lerp_motion(0, 1, from_rotation=18, from_opacity=0),), target="ruby")
+    for phase in (alternating, local):
+        alternate = replace(track, transitions=TransitionPreset(enter_by_line={"verse": phase}))
+        assert Scene(width=320, height=180).add(alternate).compile_hook() != baseline
+    missing = replace(track, effects=(LyricEffect(span, binding="unbound", mode="remove"),))
+    with pytest.raises(ValueError, match="does not exist"):
+        Scene().add(missing).layout()
+    with pytest.raises(ValueError, match="unknown transition override line"):
+        Scene().add(replace(track, transitions=TransitionPreset(exit_by_line={"typo": local}))).layout()
+
+
+def test_all_phrase_occurrences_and_explicit_shared_reading_expansion():
+    from kara_templater import LyricSpan
+
+    units = tuple(LyricUnit(i, i+2, (LyricSegment(i+1, i+2, "かき"),)) for i in (0, 2))
+    track = Track((LyricSource("line", 1, 4, "ABAB", units),), font="DejaVu Sans", size=36)
+    scene = Scene().add(track)
+    partial = LyricSpan.text("line", "B", occurrence="all")
+    with pytest.raises(ValueError, match="splits a shared reading"):
+        scene.measure(track, {"hit": partial})
+    expanded = LyricSpan.text("line", "B", occurrence="all", boundary="expand")
+    hit = scene.measure(track, {"hit": expanded.with_reading("き", occurrence="all")})["hit"]
+    assert [g.text for g in hit.body] == list("ABAB")
+    assert [g.text for g in hit.ruby] == ["き", "き"]
+    assert hit.readings_for(hit.body[0]) == (hit.ruby[0],)
+    assert hit.readings_for(hit.body[-1]) == (hit.ruby[-1],)
+
+
+def test_chapter_ruby_motion_skips_plain_lines_and_legacy_paint_is_diagnosed():
+    from kara_templater import LyricEffect, LyricSpan, compile_hook
+
+    lines = tuple(
+        LyricSource(ch, i, i + 1, ch, (LyricUnit(0, 1, (LyricSegment(i, i+1, reading),)),),
+                    chapter="verse")
+        for i, (ch, reading) in enumerate((("A", None), ("B", "び")), start=1)
+    )
+    ruby = LyricEffect(LyricSpan(chapter="verse"), target="ruby", clock="release",
+                      clock_offset=-.1, motion=lerp_motion(0, .15, to_rotation=10))
+    scene = Scene().add(Track(lines, effects=(ruby,), tail=.5))
+    assert scene.compile_hook()
+    raw = cast(dict[str, Any], scene.to_portable())
+    raw["draws"][0]["track"]["output"]["sungAccents"] = []
+    with pytest.raises(ValueError, match="replace output.sungAccents with output.effects"):
+        compile_hook(raw)

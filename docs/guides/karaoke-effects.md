@@ -58,7 +58,7 @@ A Python `Track` with no transitions cuts at its display boundaries. Adding `Tra
 | `none` | `none` | Plain cut at the display boundaries |
 | `fade` | `fade` | Whole-line opacity fade |
 | `slide_in` | `slide_out` | Whole-line horizontal slide with opacity |
-| `four_way_in` | — | Lyric units and their readings fade in while sliding from four directions |
+| `four_way_in()` | — | Lyric units and their readings fade in while sliding from four directions |
 | `rise` | `rise` | Whole-line upward drift |
 | `char_fade` | `char_fade` | Staggered per-character opacity |
 | `char_drip` | `char_drip` | Vertical shear around each character's right edge |

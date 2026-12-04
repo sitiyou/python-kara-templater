@@ -158,6 +158,8 @@ pub(crate) struct TrackLine {
     targets: Option<Value>,
     pub(crate) id: String,
     pub(crate) record: usize,
+    #[serde(skip)]
+    pub(crate) chapter: Option<String>,
     source: [f64; 2],
     timing: [f64; 2],
     pub(crate) row: usize,
@@ -406,6 +408,13 @@ impl Track {
             let measured = line.layout(&layout, fonts, ruby_fonts)?;
             events.push(Event::new(index, id, times, measured, chapter)?);
         }
+        if let Some(preset) = &self.transitions {
+            for id in preset.line_ids() {
+                if !events.iter().any(|line| line.id == *id) {
+                    return Err(format!("unknown transition override line: {id}"));
+                }
+            }
+        }
         events.sort_by(|a, b| a.timing[0].total_cmp(&b.timing[0]));
         if self
             .chapter_cue
@@ -514,6 +523,7 @@ impl Track {
                 .as_ref()
                 .map(|p| {
                     p.schedule(
+                        &e.id,
                         &e.measured,
                         e.timing,
                         [preview, tail],
@@ -709,6 +719,7 @@ impl Track {
                     occupancy: input,
                     id: e.id,
                     record: e.index,
+                    chapter: e.chapter,
                     source: e.source,
                     timing: e.timing,
                     row: w.row as usize,

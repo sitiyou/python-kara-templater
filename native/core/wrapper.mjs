@@ -180,8 +180,8 @@ export async function loadCore(wasmBytes) {
         freeBytes(jsonBytes);
       }
     },
-    layoutTracks(tracks, faces) {
-      const jsonBytes = allocBytes(encoder.encode(JSON.stringify(tracks)));
+    layoutTracks(tracks, faces, { reconcile = true } = {}) {
+      const jsonBytes = allocBytes(encoder.encode(JSON.stringify({ tracks, reconcile })));
       try {
         const body = withFontTable(faces, (facesPtr, count) =>
           withOutLen((lenSlot) =>

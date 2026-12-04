@@ -148,7 +148,7 @@ struct Call {
     progress_offset: f64,
 }
 #[derive(Clone)]
-pub(super) struct Layer {
+pub(crate) struct Layer {
     base: Pose,
     calls: Rc<Vec<Call>>,
 }
@@ -322,6 +322,49 @@ impl Layer {
             _ => Err("lyric effects require a keyframe or shader motion"),
         }
     }
+    pub(super) fn phase_template(motion: &super::Motion) -> Result<Vec<Rc<Self>>> {
+        let layers = Self::at_lyric(motion, [0., 1.])?;
+        if layers
+            .iter()
+            .flat_map(|l| l.calls.iter())
+            .any(|c| c.start < 0. || c.duration <= 0. || c.start + c.duration > 1. + 1e-9)
+        {
+            return Err("phase motion clips must lie within normalized time 0..1");
+        }
+        Ok(layers)
+    }
+
+    pub(super) fn fit_phase(template: &[Rc<Self>], start: f64, duration: f64) -> Vec<Rc<Self>> {
+        template
+            .iter()
+            .map(|l| {
+                let mut layer = (**l).clone();
+                for call in Rc::make_mut(&mut layer.calls) {
+                    call.start = start + call.start * duration;
+                    call.duration *= duration;
+                    for (time, _) in &mut call.samples {
+                        *time = start + *time * duration;
+                    }
+                }
+                Rc::new(layer)
+            })
+            .collect()
+    }
+    pub(super) fn fixed(transform: [f64; 6]) -> Rc<Self> {
+        Rc::new(Self {
+            base: Pose::outer(transform, 1.),
+            calls: Rc::default(),
+        })
+    }
+
+    pub(super) fn freeze(&self, time: f64) -> Result<Rc<Self>> {
+        let base = capture::at(&self.base, &self.calls, time)?;
+        Ok(Rc::new(Self {
+            base,
+            calls: Rc::default(),
+        }))
+    }
+
     pub(super) fn writes_colors(&self) -> bool {
         self.calls
             .iter()
@@ -548,6 +591,25 @@ impl Layer {
                 progress_scale: 1.,
                 progress_offset: 0.,
             }]),
+        })
+    }
+
+    pub(super) fn glyph_pose(
+        rules: &[crate::transitions::preset::Playback],
+        position: [f64; 2],
+        scale: [f64; 2],
+        rotation: f64,
+    ) -> Rc<Self> {
+        Self::transitions(rules.iter(), position, scale, rotation).unwrap_or_else(|| {
+            Rc::new(Self {
+                base: Pose {
+                    position,
+                    scale,
+                    rotation,
+                    ..Pose::default()
+                },
+                calls: Rc::default(),
+            })
         })
     }
 

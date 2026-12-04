@@ -14,11 +14,14 @@ from .fonts import FontSource, load_font, resolve_font
 from .motion import (
     Keyframe,
     Motion,
+    PhaseMotion,
     ShaderMotion,
+    Slide,
     TransitionKind,
     TransitionPreset,
     TransitionUnit,
     fade_in_out,
+    four_way_in,
     keyframes_from_points,
     lerp_motion,
     sample_keyframes,
@@ -37,6 +40,9 @@ from .paint import (
 from .path import Contour, VectorPath
 from .scene import (
     Group,
+    LyricAnchor,
+    MeasuredGlyph,
+    MeasuredSpan,
     PathDraw,
     PreparedScene,
     Scene,
@@ -50,9 +56,9 @@ from .track import (
     Highlight,
     LyricEffect,
     LyricFragment,
+    LyricReplacement,
     LyricSpan,
     Scanline,
-    SungAccent,
     SwitchHighlight,
     Track,
     WipeHighlight,
@@ -72,7 +78,7 @@ from .types import (
     seconds,
 )
 
-__version__ = "2.1.0"
+__version__ = "2.2.0"
 
 __all__ = [
     "AssEvent",
@@ -98,6 +104,9 @@ __all__ = [
     "LyricSource",
     "LyricUnit",
     "MaterialClip",
+    "LyricAnchor",
+    "MeasuredGlyph",
+    "MeasuredSpan",
     "Motion",
     "PaintInput",
     "PathDraw",
@@ -109,15 +118,18 @@ __all__ = [
     "ShaderMotion",
     "ShaderPaint",
     "SourceFilter",
-    "SungAccent",
     "LyricSpan",
     "LyricEffect",
     "LyricFragment",
+    "LyricReplacement",
     "SwitchHighlight",
     "TextDraw",
     "TimeExpr",
     "Track",
     "Transform",
+    "PhaseMotion",
+    "Slide",
+    "four_way_in",
     "TransitionKind",
     "TransitionPreset",
     "TransitionUnit",

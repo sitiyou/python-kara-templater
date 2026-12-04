@@ -78,7 +78,22 @@ Tracks paginate by default. Use `layout.track.policy: "strict"` for continuous r
 
 Use `layout.track.transitions` to schedule entrances and exits against each line’s display window. Both ends accept `none`, `fade`, `rise`, `char_fade`, `char_drip` and `spin_flip`. Choose `slide_in` or `slide_out` for horizontal motion that changes direction after the first row. Entrances also support `tilt_pop`, `wave_in` and `tracking_in`. Use `utopia` at either end for a baseline pivot and a departure timed to each lyric unit. Choose `scatter_out` for seeded outward motion or `converge_out` to bring characters together. `glow_in` and `glow_out` spread horizontal copies of each body glyph. `stretch_in` and `stretch_out` widen the glyph and its five contour bands. Set `output.shine` to color these decorations. The optional integer `seed` defaults to zero. Character effects apply to horizontal text. With `entryUnit: "character"` or `exitUnit: "character"`, reading glyphs animate individually. The preset groups readings with their host. Set `entryDuration` and `exitDuration` in seconds for line fades. For example, pass `{size: 100, track: {transitions: {entry: "tilt_pop", exit: "spin_flip"}}}` as the layout options.
 
-Set `entry: "four_way_in"` to slide lyric units and their ruby into place together, cycling through four starting directions. Set `entryDuration` to control the length of the entrance.
+Set `entry.cycle` to a list of operations. These four slide offsets use body ems and cycle across lyric units with their readings.
+
+```json
+{"entry": {"cycle": [
+  {"type": "slide", "offset": [-0.6, 0], "curve": "smooth"},
+  {"type": "slide", "offset": [0, -0.85], "curve": "smooth"},
+  {"type": "slide", "offset": [0, 0.85], "curve": "smooth"},
+  {"type": "slide", "offset": [0.6, 0], "curve": "smooth"}
+]}, "entryDuration": 0.48}
+```
+
+Set `entryByLine` or `exitByLine` to a mapping from source line ID to phase. A phase accepts `target` (`both`, `body`, or `ruby`) and fractional `stagger`. A `{"type":"motion","motion":…}` operation uses normalized phase time.
+
+Each rule in `output.effects` contains a `span`. Select by `line`, `chapter`, `phrase`, one-based `occurrence` or `"all"`, and a half-open `bounds` pair within the phrase. Use `reading` and `readingOccurrence` to narrow the owned readings. A rule can set `sungFill`, `sungOutline`, `motion`, `material`, or `fragments`. `binding` names a rule for later `mode: "replace"` or `"remove"` operations. `relativeTo` supplies a second selection for the singing clock.
+
+Use `output.replacements` for timed edits. Each entry supplies `span`, `text`, `at`, `offset`, and `layout`; optional fields include `duration`, `relativeTo`, `motion` and `brush`. A group’s `anchor` references a span in a sibling track. Set its `target` and zero-based `cell` to choose the glyph, and optionally set `detachAt` in scene seconds. [Authoring examples and timing semantics](../guides/effects.md)
 
 Use `layout.track.particles` for ornaments at note onsets. For example, `{particles: {kind: "twinkle", size: 0.3, colors: [0xFFCC5500]}}` emits stars at each body glyph. Supported kinds are `ripple`, `note`, `petal`, `snow`, `snow_solid`, `twinkle` and `twinkle_classic`. Size is a fraction of the glyph em and defaults to 0.4. Omit `colors` to use the sung text color. Set `rate` in particles per second to override the default count per note. Rings keep their fixed stagger. Entrances and exits also support `sparkle`, `ripple`, `note`, `petal`, `snow` and `snow_solid`. Use `assemble_in` or `dissolve_out` for fragments. The `layout.track.particles.maxParticles` limit covers all bursts on one line and defaults to 512.
 

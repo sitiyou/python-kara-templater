@@ -87,9 +87,25 @@ pub unsafe extern "C" fn kara_layout_tracks(
     count: usize,
 ) -> *mut u8 {
     let result = (|| {
-        let mut layers: Vec<super::TrackLayer> =
-            serde_json::from_slice(std::slice::from_raw_parts(ptr, len))
-                .map_err(|e| super::Error::Message(e.to_string()))?;
+        #[derive(serde::Deserialize)]
+        struct Requested {
+            #[serde(default)]
+            queries: BTreeMap<String, super::track::selection::Query>,
+            #[serde(flatten)]
+            layer: super::TrackLayer,
+        }
+        #[derive(serde::Deserialize)]
+        struct BatchRequest {
+            tracks: Vec<Requested>,
+            reconcile: bool,
+        }
+        let BatchRequest {
+            tracks: requests,
+            reconcile,
+        } = serde_json::from_slice(std::slice::from_raw_parts(ptr, len))
+            .map_err(|e| super::Error::Message(e.to_string()))?;
+        let (queries, mut layers): (Vec<_>, Vec<_>) =
+            requests.into_iter().map(|r| (r.queries, r.layer)).unzip();
         let caller_fonts = if count == 0 {
             &[][..]
         } else {
@@ -108,15 +124,42 @@ pub unsafe extern "C" fn kara_layout_tracks(
             .into_iter()
             .map(|l| l.prepare(&all_fonts).map(|t| t.plan))
             .collect::<Result<Vec<_>, _>>()?;
-        let conflicts = coordinate(&mut tracks.iter_mut().collect::<Vec<_>>())?;
+        let conflicts = if reconcile {
+            coordinate(&mut tracks.iter_mut().collect::<Vec<_>>())?
+        } else {
+            Vec::new()
+        };
         #[derive(Serialize)]
         struct Batch {
             tracks: Vec<TrackLayout>,
             conflicts: Vec<Conflict>,
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            measurements: Vec<BTreeMap<String, serde_json::Value>>,
         }
+        let measurements = if queries.iter().all(BTreeMap::is_empty) {
+            Vec::new()
+        } else {
+            queries
+                .into_iter()
+                .zip(&tracks)
+                .map(|(queries, track)| {
+                    queries
+                        .into_iter()
+                        .map(|(key, q)| Ok((key, q.measure(track)?)))
+                        .collect::<Result<_, super::Error>>()
+                })
+                .collect::<Result<_, _>>()?
+        };
         let mut reply = vec![0];
-        serde_json::to_writer(&mut reply, &Batch { tracks, conflicts })
-            .map_err(|e| super::Error::Message(e.to_string()))?;
+        serde_json::to_writer(
+            &mut reply,
+            &Batch {
+                tracks,
+                conflicts,
+                measurements,
+            },
+        )
+        .map_err(|e| super::Error::Message(e.to_string()))?;
         Ok(reply)
     })();
     super::super::response(result, &mut *out)
