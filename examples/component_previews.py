@@ -207,6 +207,8 @@ def cue_placement() -> Scene:
         preset: dict[str, object] = {"type": "signal", "steps": 3, "step_duration_hint": 1 / 3}
         if edge:
             preset["lineEdge"] = edge
+        if edge == "above":
+            preset["direction"] = "right_to_left"
         marker = LyricCue("pickup", "lamps", placement="independent" if edge else "inline")
         track = sample_track(replace(line, cues=(marker,)))
         scene.add(replace(track, region=Rect(left, 0, width, HEIGHT),

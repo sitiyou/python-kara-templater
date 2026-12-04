@@ -149,6 +149,19 @@ def _cue_rows(track):
     return cast(list[dict[str, Any]], layout_tracks([track])["tracks"])[0]["lines"]
 
 
+@pytest.mark.parametrize(("options", "lamp_end_times"), [
+    ({}, [2, 3, 4]),
+    ({"direction": "left_to_right"}, [2, 3, 4]),
+    ({"direction": "right_to_left"}, [4, 3, 2]),
+])
+def test_signal_cue_extinguishes_lamps_in_the_configured_order(options, lamp_end_times):
+    track = Track(source=(_cue_line("line", 4, 5),), font="sans-serif",
+                  cues={"pickup": {"type": "signal", "edgeBrightness": 0, **options}})
+    cue = _cue_rows(track)[0]["cuePlan"]["cues"][0]
+    lamps = sorted(cue["parts"], key=lambda part: part["rect"][0])
+    assert [lamp["lifetime"][1] for lamp in lamps] == lamp_end_times
+
+
 @pytest.mark.parametrize("kind", ["signal", "text", "bars", "volume", "wipe"])
 def test_countdown_waits_with_the_row_then_finishes_on_the_first_note(kind):
     preset = {"type": kind, "steps": 4, "step_duration_hint": 0.3}

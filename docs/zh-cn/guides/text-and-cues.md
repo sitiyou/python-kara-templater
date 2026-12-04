@@ -29,12 +29,15 @@ lead = Track(source=(marked,), cues={
 })
 ```
 
-标记按名称选择提示预设。这个例子在首个音节之前的一秒显示指示灯，行内排版会在歌词旁为它留位。想让三盏灯在横排歌词的行首上方对齐，同时设置标记和预设：
+标记按名称选择提示预设。行内排版会在歌词旁为倒数灯留位。灯列倒数一秒，离首个音节最近的那盏灯最后熄灭。
+
+把标记设为 `independent`，再把预设的 `lineEdge` 设为 `"above"`，就能把灯列放在横排歌词上方，与行首对齐。设置 `direction="right_to_left"` 后，行首上方的那盏灯最后熄灭。
 
 ```python
 marked = replace(line, cues=(LyricCue("pickup", "lamps", placement="independent"),))
 lead = Track(source=(marked,), cues={
-    "lamps": {"type": "signal", "lineEdge": "above", "steps": 3, "step_duration_hint": 1 / 3},
+    "lamps": {"type": "signal", "lineEdge": "above", "direction": "right_to_left",
+              "steps": 3, "step_duration_hint": 1 / 3},
 })
 ```
 
@@ -52,11 +55,11 @@ lead = Track(source=(marked,), cues={
 | --- | --- | --- |
 | `wipe` | 一排图标（默认每步一个）从唱前色扫到唱后色，可连续或分步。默认圆形，从左向右扫色。 | 图标消失。 |
 | `volume` | 递减音量柱在最后一步前每步闪烁一次，最后一步从左到右依次填满高亮色（默认 `count=4`）。 | 全部音量柱消失。 |
-| `signal` | 一排图标依次熄灭。与 `wipe` 共用同一组图标选项。 | 最后一盏灯消失。 |
+| `signal` | 一排图标默认从左往右依次熄灭。与 `wipe` 共用同一组图标选项。 | 最后一盏灯消失。 |
 | `bars` | 递减条状倒数按步依次减少一条。 | 最后一条消失。 |
 | `text` | 每步显示对应的文字标签（默认从 `steps` 倒数到 1）。 | 最后一个标签消失。 |
 
-指示灯逐个熄灭。`direction="left_to_right"` 可颠倒默认方向，`spacing` 控制灯距，`slide` 决定熄灭时的偏移。图标扫色可选圆形、星形或花瓣，也可连续推进或逐步切换。
+设置 `direction="right_to_left"` 可让灯从右往左熄灭。用 `spacing` 调整灯距，用 `slide` 控制灯淡出时的偏移。图标扫色可选圆形、星形或花瓣，也可连续推进或逐步切换。
 
 一排扫色图标默认在相邻描边之间留出至少八分之一图标尺寸的间隙，图标画布内已有的留白也计入。可用 `spacing` 按脚本像素指定画布之间的距离。`spacing: 0` 表示画布边缘相接。
 

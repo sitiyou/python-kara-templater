@@ -29,12 +29,15 @@ lead = Track(source=(marked,), cues={
 })
 ```
 
-The marker selects the preset by name. The lamps occupy the second before the first unit. Inline placement reserves space beside the text. To align the lamps above the start of a horizontal line, change the marker and its preset together:
+The marker selects the preset by name. Inline placement reserves space beside the text. The lamps count down for one second, with the lamp nearest the first syllable going out last.
+
+Set `lineEdge` to `"above"` on an independent cue to align the lamps above the start of a horizontal line. With `direction="right_to_left"`, the countdown ends at the lamp above the line start.
 
 ```python
 marked = replace(line, cues=(LyricCue("pickup", "lamps", placement="independent"),))
 lead = Track(source=(marked,), cues={
-    "lamps": {"type": "signal", "lineEdge": "above", "steps": 3, "step_duration_hint": 1 / 3},
+    "lamps": {"type": "signal", "lineEdge": "above", "direction": "right_to_left",
+              "steps": 3, "step_duration_hint": 1 / 3},
 })
 ```
 
@@ -52,11 +55,11 @@ Set the preset’s `type` to one of the following values. Use `size` for a lamp,
 | --- | --- | --- |
 | `wipe` | A row of icons (one per step by default) sweeps from waiting to sung color, continuously or in steps. The default is a circle swept from left to right. | The icon clears. |
 | `volume` | Descending columns pulse together on each step except the last, then fill to the highlight color left to right (`count=4`). | All columns clear. |
-| `signal` | A row of icons extinguishes one at a time. It shares the same icon choices as `wipe`. | The last lamp clears. |
+| `signal` | A row of icons extinguishes from left to right by default. It shares the same icon choices as `wipe`. | The last lamp clears. |
 | `bars` | A descending bar countdown drops one bar per step. | The last bar clears. |
 | `text` | Each step displays its text label (default counts down from `steps` to 1). | The last label clears. |
 
-A signal extinguishes lamps one by one. Set `direction="left_to_right"` to reverse the default order, `spacing` to separate the lamps and `slide` to move them while they fade. A wipe can use a circle, star or petal with continuous or stepped progress.
+Set `direction="right_to_left"` to extinguish lamps from right to left. Use `spacing` to adjust the distance between lamps and `slide` to move them while they fade. A wipe can use a circle, star or petal with continuous or stepped progress.
 
 For a row of wipe icons, the default pitch leaves at least one eighth of the icon size between adjacent outlines, counting any space already inside the icon canvas. To position the canvases yourself, set `spacing` in script pixels. At `spacing: 0`, their edges touch.
 

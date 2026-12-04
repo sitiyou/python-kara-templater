@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Direction {
-    LeftToRight,
     #[default]
+    LeftToRight,
     RightToLeft,
 }
 
