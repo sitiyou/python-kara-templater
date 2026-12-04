@@ -13,6 +13,7 @@ from kara_templater import (
     Brush,
     Color,
     Document,
+    Extrusion,
     Glow,
     Gradient,
     Group,
@@ -118,6 +119,34 @@ pytestmark = pytest.mark.skipif(
     not _vulkan_libplacebo_available(),
     reason="FFmpeg with Vulkan libplacebo filter is unavailable",
 )
+
+
+def test_extruded_text_and_paths_render_both_face_and_side(tmp_path: Path):
+    brush = Brush(
+        color=Color.hex("#00ffff"),
+        extrusion=Extrusion(
+            offset=Vec2(18, 20),
+            color=Color.hex("#ff3020"),
+            back_color=Color.hex("#802010"),
+        ),
+    )
+    hook = tmp_path / "extrusion.hook"
+    Scene(width=W, height=H).add(
+        TextDraw("O", 0, 2, position=Vec2(140, 180), font="DejaVu Sans", size=100, brush=brush),
+        PathDraw(VectorPath.rectangle(100, 80), 0, 2, position=Vec2(370, 120), brush=brush),
+    ).export(hook)
+    frame = _render_frames(hook, count=1)[0]
+    for first, stop in ((0, W // 2), (W // 2, W)):
+        face_pixels = 0
+        side_pixels = 0
+        for y in range(H):
+            for x in range(first, stop):
+                i = (y * W + x) * 3
+                r, g, b = frame[i : i + 3]
+                face_pixels += min(g, b) > r + 100
+                side_pixels += r > max(g, b) + 65
+        assert face_pixels > 100
+        assert side_pixels > 100
 
 
 def test_count_ins_render_the_body_secondary_outline_on_all_five_presets(tmp_path: Path):

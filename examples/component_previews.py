@@ -502,7 +502,11 @@ def draw_study(effect: str) -> Scene:
     if effect == "extrusion":
         return scene.add(
             replace(
-                label, brush=Brush(color=CYAN, extrusion=Extrusion(Vec2(10, 14), PINK))
+                label,
+                brush=Brush(
+                    color=CYAN,
+                    extrusion=Extrusion(Vec2(10, 14), PINK, back_color=Color.hex("#643a68")),
+                ),
             )
         )
     if effect == "type-scale":

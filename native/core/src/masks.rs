@@ -278,6 +278,7 @@ pub(super) fn compose(
     } else {
         backing
     };
+    // Paint the exposed side before the face that covers its antialiased edge.
     if flags & 32 != 0 {
         let (side, depth) = sweep(
             if filled { backing } else { rim },
@@ -295,7 +296,6 @@ pub(super) fn compose(
                 planes.append(&moment, 4, true, Some(rect));
             }
         }
-        return Ok(planes.data);
     }
     if flags & 8 != 0 {
         planes.append(backing, u32::from(stroke.is_some()), true, None);
@@ -325,4 +325,3 @@ pub(super) fn compose(
     }
     Ok(planes.data)
 }
-
