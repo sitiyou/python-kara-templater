@@ -298,7 +298,6 @@ def recipe_source(slug: str) -> str:
     helpers = ""
     if recipe not in {
         examples.ribbon_scene,
-        examples.morph_scene,
         examples.moving_gradient,
     }:
         helpers = (

@@ -177,20 +177,6 @@ def pulse_and_slide() -> Scene:
     return Scene(width=WIDTH, height=HEIGHT, end=4).add(track)
 
 
-def count_in() -> Scene:
-    lead = replace(
-        sample_track(sample_line(("光の中へ", 2.0), cue="signal")),
-        region=Rect(0, 0, WIDTH, HEIGHT / 2),
-        cues={"signal": {"type": "signal", "steps": 3, "step_duration_hint": 1 / 3}},
-    )
-    harmony = replace(
-        sample_track(sample_line(("声を重ねて", 2.0))),
-        region=Rect(0, HEIGHT / 2, WIDTH, HEIGHT / 2),
-        size=28,
-    )
-    return Scene(width=WIDTH, height=HEIGHT, end=4).add(lead, harmony)
-
-
 def cue_placement() -> Scene:
     line = sample_line(("夜空|よぞら", 0.40), ("に", 0.18), ("響|ひび", 0.32), ("く", 0.18), ("声|こえ", 0.92))
     scene = Scene(width=WIDTH, height=HEIGHT, start=0.22, end=1.44)
@@ -265,11 +251,9 @@ GALLERY = {
     "scanline-and-glow": scanline_and_glow,
     "sweep-particles": onset_sparkles,
     "pulse-and-drift": pulse_and_slide,
-    "count-in": count_in,
     "wgsl-ribbon": ribbon_scene,
     "gradient-paint": moving_gradient,
     "gradient-outline-wipe": gradient_outline,
-    "text-transform": morph_scene,
 }
 
 

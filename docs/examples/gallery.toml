@@ -57,22 +57,6 @@ summary = "歌词随音节起点轻弹，收音后整行滑出。"
 details = "拖过 1.2 秒和 1.4 秒的起音，观察文字放大和回落，再看最后一个音节之后整行如何滑出。"
 
 [[demo]]
-id = "count-in"
-components = ["signal-cue", "highlight-none"]
-title = "Count-in lamps"
-category = "Ornaments"
-summary = "The lamps count down before the first syllable."
-details = "Seek to 0.8 seconds to see the inline signal. The first sung unit starts at 1.2 seconds; the cue uses the preceding second."
-guide = "guides/text-and-cues/"
-accent = "#ffc592"
-still = 0.82
-[demo.zh-cn]
-title = "起唱指示灯"
-category = "装饰"
-summary = "指示灯在第一个音节之前倒数。"
-details = "将时间拖到 0.8 秒查看行内提示灯。第一拍在 1.2 秒起唱，倒数使用之前的一秒。"
-
-[[demo]]
 id = "wgsl-ribbon"
 components = ["shader-paint", "material-effect"]
 title = "Adjustable WGSL ribbon"
@@ -129,19 +113,3 @@ title = "渐变与描边走字"
 category = "计时"
 summary = "扫色经过时，唱后渐变和第二层描边勾出字形。"
 details = "第二层描边位于主描边外侧。在长音上暂停，查看唱前填充与唱后渐变之间的边界。"
-
-[[demo]]
-id = "text-transform"
-components = ["glyph-transform", "path-draw"]
-title = "Fast glyph transition"
-category = "Motion"
-summary = "光る夜空 changes into 星の庭へ over 0.35 seconds around the two-second mark."
-details = "Each character has a source and a target outline. The source holds through 1.825 seconds and the destination settles at 2.175 seconds. Scrub on either side to see the unchanged endpoints."
-guide = "guides/effects/"
-accent = "#a8dce8"
-still = 2.0
-[demo.zh-cn]
-title = "快速字形转场"
-category = "动态"
-summary = "「光る夜空」在第 2 秒前后用 0.35 秒变成「星の庭へ」。"
-details = "每个字分别配对起始和目标轮廓。旧字形保持到 1.825 秒，新字形在 2.175 秒定形。拖到区间两侧可以看清首尾形状。"

@@ -105,13 +105,18 @@ npm --prefix site run preview
 
 产物 `build/docs-site/dist/` 是静态目录，本地提供该目录即可检查发布效果。编辑 Astro 和 CSS 时可以使用开发服务器；修改指南和示例场景后重启以重新生成内容。
 
+## 选择预览放在哪里
+
+- 用**组件库**展示一个可见效果，或在相同文字和计时下对照它的不同设置。字形转场用 `PathDraw` 保持两端字形，用 `Transform` 变形，合起来展示的是一次转场。
+- 用**画廊**展示多个效果如何配合完成一个视觉目标，并提供可复用的配方。说明每个效果在组合里的作用。例如，让扫描线标出移动的扫色前沿，再用辉光衬出文字上的唱前和唱后边界。
+
 ## 向画廊添加效果组合
 
 在 [component_previews.py](../../../examples/component_previews.py) 中添加场景工厂并登记到画廊。在 [gallery.toml](../../../docs/examples/gallery.toml) 填写 ID、组件 ID、封面时刻、关联指南和双语说明。构建程序生成下载脚本、Hook 渲染的卡片、便携场景和字体子集。请在双语页面检查代码并拖动进度条核对。
 
 ## 添加组件
 
-在 [components.toml](../../../docs/examples/components.toml) 添加双语条目，并在示例脚本中实现同一 ID。对照变体沿用相同的文字和计时。用组件场景的 `start` 和 `end` 框住目标动作。卡片视频会在首帧和末帧各停留约四分之一秒。组合画廊保留完整编排。目录中的可选字段 `still` 按场景的绝对秒数选取封面。发布前检查静态封面与循环动画是否一致。见[组件预览](../examples/component-coverage.md)。
+在 [components.toml](../../../docs/examples/components.toml) 添加双语条目，并在示例脚本中实现同一 ID。对照变体沿用相同的文字和计时。用组件场景的 `start` 和 `end` 框住目标动作。卡片视频会在首帧和末帧各停留约四分之一秒。目录中的可选字段 `still` 按场景的绝对秒数选取封面。发布前检查静态封面与循环动画是否一致。见[组件预览](../examples/component-coverage.md)。
 
 ## 部署到 GitHub Pages
 

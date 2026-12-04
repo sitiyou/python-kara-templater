@@ -57,15 +57,15 @@ CLI 把文档传入 `build`。用整曲 ASS 替换示例文件，就能给所有
 
 ## 倒数与提示
 
-### 行内音量条与独立星形指示灯
+### 对照导唱符摆位
 
 ![行内音量条和独立星形灯同时为歌词倒数](../../examples/assets/karaoke-signals.gif)
 
 ```sh
-python -m examples.component_previews count-in build/count-in.hook
+python -m examples.component_previews cue-placement build/cue-placement.hook
 ```
 
-对比紧邻正文的行内灯和独立摆放的提示。自定义图标可按实测行位添加计时矢量图形，并为图标预留空间。[注音与倒数](../guides/text-and-cues.md)
+运行组件示例，对照同一套倒数灯在行内、行首上方和行首下方的效果。自定义图标可按实测行位添加计时矢量图形，并为图标预留空间。[注音与倒数](../guides/text-and-cues.md)
 
 ### 自定义猫爪倒数
 
@@ -104,11 +104,9 @@ python -m examples.component_previews gradient-outline-wipe build/gradient.hook
 | `scanline-and-glow` | 停在最后一个音节的中间，观察唱前和唱后两种光晕如何过渡。试着调节扫描线的宽度和强度，比较文字的清晰度。 |
 | `sweep-particles` | 每次起音都会产生一批星光。脚本固定了随机种子，重播和向后拖动时可以对照同一批星光的轨迹。 |
 | `pulse-and-drift` | 拖过 1.2 秒和 1.4 秒的起音，观察文字放大和回落，再看最后一个音节之后整行如何滑出。 |
-| `count-in` | 将时间拖到 0.8 秒查看行内提示灯。第一拍在 1.2 秒起唱，倒数使用之前的一秒。 |
 | `wgsl-ribbon` | 停在色带经过字形的时刻。一次调整一个参数，然后用重置按钮与初始画面对照。 |
 | `gradient-paint` | 渐变按局部像素定义。盯住同一字母的边缘看完一次上下浮动，颜色与字形保持对齐。 |
 | `gradient-outline-wipe` | 第二层描边位于主描边外侧。在长音上暂停，查看唱前填充与唱后渐变之间的边界。 |
-| `text-transform` | 每个字分别配对起始和目标轮廓。旧字形保持到 1.825 秒，新字形在 2.175 秒定形。拖到区间两侧可以看清首尾形状。 |
 
 ## 下一步
 

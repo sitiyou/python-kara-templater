@@ -105,13 +105,18 @@ npm --prefix site run preview
 
 The output in `build/docs-site/dist/` is static. Serve that directory locally to check the published layout. Use the dev server for live edits to Astro and CSS. Restart it after changing guides or example scenes to stage them again.
 
+## Choose where to put a preview
+
+- Use the **component library** to show one visible behavior or compare its variants on the same input. A glyph transition can use `PathDraw` to hold the endpoints and `Transform` to animate the change. Together they demonstrate one transition.
+- Use the **gallery** for a reusable recipe where different effects work together toward a visual goal. Explain what each effect contributes. For example, pair a scanline that marks the moving sweep front with glow that makes the boundary visible across the lettering.
+
 ## Add a combination to the gallery
 
 Add the scene factory to [component_previews.py](../../examples/component_previews.py) and its gallery registry. In [gallery.toml](../../docs/examples/gallery.toml) give the entry an ID, component IDs, poster time, guide and bilingual descriptions. The builder generates the downloadable script, Hook-rendered card, portable scene and font subset. Check the code and scrub the result in both languages.
 
 ## Add a component
 
-Add one bilingual record to [components.toml](../../docs/examples/components.toml) and a matching build case. Keep the text and its timing the same between variants. Set the component scene’s `start` and `end` around the demonstrated action. The card video holds the first and last frames for about a quarter of a second each. Keep the full timeline in its gallery recipe. An optional `still` in the catalogue selects the poster in absolute scene seconds. Compare the poster with the loop before publishing. See [component coverage](../examples/component-coverage.md).
+Add one bilingual record to [components.toml](../../docs/examples/components.toml) and a matching build case. Keep the text and its timing the same between variants. Set the component scene’s `start` and `end` around the demonstrated action. The card video holds the first and last frames for about a quarter of a second each. An optional `still` in the catalogue selects the poster in absolute scene seconds. Compare the poster with the loop before publishing. See [component coverage](../examples/component-coverage.md).
 
 ## Deploy to GitHub Pages
 

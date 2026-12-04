@@ -163,7 +163,7 @@ The settings below include Python arguments such as `enter="wave_in"` and portab
 
 | Card | Setting or type |
 | --- | --- |
-| Glyph outlines | [`Transform`](../reference/scenes.md#transform) |
+| Fast glyph transition | [`Transform`](../reference/scenes.md#transform) |
 | Hold the endpoint | [`PathDraw`](../reference/scenes.md#pathdraw) |
 | Animated rectangular reveal | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |
 | Moving path trail | [`VectorPath / ShaderPaint`](../reference/geometry.md#vectorpath) |

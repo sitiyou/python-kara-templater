@@ -57,15 +57,15 @@ At each onset, switch the whole syllable to amber and move a diamond to its meas
 
 ## Count-ins and cues
 
-### Inline bars and independent star lamps
+### Compare count-in placement
 
 ![An inline signal and separate star lamps count down to the lyrics](assets/karaoke-signals.gif)
 
 ```sh
-python -m examples.component_previews count-in build/count-in.hook
+python -m examples.component_previews cue-placement build/cue-placement.hook
 ```
 
-Compare inline lamps with a cue placed separately from the body. For a custom icon, add a timed vector draw at the measured row and reserve room for it. [Readings and count-ins](../guides/text-and-cues.md)
+Run the component example to compare the same signal inline, above, and below the lyric. For a custom icon, add a timed vector draw at the measured row and reserve room for it. [Readings and count-ins](../guides/text-and-cues.md)
 
 ### Custom paw-print countdown
 
@@ -104,11 +104,9 @@ python -m examples.component_previews gradient-outline-wipe build/gradient.hook
 | `scanline-and-glow` | Pause halfway through the last syllable. The two halos share the same blur radius. Adjust the band width or strength to see how much it obscures the letters. |
 | `sweep-particles` | Each note starts a burst. The fixed seed gives the same flight paths when you replay the scene or seek back to a note. |
 | `pulse-and-drift` | Scrub across the attacks at 1.2 and 1.4 seconds, then inspect the horizontal slide after the final note. |
-| `count-in` | Seek to 0.8 seconds to see the inline signal. The first sung unit starts at 1.2 seconds; the cue uses the preceding second. |
 | `wgsl-ribbon` | Pause with the band over a letter. Change one control at a time, then reset the parameters to compare with the initial rendering. |
 | `gradient-paint` | The gradient is defined in local pixels. Watch the edge of one letter through a complete motion cycle; its colour travels with the glyph. |
 | `gradient-outline-wipe` | The second outline sits outside the primary stroke. On a held note, inspect the boundary between the unsung fill and the sung gradient. |
-| `text-transform` | Each character has a source and a target outline. The source holds through 1.825 seconds and the destination settles at 2.175 seconds. Scrub on either side to see the unchanged endpoints. |
 
 ## Next steps
 

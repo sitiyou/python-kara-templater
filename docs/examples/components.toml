@@ -499,8 +499,10 @@ id = "glyph-transform"
 group = "geometry"
 api = "Transform"
 reference = "scenes#transform"
-title = "Glyph outlines"
-zh = "字形轮廓"
+title = "Fast glyph transition"
+zh = "快速字形转场"
+details = "Paired glyph outlines transform 光る夜空 into 星の庭へ over 0.35 seconds."
+zh_details = "逐字配对轮廓，让「光る夜空」在 0.35 秒内变成「星の庭へ」。"
 
 [[component]]
 id = "path-draw"

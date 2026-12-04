@@ -60,7 +60,7 @@ python -m kara_templater examples/multi_reading.ass build/lead.hook --effect lea
 
 ## Preview in your browser
 
-Open the effect gallery from the site header and choose Count-in lamps. Seek to 0.8 seconds to see the inline lamps before the first lyric. To load your own scene, follow [Compile in a browser](output/hook.md#compile-in-a-browser).
+Open the effect gallery from the site header and choose Scanline and glow. Pause on the final syllable and try changing the band width. To load your own scene, follow [Compile in a browser](output/hook.md#compile-in-a-browser).
 
 ## Play or render a Hook
 

@@ -58,7 +58,7 @@ python -m kara_templater examples/multi_reading.ass build/lead.hook --effect lea
 
 ## 在浏览器中预览
 
-在文档站顶部打开「特效画廊」，选择「起唱指示灯」。拖到 0.8 秒，查看第一句歌词起唱前的行内倒数灯。要加载自己的场景，参见[在浏览器中编译](output/hook.md#在浏览器中编译)。
+在文档站顶部打开「特效画廊」，选择「扫描线与辉光」。在最后一个音节上暂停，试着调整色带宽度。要加载自己的场景，参见[在浏览器中编译](output/hook.md#在浏览器中编译)。
 
 ## 播放或渲染 Hook
 

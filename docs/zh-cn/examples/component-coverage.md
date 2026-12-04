@@ -163,7 +163,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 
 | 卡片 | 参数或类型 |
 | --- | --- |
-| 字形轮廓 | [`Transform`](../../reference/scenes.md#transform) |
+| 快速字形转场 | [`Transform`](../../reference/scenes.md#transform) |
 | 保持端点字形 | [`PathDraw`](../../reference/scenes.md#pathdraw) |
 | 矩形遮罩逐渐揭示文字 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |
 | 沿路径行进的拖尾 | [`VectorPath / ShaderPaint`](../../reference/geometry.md#vectorpath) |
