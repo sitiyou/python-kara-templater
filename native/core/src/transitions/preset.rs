@@ -107,6 +107,7 @@ impl Preset {
                 "fade" => "fade",
                 "rise" => "rise",
                 "slide_in" if entering => "slide_in",
+                "four_way_in" if entering => "four_way_in",
                 "slide_out" if !entering => "slide_out",
                 "wave_in" if entering && !vertical => "wave_in",
                 "tracking_in" if entering && !vertical => "tracking_in",
@@ -366,6 +367,15 @@ impl Schedule {
                 };
                 (cells[i].0.em, ordinal, count)
             });
+            let (em, ordinal) = if *kind == "four_way_in" {
+                // All body and ruby glyphs in one unit share a direction and travel.
+                (
+                    layout.em,
+                    target.and_then(|slot| pivots[slot]).unwrap_or(ordinal),
+                )
+            } else {
+                (em, ordinal)
+            };
             let mut center = [0.; 2];
             let mut baseline = center;
             let mut shared_center = None;
@@ -431,6 +441,62 @@ impl Schedule {
 mod tests {
     use crate::{font::Font, pages::source::Track};
     use serde_json::json;
+
+    #[test]
+    fn four_way_entry_moves_whole_lyric_units_and_their_readings_together() {
+        let font = Font::new(
+            include_bytes!("../../../../tests/fonts/KaraTestPrimary.ttf"),
+            0,
+        )
+        .unwrap();
+        let source = r"[Script Info]
+PlayResX: 320
+PlayResY: 180
+[Events]
+Format: Start, End, Text
+Dialogue: 0:00:01.00,0:00:02.00,{\k25}AA|AA{\k25}A{\k25}A{\k25}A";
+        let track: Track = serde_json::from_value(json!({
+            "source": source,
+            "layout": {"size": 32},
+            "transitions": {"entry": "four_way_in", "entryDuration": 0.6}
+        }))
+        .unwrap();
+        let plan = track
+            .prepare(&[&font], &[&font], |_, timing| timing)
+            .unwrap();
+        let line = &plan.lines[0];
+        let playback = line.schedule.playback(
+            &line.layout,
+            [&plan.style, &plan.ruby_style],
+            plan.height,
+            [1., 2.],
+            [0.8, 2.],
+            0,
+        );
+        let directions = [[-1., 0.], [0., -1.], [0., 1.], [1., 0.]];
+        assert_eq!(line.layout.body.cells.len(), 5);
+        assert_eq!(line.layout.readings.len(), 1);
+        assert_eq!(line.layout.readings[0].row.cells.len(), 2);
+        let cells = line
+            .layout
+            .body
+            .cells
+            .iter()
+            .chain(line.layout.readings.iter().flat_map(|row| &row.row.cells));
+        for (cell, unit) in cells.zip([0, 0, 1, 2, 3, 0, 0]) {
+            let [slide] = playback.glyph(cell.slot) else {
+                panic!("each glyph needs one slide");
+            };
+            assert_eq!(slide.effect, "Slide");
+            assert!((slide.start - 0.8).abs() < 1e-9);
+            assert!((slide.duration - 0.2).abs() < 1e-9);
+            let [x, y] = directions[unit];
+            assert_eq!(
+                slide.parameters,
+                [x * 0.6 * line.layout.em, y * 0.85 * line.layout.em, 1., 0.]
+            );
+        }
+    }
 
     #[test]
     fn handoff_refits_the_waiting_mask_on_the_allocated_glyph_clock() {

@@ -785,11 +785,19 @@ def build(effect: str) -> Scene:
         if side == "entry":
             scene.start, scene.end = {
                 "none": (0, 0.45),
+                "four-way-in": (0.18, 1.65),
                 "glow-in": (0.1, 0.65),
                 "fade": (0.1, 0.85),
                 "note": (0.1, 1.5),
                 "petal": (0.1, 1.5),
             }.get(name, (0.1, 1.15))
+            if name == "four-way-in":
+                base = replace(
+                    sample_track(
+                        sample_line(("夜空|よぞら", 0.42), ("を", 0.18), ("越|こ", 0.38), ("えて", 1.02))
+                    ),
+                    size=50,
+                )
             if name in {"note", "petal"}:
                 # Let the last particles settle without starting a colour wipe.
                 base = replace(base, highlight=WipeHighlight(color=base.color))

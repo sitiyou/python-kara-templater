@@ -109,13 +109,11 @@ scene.export("build/typewriter.hook")
 
 ## 让各音节从不同边缘切入汇合
 
-让每个绘图使用不同的初始偏移，并共享同一种减速到位曲线。将注音和对应正文放在同一组。需要固定切口时，沿相应轴使用狭缝示例中的屏幕坐标遮罩。
+用 `four_way_in` 给歌词单元循环分配左、上、下、右四个起始方向。各单元带着注音同时滑入并渐显，在首音前一起到位。入场会按可用的时间缩短。
 
 ```python
-from kara_templater import Keyframe, Motion
-starts = [(-48, 0), (0, -48), (0, 48), (48, 0)]
-arrivals = [Motion((Keyframe(0, x=x, y=y, easing="smooth"), Keyframe(0.35)))
-            for x, y in starts]
+lead = replace(lead, transitions=TransitionPreset(
+    enter="four_way_in", enter_duration=0.48, exit="fade"))
 ```
 
 ## 为唱前与唱后分别指定描边

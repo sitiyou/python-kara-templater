@@ -20,6 +20,7 @@ The settings below include Python arguments such as `enter="wave_in"` and portab
 | Line fade | [`enter="fade"`](../reference/motion.md#transitionpreset) |
 | Rise | [`enter="rise"`](../reference/motion.md#transitionpreset) |
 | Slide in | [`enter="slide_in"`](../reference/motion.md#transitionpreset) |
+| Slide in from four directions | [`enter="four_way_in"`](../reference/motion.md#transitionpreset) |
 | Rising wave | [`enter="wave_in"`](../reference/motion.md#transitionpreset) |
 | Close letter spacing | [`enter="tracking_in"`](../reference/motion.md#transitionpreset) |
 | Stretch in | [`enter="stretch_in"`](../reference/motion.md#transitionpreset) |

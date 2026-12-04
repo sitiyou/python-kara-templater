@@ -109,13 +109,11 @@ The short example uses equally spaced Japanese characters. For proportional type
 
 ## Bring syllables in from different edges
 
-For individual arrivals, attach a different starting offset to each draw and use the same eased final keyframe. Group each reading with its base character. To keep the cuts anchored, apply the screen-space boundary from the slit recipe on the corresponding axis.
+Use `four_way_in` to cycle the starting direction of each lyric unit through left, top, bottom and right. The units and their ruby fade in and slide into place together. The entrance fits the time available before the first note.
 
 ```python
-from kara_templater import Keyframe, Motion
-starts = [(-48, 0), (0, -48), (0, 48), (48, 0)]
-arrivals = [Motion((Keyframe(0, x=x, y=y, easing="smooth"), Keyframe(0.35)))
-            for x, y in starts]
+lead = replace(lead, transitions=TransitionPreset(
+    enter="four_way_in", enter_duration=0.48, exit="fade"))
 ```
 
 ## Give each timing state its own outline

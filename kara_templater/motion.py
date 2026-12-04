@@ -138,6 +138,7 @@ TransitionKind = Literal[
     "rise",
     "slide_in",
     "slide_out",
+    "four_way_in",
     "wave_in",
     "tracking_in",
     "stretch_in",

@@ -31,6 +31,17 @@ title = "Slide in"
 zh = "滑入"
 
 [[component]]
+id = "entry-four-way-in"
+group = "entry"
+api = "enter=\"four_way_in\""
+reference = "motion#transitionpreset"
+title = "Slide in from four directions"
+zh = "四向滑入"
+details = "Lyric units move in from the left, top, bottom, and right. Each ruby reading moves with its lyric unit."
+zh_details = "歌词单元依次从左、上、下、右四向滑入，同时归位，注音随所属单元移动。"
+still = 0.48
+
+[[component]]
 id = "entry-wave-in"
 group = "entry"
 api = "enter=\"wave_in\""

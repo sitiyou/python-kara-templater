@@ -78,6 +78,8 @@ const revised = core.exportDraws(scene, faces);
 
 用 `layout.track.transitions` 在每行的显示时段内安排入退场。入场与退场均支持 `none`、`fade`、`rise`、`char_fade`、`char_drip` 和 `spin_flip`。`slide_in` 和 `slide_out` 可沿水平方向滑动，第一行与后续各行的滑动方向相反。入场还支持 `tilt_pop`、`wave_in` 和 `tracking_in`。入场和退场都可选择 `utopia`，默认绕基线运动，退场跟随各歌词单元的时值。`scatter_out` 让字形向外散开，`converge_out` 让字形聚拢。`glow_in` 和 `glow_out` 在每个正文字形两侧展开残影。`stretch_in` 和 `stretch_out` 横向拉伸字形及其五层描边。用 `output.shine` 指定这些装饰的颜色。散开的方向由整数 `seed` 控制，默认值为零。逐字特效适用于横排。默认情况下，注音跟随所属正文。设置 `entryUnit: "character"` 或 `exitUnit: "character"` 可让注音逐字独立运动。整行淡入淡出的时长由 `entryDuration` 和 `exitDuration` 指定，单位为秒。例如可以用 `{size: 100, track: {transitions: {entry: "tilt_pop", exit: "spin_flip"}}}` 作为排版选项。
 
+设置 `entry: "four_way_in"` 后，歌词单元从四个方向同时滑入，各自带着注音一起到位。用 `entryDuration` 控制入场时长。
+
 用 `layout.track.particles` 在音符开始时生成粒子。例如，`{particles: {kind: "twinkle", size: 0.3, colors: [0xFFCC5500]}}` 在正文字形处绘制星星。`kind` 支持 `ripple`、`note`、`petal`、`snow`、`snow_solid`、`twinkle` 和 `twinkle_classic`。`size` 以字形 em 为单位，默认 0.4。省略 `colors` 使用扫过后的文字颜色。`rate` 可按每秒粒子数覆盖各音符的默认发射数量，涟漪保持固定间隔。入退场也支持 `sparkle`、`ripple`、`note`、`petal`、`snow` 和 `snow_solid`。碎片入场使用 `assemble_in`，退场使用 `dissolve_out`。`layout.track.particles.maxParticles` 限制一行歌词的粒子总数，默认 512。
 
 #### 提示图形与计时

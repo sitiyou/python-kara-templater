@@ -82,7 +82,7 @@ TransitionPreset(
 ## `TransitionKind`
 
 ```python
-TransitionKind = Literal['none', 'fade', 'rise', 'slide_in', 'slide_out', 'wave_in', 'tracking_in', 'stretch_in', 'stretch_out', 'glow_in', 'glow_out', 'utopia', 'char_fade', 'char_drip', 'tilt_pop', 'spin_flip', 'scatter_out', 'converge_out']
+TransitionKind = Literal['none', 'fade', 'rise', 'slide_in', 'slide_out', 'four_way_in', 'wave_in', 'tracking_in', 'stretch_in', 'stretch_out', 'glow_in', 'glow_out', 'utopia', 'char_fade', 'char_drip', 'tilt_pop', 'spin_flip', 'scatter_out', 'converge_out']
 ```
 
 ## `TransitionUnit`

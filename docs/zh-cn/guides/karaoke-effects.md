@@ -58,6 +58,7 @@ Python 的 `Track` 省略 `transitions` 时会在显示边界直接切换。传�
 | `none` | `none` | 在显示边界直接切入或切出 |
 | `fade` | `fade` | 整行透明度淡入淡出 |
 | `slide_in` | `slide_out` | 整行水平滑动配合透明度变化 |
+| `four_way_in` | — | 歌词单元和对应注音从四个方向滑入并渐显 |
 | `rise` | `rise` | 整行向上浮动 |
 | `char_fade` | `char_fade` | 逐字错开的透明度淡入淡出 |
 | `char_drip` | `char_drip` | 绕字符右侧边缘垂直切变 |

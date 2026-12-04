@@ -61,6 +61,15 @@ impl Target<'_> {
                         super::slide::offset(n, self.em, spread, self.entering, self.row);
                     ("Slide", vec![dx, dy, enter, f64::from(n >= 2)])
                 }
+                "four_way_in" => {
+                    let [dx, dy] = match self.ordinal % 4 {
+                        0 => [-0.6 * self.em, 0.],
+                        1 => [0., -0.85 * self.em],
+                        2 => [0., 0.85 * self.em],
+                        _ => [0.6 * self.em, 0.],
+                    };
+                    ("Slide", vec![dx, dy, enter, 0.])
+                }
                 "char_drip" => ("char_drip", vec![self.right, 0., enter]),
                 "tilt_pop" if self.entering => ("tilt_pop", vec![x, y, px, py]),
                 "utopia" if self.entering => ("utopia_in", vec![px, py, enter]),
@@ -108,7 +117,7 @@ impl Target<'_> {
         };
         let rate = match kind {
             "fade" | "slide_in" | "slide_out" | "rise" if !self.hide => Rate::EaseOut,
-            "wave_in" | "tracking_in" if !self.hide => Rate::Smooth,
+            "wave_in" | "tracking_in" | "four_way_in" if !self.hide => Rate::Smooth,
             _ => Rate::Linear,
         };
         Motion {
@@ -118,5 +127,3 @@ impl Target<'_> {
         }
     }
 }
-
-

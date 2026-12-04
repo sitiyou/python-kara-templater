@@ -20,6 +20,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 整行淡入淡出 | [`enter="fade"`](../../reference/motion.md#transitionpreset) |
 | 上移 | [`enter="rise"`](../../reference/motion.md#transitionpreset) |
 | 滑入 | [`enter="slide_in"`](../../reference/motion.md#transitionpreset) |
+| 四向滑入 | [`enter="four_way_in"`](../../reference/motion.md#transitionpreset) |
 | 波浪入场 | [`enter="wave_in"`](../../reference/motion.md#transitionpreset) |
 | 字距收拢 | [`enter="tracking_in"`](../../reference/motion.md#transitionpreset) |
 | 拉伸入场 | [`enter="stretch_in"`](../../reference/motion.md#transitionpreset) |
