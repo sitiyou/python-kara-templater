@@ -2,13 +2,13 @@
 
 Build animated karaoke scenes in Python, write custom effects in WGSL, and preview them live in a browser.
 
-![Japanese lyrics and their readings fill with gold as the highlight sweeps across each syllable](docs/examples/assets/chorus-hook.gif)
+[Documentation](https://sitiyou.github.io/python-kara-templater/) · [Quickstart](https://sitiyou.github.io/python-kara-templater/getting-started/) · [Live effect gallery](https://sitiyou.github.io/python-kara-templater/gallery/) · [简体中文](https://sitiyou.github.io/python-kara-templater/zh-cn/)
 
-[Documentation overview](docs/README.md) · [Quickstart](docs/getting-started.md) · [Core concepts](docs/concepts.md) · [Example scripts](docs/examples/README.md) · [API reference](docs/reference/README.md) · [简体中文文档](docs/zh-cn/README.md)
+![Japanese lyrics and their readings fill with gold as the highlight sweeps across each syllable](docs/examples/assets/chorus-hook.gif)
 
 ## What it does
 
-`kara-templater` reads timed ASS lyrics (`\k` tags, ruby readings, and cues), shapes font glyphs and lets you author reusable karaoke templates in Python. Its Rust engine also runs in the browser. JavaScript can compile timed lyrics and font bytes directly or load an entire scene saved from Python. [Compile in a browser](docs/output/hook.md#compile-in-a-browser)
+`kara-templater` reads timed ASS lyrics (`\k` tags, ruby readings, and cues), shapes font glyphs and lets you author reusable karaoke templates in Python. Its Rust engine also runs in the browser. JavaScript can compile timed lyrics and font bytes directly or load an entire scene saved from Python. [Compile in a browser](https://sitiyou.github.io/python-kara-templater/output/hook/#compile-in-a-browser)
 
 In Python, a template follows these four stages.
 
@@ -52,13 +52,10 @@ lead = Track(source=song, font="Noto Sans CJK JP", color=Color.hex("#281c26"),
 Scene(width=song.width, height=song.height).add(lead).export("chorus.hook")
 ```
 
-The exported `.hook` can play over video in mpv or be rendered into a video with FFmpeg. See the [Quickstart](docs/getting-started.md) and [Preview and export](docs/output/README.md).
+The exported `.hook` can play over video in mpv or be rendered into a video with FFmpeg. See [Preview and export](https://sitiyou.github.io/python-kara-templater/output/).
 
-## Explore the docs
+## Docs for this checkout
 
-- **Start here**: [Overview](docs/README.md) · [Quickstart](docs/getting-started.md) · [Core concepts](docs/concepts.md) · [Example scripts](docs/examples/README.md)
-- **Learn by building**: [Tutorials](docs/tutorials/README.md) · [Design a song layout](docs/tutorials/karaoke-design.md) · [Effect recipes](docs/tutorials/effect-recipes.md)
-- **Task guides & reference**: [Guides](docs/guides/README.md) · [Command line](docs/guides/cli.md) · [Preview and export](docs/output/README.md) · [API reference](docs/reference/README.md) · [Template authoring skill](skills/kara-templater/SKILL.md)
-- **中文文档**：从[简体中文文档概览](docs/zh-cn/README.md)开始阅读完整中文用户教程与指南，开发者请见[中文开发指南](docs/zh-cn/contributing/README.md)。
+The documentation site tracks `main`. For docs that match this commit or tag, see the [English docs](docs/README.md) or [简体中文文档](docs/zh-cn/README.md).
 
 [Developer guide](docs/contributing/README.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY.md)
