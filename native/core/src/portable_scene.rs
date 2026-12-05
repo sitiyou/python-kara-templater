@@ -1274,7 +1274,7 @@ fn compile(
     let mut group = 0u32.to_le_bytes().to_vec();
     group.extend(((spans.len() - 1) as u32).to_le_bytes());
     group.extend(&spans[1..]);
-    let index = hook_index::scene_index(
+    let hook_index::SceneIndex { bytes: index, advisory } = hook_index::scene_index(
         &group,
         width,
         height,
@@ -1318,13 +1318,14 @@ fn compile(
         source_fps,
     );
     let Output::Hook(file) = output else {
-        return Ok(shader::resources::encode_reply(
+        let reply = shader::resources::encode_reply(
             &atlas.texture.pixels,
             &data,
             &source,
             [start, end],
             materials.input_metadata(),
-        )?);
+        )?;
+        return Ok(advisory_reply(reply, &advisory));
     };
     let mut shader = materials.parameters();
     shader.push_str(&source);
@@ -1334,13 +1335,14 @@ fn compile(
         shader = crate::shader_overlay::assemble(&shader, &data[first..first + n], width, height)
             .map_err(Error::Message)?;
     }
-    Ok(shader::package_reply(
+    let reply = shader::package_reply(
         &atlas.texture.pixels,
         &data,
         shader.as_bytes(),
         max_bytes.unwrap_or(usize::MAX),
         file,
-    )?)
+    )?;
+    Ok(advisory_reply(reply, &advisory))
 }
 
 /// # Safety
@@ -1499,6 +1501,16 @@ unsafe fn export(
         )
     })();
     response(result, &mut *size)
+}
+
+// Status 2 has the same payload as status 0, followed by UTF-8 advisory text and its u32 length.
+fn advisory_reply(mut reply: Vec<u8>, advisory: &str) -> Vec<u8> {
+    if !advisory.is_empty() {
+        reply[0] = 2;
+        reply.extend_from_slice(advisory.as_bytes());
+        reply.extend_from_slice(&(advisory.len() as u32).to_le_bytes());
+    }
+    reply
 }
 
 fn response(result: std::result::Result<Vec<u8>, Error>, size: &mut usize) -> *mut u8 {

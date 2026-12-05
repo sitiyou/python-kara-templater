@@ -9,7 +9,7 @@ function u32le(value) {
   return buf;
 }
 
-export async function loadCore(wasmBytes) {
+export async function loadCore(wasmBytes, {onWarning = message => console.warn(message)} = {}) {
   const { instance } = await WebAssembly.instantiate(wasmBytes, {});
   const exports = instance.exports;
   const memory = exports.memory;
@@ -34,6 +34,12 @@ export async function loadCore(wasmBytes) {
     }
     const status = copy[0];
     const body = copy.subarray(1);
+    if (status === 2) {
+      const sizeAt = body.byteLength - 4;
+      const warningAt = sizeAt - new DataView(body.buffer, body.byteOffset).getUint32(sizeAt, true);
+      onWarning(decoder.decode(body.subarray(warningAt, sizeAt)));
+      return body.subarray(0, warningAt);
+    }
     if (status !== 0) {
       throw new Error(decoder.decode(body) || `native error status ${status}`);
     }

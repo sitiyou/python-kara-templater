@@ -6,6 +6,7 @@ import ctypes
 import json
 import os
 import sys
+import warnings
 from collections.abc import Sequence
 from pathlib import Path
 from struct import pack, unpack_from
@@ -155,6 +156,11 @@ def _take_bytes(ptr: int | None, length: int) -> bytes:
     body = raw[1:]
     if status == 0:
         return body
+    if status == 2:
+        size_at = len(body) - 4
+        warning_at = size_at - unpack_from("<I", body, size_at)[0]
+        warnings.warn(body[warning_at:size_at].decode("utf-8"), RuntimeWarning, stacklevel=3)
+        return body[:warning_at]
     if status == 4 and len(body) >= 4:
         code = unpack_from("<i", body, 0)[0]
         raise OSError(code, os.strerror(code) if code > 0 else "I/O error")

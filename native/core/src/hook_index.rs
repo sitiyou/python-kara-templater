@@ -52,24 +52,21 @@ struct Event {
     planes: i32,
 }
 
-#[derive(Default)]
-struct Work {
-    delta: i128,
-    excess: Option<(i32, i32, i64)>,
-}
-
-
 struct IndexSpec {
     width: usize,
     height: usize,
     size: usize,
     base: usize,
-    limit: i64,
-    budget: i64,
     start: f64,
     stop: f64,
 }
-type IndexResult = std::result::Result<Vec<u8>, crate::portable_scene::Error>;
+
+pub(super) struct SceneIndex {
+    pub(super) bytes: Vec<u8>,
+    pub(super) advisory: String,
+}
+
+type IndexResult = std::result::Result<SceneIndex, crate::portable_scene::Error>;
 
 fn index_groups(mut input: Reader, spec: IndexSpec) -> IndexResult {
     let IndexSpec {
@@ -77,8 +74,6 @@ fn index_groups(mut input: Reader, spec: IndexSpec) -> IndexResult {
         height,
         size,
         base,
-        limit,
-        budget,
         start,
         stop,
     } = spec;
@@ -144,7 +139,8 @@ fn index_groups(mut input: Reader, spec: IndexSpec) -> IndexResult {
         }
     }
     tiles.sort_unstable_by_key(|(tile, _)| *tile);
-    let mut work = HashMap::<u64, Work, FxBuildHasher>::default();
+    let mut work = HashMap::<u64, i128, FxBuildHasher>::default();
+    let mut tile_peak = (0, 0., 0);
     let mut records = Records {
         base,
         values: Vec::new(),
@@ -197,13 +193,10 @@ fn index_groups(mut input: Reader, spec: IndexSpec) -> IndexResult {
             if time < 0. {
                 return Err("invalid tile interval".into());
             }
-            let step = work
-                .entry(if time == 0. { 0 } else { time.to_bits() })
-                .or_default();
-            step.delta += i128::from(count - prev) * area;
-            if count > limit && step.excess.is_none() {
-                let owner = active.iter().rev().max_by_key(|e| e.planes).unwrap().order;
-                step.excess = Some((tile as i32, owner, count));
+            *work.entry(if time == 0. { 0 } else { time.to_bits() }).or_default() +=
+                i128::from(count - prev) * area;
+            if count > tile_peak.0 {
+                tile_peak = (count, time, tile);
             }
             let addr = if active.is_empty() {
                 empty
@@ -224,31 +217,39 @@ fn index_groups(mut input: Reader, spec: IndexSpec) -> IndexResult {
             directory[tile] = (records.add(&track)? as f32).to_bits();
         }
     }
-    let mut total = 0i128;
+    let mut total = 0;
+    let mut frame_peak = (0, 0.);
     let mut times: Vec<_> = work.into_iter().collect();
     times.sort_unstable_by_key(|(time, _)| *time);
-    for (time, step) in times {
-        total += step.delta;
-        if step.excess.is_some() || total > i128::from(budget) {
-            let (tile, owner, count) =
-                step.excess
-                    .unwrap_or((-1, -1, i64::try_from(total).unwrap_or(i64::MAX)));
-            let time = f64::from_bits(time);
-            let message = if tile < 0 {
-                format!("Hook frame work budget exceeded at {time:.3}s: {count} > {budget}")
-            } else {
-                format!("Hook tile {tile} plane budget exceeded at {time:.3}s (draw {owner}): {count} > {limit}")
-            };
-            return Err(crate::portable_scene::Error::Message(message));
+    for (time, delta) in times {
+        total += delta;
+        if total > frame_peak.0 {
+            frame_peak = (total, f64::from_bits(time));
         }
     }
+    // These estimates can flag expensive rendering without predicting a device's frame rate.
+    let reference = (width as i128 * height as i128).min(1920 * 1080) * 128;
+    let (frame_work, frame_time) = frame_peak;
+    let (tile_planes, tile_time, tile) = tile_peak;
+    let mut details = Vec::new();
+    if frame_work > reference {
+        details.push(format!("Estimated frame work peaks at {frame_time:.3}s ({frame_work} versus a reference of {reference})."));
+    }
+    if tile_planes > 1024 {
+        details.push(format!("Tile {tile} peaks at {tile_time:.3}s ({tile_planes} coverage planes versus a reference of 1024)."));
+    }
+    let advisory = if details.is_empty() {
+        String::new()
+    } else {
+        format!("Hook rendering may be slow. {} Actual performance depends on the renderer and device.", details.join(" "))
+    };
     let root = records.add(&directory)?;
     let mut out = Vec::with_capacity((1 + records.values.len()) * 4);
     out.extend((root as i32).to_le_bytes());
     for value in records.values {
         out.extend(value.to_le_bytes());
     }
-    Ok(out)
+    Ok(SceneIndex { bytes: out, advisory })
 }
 
 
@@ -272,7 +273,6 @@ pub(super) fn scene_index(
     {
         Err("invalid Hook canvas or clock".into())
     } else {
-        let budget = (u64::from(width) * u64::from(height)).min(1920 * 1080) * 128;
         index_groups(
             Reader(groups),
             IndexSpec {
@@ -280,8 +280,6 @@ pub(super) fn scene_index(
                 height: height as usize,
                 size: 64,
                 base: offset as usize,
-                limit: 1024,
-                budget: budget as i64,
                 start,
                 stop: end,
             },

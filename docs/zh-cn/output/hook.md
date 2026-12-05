@@ -15,6 +15,8 @@ ffmpeg -init_hw_device vulkan=vk -filter_hw_device vk -i video.mp4 \
 
 这个例子输出恒定 60 fps，让按帧号换算的时钟与视频一致。保留其他恒定帧率时，同时调整 `--fps` 和滤镜帧率。FFmpeg 需要可用的 libplacebo 滤镜和 Vulkan 设备。
 
+估算渲染开销较高时，导出会提示开销峰值的时间点，并继续生成 Hook。用目标分辨率和播放设备检查该片段的实际速度。
+
 ## 在浏览器中编译
 
 先在桌面端保存场景和已解析的字体；字体集合中的字面索引也要保存。以下代码沿用[快速上手](../getting-started.md)中的场景。
@@ -55,6 +57,8 @@ try {
   for (const face of faces) face.close();
 }
 ```
+
+Wasm 绑定会在控制台输出渲染开销警告。将 `{onWarning: displayMessage}` 作为 `loadCore` 的第二个参数，即可在播放器界面显示提示。
 
 ### 在 JavaScript 中调整轨道
 

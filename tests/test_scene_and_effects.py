@@ -436,6 +436,21 @@ def test_max_bytes_budget_enforced():
         scene.compile_hook(max_bytes=64)
 
 
+def test_high_rendering_cost_warns_without_blocking_export(tmp_path: Path):
+    scene = Scene(width=64, height=64)
+    draw = PathDraw(VectorPath.rectangle(64, 64), 1.0, 2.0, position=Vec2(32, 32))
+    scene.add(*(draw for _ in range(1025)))
+    with pytest.warns(RuntimeWarning, match=r"frame work peaks at 1\.000s.*Tile 0 peaks at 1\.000s"):
+        hook = scene.compile_hook()
+    assert b"//!HOOK MAIN" in hook
+
+    with scene.prepare() as prepared:
+        with pytest.warns(RuntimeWarning, match="Hook rendering may be slow"):
+            dest = prepared.export_resources(tmp_path / "costly", start=1.0, end=2.0)
+        assert (dest / "scene.frag").is_file()
+        prepared.export_hook(start=0.0, end=1.0)
+
+
 def test_transform_resource_cost_and_contour_validation(tmp_path: Path):
     circle = VectorPath.circle(60)
     square = VectorPath.rectangle(90, 90)

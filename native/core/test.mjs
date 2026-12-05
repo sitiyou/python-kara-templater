@@ -5,7 +5,8 @@ import { loadCore } from "./wrapper.mjs";
 
 const wasmPath = process.argv[2] || path.resolve("build/wasm/kara_core.wasm");
 const wasmBytes = fs.readFileSync(wasmPath);
-const core = await loadCore(wasmBytes);
+const advisories = [];
+const core = await loadCore(wasmBytes, {onWarning: message => advisories.push(message)});
 
 const fontBytes = fs.readFileSync(path.resolve("tests/fonts/DejaVuSans.ttf"));
 const face = new core.FontFace(fontBytes, 0);
@@ -88,6 +89,17 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\k50}Hel{\\k50}lo {\\k100}Wo
   };
   const sceneHook = core.exportDraws(scene, [face]);
   assert.ok(new TextDecoder().decode(sceneHook).includes("//!HOOK MAIN"));
+
+  const costly = {
+    width: 64, height: 64, end: 2,
+    paths: { square: [{start: [0, 0], segments: [[64, 0], [64, 64], [0, 64]], closed: true}] },
+    draws: Array.from({length: 129}, () => ({
+      first: 1, stop: 2, path: {shape: "square", color: 0xffffffff},
+    })),
+  };
+  assert.ok(new TextDecoder().decode(core.exportDraws(costly)).includes("//!HOOK MAIN"));
+  assert.equal(advisories.length, 1);
+  assert.match(advisories[0], /Estimated frame work peaks at 1\.000s/);
 
   // Prepared portable tracks resolve the same phrase and registered shader as desktop.
   const selected = structuredClone(scene);

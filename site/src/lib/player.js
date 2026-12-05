@@ -102,7 +102,7 @@ function compiledPreview(gl, buffer) {
     buffer.slice(fragEnd, maskEnd), buffer.slice(maskEnd));
 }
 
-async function loadPreview(gl, base, signal, report) {
+async function loadPreview(gl, base, signal, report, showAdvisory) {
   const worker = new Worker(new URL("./compiler.worker.js", import.meta.url), {type: "module"});
   let pending, serial = 0, latest = 0, queued = false, current, lastFrame = 0;
   const values = {};
@@ -127,6 +127,7 @@ async function loadPreview(gl, base, signal, report) {
     const first = await compile({url: new URL(base + "scene.json", document.baseURI).href});
     signal.throwIfAborted();
     current = compiledPreview(gl, first.buffer);
+    showAdvisory(first.advisory);
     if (!first.band) {
       worker.terminate();
       return current;
@@ -150,6 +151,7 @@ async function loadPreview(gl, base, signal, report) {
             current.dispose();
             current = next;
             current.draw(lastFrame);
+            showAdvisory(data.advisory);
           }
         } while (version !== latest);
       } catch (error) { report(error); }
@@ -285,6 +287,7 @@ class LivePreview extends HTMLElement {
       "The live preview is unavailable. You can still read or download the example.";
     const secondsUnit = this.dataset.seconds || "s";
 
+    status.textContent = this.dataset.loading || "Loading preview…";
     status.hidden = false;
     let scene;
     let frame = 0;
@@ -313,6 +316,11 @@ class LivePreview extends HTMLElement {
       if (parameters) parameters.hidden = true;
     }
 
+    function showAdvisory(message) {
+      status.textContent = message || "";
+      status.hidden = !message;
+    }
+
     signal.addEventListener(
       "abort",
       () => {
@@ -332,7 +340,7 @@ class LivePreview extends HTMLElement {
 
     try {
       this.gl ??= createContext(canvas);
-      scene = await loadPreview(this.gl, this.dataset.resources, signal, report);
+      scene = await loadPreview(this.gl, this.dataset.resources, signal, report, showAdvisory);
       signal.throwIfAborted();
       const {fps, frames, continuous, duration} = scene;
 
@@ -509,7 +517,6 @@ class LivePreview extends HTMLElement {
       seek.max = String(frames - 1);
       draw(Math.min(frames - 1, Math.round(Number(this.dataset.still ?? 0) * fps)));
       controls.hidden = false;
-      status.hidden = true;
     } catch (error) {
       report(error);
     }

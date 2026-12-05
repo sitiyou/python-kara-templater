@@ -15,6 +15,8 @@ ffmpeg -init_hw_device vulkan=vk -filter_hw_device vk -i video.mp4 \
 
 The example forces a 60 fps constant-rate timeline, so the frame-number fallback and the video agree. To retain a different constant rate, use the matching `--fps` and filter rate. FFmpeg needs its libplacebo filter and a working Vulkan device.
 
+A high estimated rendering cost produces a warning with the peak timestamp. Export still writes the Hook. Check that passage at the intended resolution and on the playback device to judge its actual speed.
+
 ## Compile in a browser
 
 Save the scene and its resolved fonts on desktop, including each face index for a collection. The following code continues from the scene in the [quickstart](../getting-started.md).
@@ -55,6 +57,8 @@ try {
   for (const face of faces) face.close();
 }
 ```
+
+The Wasm binding logs rendering-cost warnings to the console. Pass `{onWarning: displayMessage}` as the second argument to `loadCore` to show the warning in your player.
 
 ### Edit a track in JavaScript
 
