@@ -53,6 +53,7 @@ from .scene import (
     wasm_assets_dir,
 )
 from .track import (
+    FragmentClip,
     Highlight,
     LyricEffect,
     LyricFragment,
@@ -120,6 +121,7 @@ __all__ = [
     "SourceFilter",
     "LyricSpan",
     "LyricEffect",
+    "FragmentClip",
     "LyricFragment",
     "LyricReplacement",
     "SwitchHighlight",

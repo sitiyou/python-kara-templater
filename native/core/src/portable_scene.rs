@@ -115,6 +115,8 @@ struct Draw {
     #[serde(skip)]
     lyric_cell: Option<(usize, usize, bool)>,
     #[serde(skip)]
+    fragment_clip: Option<super::clips::FragmentClip>,
+    #[serde(skip)]
     local_paint_keys: Option<Rc<[[f64; 2]]>>,
     #[serde(skip)]
     ancestry: groups::Ancestry,
@@ -764,6 +766,7 @@ struct DrawFeatures {
     gradients: bool,
     painted: bool,
     extra_paint: bool,
+    fragment_clips: bool,
 }
 impl DrawFeatures {
     fn detect(input: &[Draw]) -> Self {
@@ -788,6 +791,7 @@ impl DrawFeatures {
             gradients,
             painted,
             extra_paint,
+            fragment_clips: input.iter().any(|d| d.fragment_clip.is_some()),
         }
     }
 }
@@ -844,6 +848,7 @@ fn compile(
         gradients,
         painted,
         extra_paint,
+        fragment_clips,
     } = index.map_or_else(|| DrawFeatures::detect(input), |p| p.features);
     let mut strokes = Vec::new();
     if scene
@@ -867,7 +872,8 @@ fn compile(
         | (u32::from(variants) << 7)
         | (u32::from(inherited) << 9)
         | (u32::from(sweeps) << 8)
-        | (u32::from(extra_paint) << 10);
+        | (u32::from(extra_paint) << 10)
+        | (u32::from(fragment_clips) << 11);
     let mut grid = [0; 12];
     for (chunk, n) in grid
         .chunks_exact_mut(4)
@@ -877,7 +883,8 @@ fn compile(
     }
     let mut builder = draws::SpanBuilder::new(flags, grid);
     let mut paint_cases = BTreeMap::<&str, usize>::new();
-    let mut features = (u32::from(inherited) << 3) | (u32::from(bands) << 6);
+    let mut features = (u32::from(inherited) << 3) | (u32::from(bands) << 6)
+        | (u32::from(fragment_clips) << 8);
     let mut atlas = SceneAtlas::default();
     let mut pixels = Cow::Borrowed(pixels);
     let mut masks = HashMap::new();
@@ -1240,7 +1247,11 @@ fn compile(
             let header = match &header {
                 Some(value) => value,
                 None => {
-                    header.insert(builder.header(&mut table, &mut hook_index::Reader(&prefix))?)
+                    header.insert(builder.header(
+                        &mut table,
+                        &mut hook_index::Reader(&prefix),
+                        draw.fragment_clip,
+                    )?)
                 }
             };
             let (matrix, opacity) = if let Some(span) = folded {

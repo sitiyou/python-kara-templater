@@ -103,6 +103,7 @@ pub(super) fn emission(
     Some(Draw {
         _nested: (),
         lyric_cell: None,
+        fragment_clip: None,
         local_paint_keys: None,
         ancestry: Default::default(),
         clock_start: None,

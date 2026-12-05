@@ -117,20 +117,38 @@ LyricEffect(
 
 - `LyricEffect.to_portable(self) -> 'dict[str, object]'` — Encode the selection and its effects for native or browser compilation.
 
-## `LyricFragment`
+## `FragmentClip`
 
-A copy of the selected ink with an all-plane shader mask and local motion.
+Keep the half-open interval of a glyph's local projection onto a normal.
 
 ```python
-LyricFragment(
-    mask: MaterialClip,
-    motion: Motion,
+FragmentClip(
+    normal: Vec2,
+    minimum: float | None = None,
+    maximum: float | None = None,
+    origin: Vec2 = Vec2(x=0.0, y=0.0),
 )
 ```
 
 ### Methods
 
-- `LyricFragment.to_portable(self) -> 'dict[str, object]'` — Encode the mask and motion relative to the selected singing onset.
+- `FragmentClip.to_portable(self) -> 'dict[str, object]'` — Encode the local dot-product clip for a lyric fragment.
+
+## `LyricFragment`
+
+Move a piece of the selected ink with a geometric clip or all-plane shader mask.
+
+```python
+LyricFragment(
+    mask: MaterialClip | None,
+    motion: Motion,
+    clip: FragmentClip | None = None,
+)
+```
+
+### Methods
+
+- `LyricFragment.to_portable(self) -> 'dict[str, object]'` — Encode the clipping and motion relative to the selected singing onset.
 
 ## `LyricReplacement`
 

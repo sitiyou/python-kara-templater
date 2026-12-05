@@ -82,8 +82,10 @@ fn command_records_into(
     out: &mut Vec<u8>,
 ) -> Result<()> {
     let mut input = Reader(descriptors);
-    let mut state = [0; 9];
-    for v in &mut state {
+    let count = 9 + usize::from(flags & 4 != 0);
+    let mut state = [0; 10];
+    let state = &mut state[..count];
+    for v in state.iter_mut() {
         *v = input.u32()?;
     }
     let planes = input.0;
@@ -91,10 +93,14 @@ fn command_records_into(
         return Err("invalid plane records");
     }
     let local = flags & 1 != 0;
-    let mut state_tags = [0; 9];
+    let mut state_tags = [0; 10];
+    let state_tags = &mut state_tags[..count];
     if local {
         for i in [0, 1, 3, 4, 5, 6] {
             state_tags[i] = u8::from(f32::from_bits(state[i]) >= 0.);
+        }
+        if count == 10 {
+            state_tags[9] = u8::from(f32::from_bits(state[9]) >= 0.);
         }
     }
     let paint = |index: u32| -> Result<([u32; 3], [u8; 3])> {
@@ -117,16 +123,18 @@ fn command_records_into(
         let alternate = draws.u32()?;
         let address = if flags & 2 == 0 && primary == 1 && alternate == 0 {
             let (plane, tags) = paint(draws.u32()?)?;
-            let mut direct = [0; 12];
+            let mut direct = [0; 13];
+            let direct = &mut direct[..count + 3];
             direct[..3].copy_from_slice(&plane);
-            direct[3..].copy_from_slice(&state);
-            let mut direct_kinds = [0; 12];
+            direct[3..].copy_from_slice(state);
+            let mut direct_kinds = [0; 13];
+            let direct_kinds = &mut direct_kinds[..count + 3];
             direct_kinds[..3].copy_from_slice(&tags);
-            direct_kinds[3..].copy_from_slice(&state_tags);
-            table.add(&direct, &direct_kinds, false)?
+            direct_kinds[3..].copy_from_slice(state_tags);
+            table.add(direct, direct_kinds, false)?
         } else {
             batches = true;
-            let state_addr = table.add(&state, &state_tags, false)?;
+            let state_addr = table.add(state, state_tags, false)?;
             words.clear();
             words.extend_from_slice(&[
                 (-4. - state_addr as f32).to_bits(),

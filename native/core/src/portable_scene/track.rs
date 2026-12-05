@@ -244,6 +244,7 @@ impl Role {
         Draw {
             _nested: (),
             lyric_cell: Some((line.record, cell.slot, self.scanline && self.base.filled)),
+            fragment_clip: None,
             local_paint_keys: None,
             ancestry: Default::default(),
             clock_start: None,

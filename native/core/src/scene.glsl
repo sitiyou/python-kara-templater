@@ -334,6 +334,15 @@ vec4 karaSceneAt(vec4 bg, vec2 uv, float time) {
         if((clip!=-6 && alpha<=0.) || determinant(basis)==0.) continue;
         mat2 toLocal=inverse(basis);
         vec2 local=toLocal*(screen-pos);
+        #if HAS_FRAGMENT_CLIP
+        int fragmentClip=refAt(state+9);
+        if(fragmentClip>=0) {
+            vec2 delta=local-pairAt(fragmentClip+2);
+            vec2 normal=pairAt(fragmentClip);
+            float projection=delta.y*normal.y+delta.x*normal.x;
+            if(projection<item(fragmentClip+4) || projection>=item(fragmentClip+5)) continue;
+        }
+        #endif
         float edgeDistance=0.;
         bool waiting=false;
         // Roundoff in the inverse transform can put a pixel on either side of

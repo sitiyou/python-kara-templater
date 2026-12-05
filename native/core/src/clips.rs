@@ -10,6 +10,49 @@ fn bits(v: f64) -> u32 {
     (v as f32).to_bits()
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FragmentClip {
+    normal: [f32; 2],
+    #[serde(default)]
+    origin: [f32; 2],
+    minimum: Option<f32>,
+    maximum: Option<f32>,
+}
+
+impl FragmentClip {
+    pub fn validate(self) -> Result<Self> {
+        let finite = self.normal.into_iter()
+            .chain(self.origin)
+            .chain(self.minimum)
+            .chain(self.maximum)
+            .all(f32::is_finite);
+        let ordered = match (self.minimum, self.maximum) {
+            (None, None) => false,
+            (Some(lo), Some(hi)) => lo < hi,
+            _ => true,
+        };
+        if !finite || !ordered || self.normal == [0.; 2] {
+            return Err("fragment clip requires finite coordinates, a nonzero normal and an ordered bound");
+        }
+        Ok(self)
+    }
+
+    pub fn address(self, table: &mut Table) -> Result<u32> {
+        let [nx, ny] = self.normal;
+        let [x, y] = self.origin;
+        table.add(
+            &[
+                nx, ny, x, y,
+                self.minimum.unwrap_or(f32::NEG_INFINITY),
+                self.maximum.unwrap_or(f32::INFINITY),
+            ].map(f32::to_bits),
+            &[],
+            false,
+        )
+    }
+}
+
 fn read_keys(bytes: &[u8]) -> Result<Vec<Key>> {
     if bytes.len() % 40 != 0 {
         return Err("invalid rectangle track length");

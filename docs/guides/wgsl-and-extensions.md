@@ -60,27 +60,24 @@ When a phrase repeats on the same line, pass `occurrence=2` for the second match
 
 The default `clock="syllable"` starts the effect at each selected unit’s onset. Readings use their own glyph intervals. Use `clock="span"` to run one clock from the first selected unit’s onset to the last unit’s release. Material offsets and motion keyframes are relative to that origin in seconds. With no explicit duration, shader progress reaches one at release and stays there until the draw clears. An explicit material duration ends the effect and restores the underlying paint.
 
-For shattering letters, give the effect a tuple of `LyricFragment(mask, motion)` objects. Each mask is a registered `MaterialClip` with `target="all"`, starting at zero with no duration. Partition the glyph in local coordinates and multiply the incoming alpha by each fragment’s coverage. At onset the fragments take over the original ink, including outline and shadow. Their motions compose with the line’s existing motion. Only one set of fragments may select the same glyph.
+For a straight cut or a band, pass a `FragmentClip` with a normal in glyph-local coordinates. The renderer keeps projections in `[minimum, maximum)` and rejects other pixels before computing glyph coverage. Omit either bound for an open side. Use `mask=None` when geometry alone defines the piece. A registered `MaterialClip` with `target="all"`, zero start and no duration can add custom shading or define the entire cut when the shape needs a shader. The fragments take over the selected ink at onset, including outline and shadow, and compose with existing motion. Only one set of fragments may select the same glyph.
 
-For a two-piece split on a 32 px glyph, register the mask and pass the resulting effect in `Track.effects`:
+This example splits glyphs at `x = 16` in their local coordinates. Pass the result in `Track.effects`.
 
 ```python
-from kara_templater import Keyframe, LyricFragment, Motion
+from kara_templater import FragmentClip, Keyframe, LyricFragment, Motion, Vec2
 
-scene.register_material(ShaderPaint("split", """
-fn shade(ink: vec4<f32>, ctx: KaraPaintContext, side: f32) -> vec4<f32> {
-    let keep = (ctx.local.x < 16.0) == (side < 0.0);
-    return vec4<f32>(ink.rgb, select(0.0, ink.a, keep));
-}
-"""))
-pieces = tuple(
-    LyricFragment(
-        mask=MaterialClip("split", target="all", arguments=(side,)),
-        motion=Motion((Keyframe(0), Keyframe(0.4, x=side * 12, opacity=0))),
-    )
-    for side in (-1.0, 1.0)
+left = LyricFragment(
+    mask=None,
+    clip=FragmentClip(Vec2(1, 0), maximum=16),
+    motion=Motion((Keyframe(0), Keyframe(0.4, x=-12, opacity=0))),
 )
-shatter = LyricEffect(LyricSpan.text("verse-1", "water"), fragments=pieces)
+right = LyricFragment(
+    mask=None,
+    clip=FragmentClip(Vec2(1, 0), minimum=16),
+    motion=Motion((Keyframe(0), Keyframe(0.4, x=12, opacity=0))),
+)
+shatter = LyricEffect(LyricSpan.text("verse-1", "water"), fragments=(left, right))
 ```
 
 ## Animate or place a draw

@@ -590,7 +590,7 @@ class Scene:
                 for effect in item.effects:
                     if effect.material is not None:
                         scan_clips((effect.material,))
-                    scan_clips(tuple(piece.mask for piece in effect.fragments))
+                    scan_clips(tuple(piece.mask for piece in effect.fragments if piece.mask is not None))
             elif isinstance(item, Group):
                 for child in item.draws:
                     scan_item(child)

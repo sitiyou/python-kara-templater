@@ -38,6 +38,7 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
             "Track",
             "LyricSpan",
             "LyricEffect",
+            "FragmentClip",
             "LyricFragment",
             "LyricReplacement",
             "WipeHighlight",

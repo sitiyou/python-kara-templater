@@ -174,15 +174,40 @@ class LyricSpan:
 
 
 @dataclass(frozen=True, slots=True)
-class LyricFragment:
-    """A copy of the selected ink with an all-plane shader mask and local motion."""
+class FragmentClip:
+    """Keep the half-open interval of a glyph's local projection onto a normal."""
 
-    mask: MaterialClip
-    motion: Motion
+    normal: Vec2
+    minimum: float | None = None
+    maximum: float | None = None
+    origin: Vec2 = Vec2(0.0, 0.0)
 
     def to_portable(self) -> dict[str, object]:
-        """Encode the mask and motion relative to the selected singing onset."""
-        return {"mask": self.mask.to_portable(), "motion": self.motion.to_portable()}
+        """Encode the local dot-product clip for a lyric fragment."""
+        return {
+            "normal": [self.normal.x, self.normal.y],
+            "origin": [self.origin.x, self.origin.y],
+            "minimum": self.minimum,
+            "maximum": self.maximum,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class LyricFragment:
+    """Move a piece of the selected ink with a geometric clip or all-plane shader mask."""
+
+    mask: MaterialClip | None
+    motion: Motion
+    clip: FragmentClip | None = None
+
+    def to_portable(self) -> dict[str, object]:
+        """Encode the clipping and motion relative to the selected singing onset."""
+        out: dict[str, object] = {"motion": self.motion.to_portable()}
+        if self.mask is not None:
+            out["mask"] = self.mask.to_portable()
+        if self.clip is not None:
+            out["clip"] = self.clip.to_portable()
+        return out
 
 
 @dataclass(frozen=True, slots=True)

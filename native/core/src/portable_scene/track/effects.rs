@@ -1,6 +1,7 @@
 //! Bind lyric phrases once to shaped glyphs, then decorate the existing paint passes.
 use super::{Draw, Error, TrackLayout};
 use crate::{
+    clips::FragmentClip,
     material::Clip,
     portable_scene::{layers::Layer, Motion},
 };
@@ -10,9 +11,11 @@ use std::{collections::HashMap, rc::Rc};
 use super::selection::{Clock, Span, Target};
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Fragment {
-    mask: Clip,
+    mask: Option<Clip>,
     motion: Motion,
+    clip: Option<FragmentClip>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -45,8 +48,9 @@ enum Mode {
     Remove,
 }
 struct Piece {
-    mask: Rc<Clip>,
+    mask: Option<Rc<Clip>>,
     motion: Vec<Rc<Layer>>,
+    clip: Option<FragmentClip>,
 }
 struct Bound {
     onset: f64,
@@ -63,12 +67,16 @@ impl Effect {
             .fragments
             .iter()
             .map(|p| {
-                if !p.mask.is_fragment_mask() {
+                if p.mask.is_none() && p.clip.is_none() {
+                    return Err("fragment needs a geometric clip or shader mask".into());
+                }
+                if p.mask.as_ref().is_some_and(|m| !m.is_fragment_mask()) {
                     return Err("fragment mask needs target all, zero start and no duration".into());
                 }
                 Ok(Piece {
-                    mask: p.mask.on_lyric(clock),
+                    mask: p.mask.as_ref().map(|m| m.on_lyric(clock)),
                     motion: Layer::at_lyric(&p.motion, clock)?,
+                    clip: p.clip.map(FragmentClip::validate).transpose()?,
                 })
             })
             .collect::<Result<_, Error>>()?;
@@ -296,7 +304,8 @@ impl Bound {
         }
         for piece in &self.pieces {
             let mut part = draw.clone();
-            part.materials.push(piece.mask.clone());
+            part.materials.extend(piece.mask.iter().cloned());
+            part.fragment_clip = piece.clip;
             append_motion(&mut part, &piece.motion);
             out.push(part);
         }

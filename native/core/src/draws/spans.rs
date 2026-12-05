@@ -17,6 +17,7 @@ pub(crate) struct Header {
     order: u32,
     clipping: clips::Resolved,
     inherited: i32,
+    fragment_clip: i32,
 }
 pub(crate) struct Span<'a> {
     pub window: [f64; 2],
@@ -60,7 +61,12 @@ impl SpanBuilder {
             spans: vec![0],
         }
     }
-    pub fn header(&self, table: &mut Table, r: &mut Reader) -> Result<Header> {
+    pub fn header(
+        &self,
+        table: &mut Table,
+        r: &mut Reader,
+        fragment_clip: Option<crate::clips::FragmentClip>,
+    ) -> Result<Header> {
         let flags = self.flags;
         let local = flags & 1;
         let order = r.u32()?;
@@ -82,6 +88,9 @@ impl SpanBuilder {
             order,
             clipping,
             inherited,
+            fragment_clip: fragment_clip.map(|clip| clip.address(table))
+                .transpose()?
+                .map_or(-1, |address| address as i32),
         })
     }
 
@@ -315,6 +324,10 @@ impl SpanBuilder {
         ] {
             self.desc_buf.extend_from_slice(&scalar(v).to_le_bytes());
         }
+        let fragment_clips = self.flags & 2048 != 0;
+        if fragment_clips {
+            self.desc_buf.extend_from_slice(&scalar(f64::from(header.fragment_clip)).to_le_bytes());
+        }
 
         self.desc_buf.extend_from_slice(&planes.descriptors);
         crate::coverage::rectangles_into(&self.geometry_buf, &mut self.rect_buf)?;
@@ -336,7 +349,7 @@ impl SpanBuilder {
             table,
             layout,
             &self.desc_buf,
-            (self.flags & 1) | u32::from(planes.mode != 0) << 1,
+            (self.flags & 1) | u32::from(planes.mode != 0) << 1 | u32::from(fragment_clips) << 2,
             &mut self.addr_buf,
             &mut self.cmd_buf,
         )?;

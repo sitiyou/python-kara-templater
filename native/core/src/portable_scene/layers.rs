@@ -673,6 +673,14 @@ impl Layer {
     }
 }
 impl Call {
+    fn has_unit_progress(&self) -> bool {
+        // The renderer interpolates with encoded f32 values. Splitting a note
+        // at a rounded clock boundary can make its f64 duration ratio > 1.
+        let start = self.progress_offset as f32;
+        let scale = self.progress_scale as f32;
+        start >= 0. && scale >= 0. && start + scale <= 1.
+    }
+
     fn validate_capture(&self) -> Result<()> {
         if self.duration <= 0. {
             return Err("motion duration must be positive");
@@ -788,57 +796,71 @@ pub(super) fn envelope(
     time: f64,
     modules: &std::collections::BTreeMap<String, super::MotionProgram>,
 ) -> std::result::Result<Vec<u8>, super::Error> {
-    // Fragment keyframes move in glyph space while the existing lyric layers can
-    // still pulse or slide. Bound the two transforms in their respective spaces.
-    if let Some((local, parents)) = layers.split_last().filter(|_| draw.lyric_cell.is_some()) {
-        if let Some((centers, scale)) = keyframe_bounds(local) {
-            let outer = layer_envelope(parents, draw, time, modules)?;
-            if !outer.is_empty() {
-                return Ok(crate::coverage::keyframes(&outer, centers, scale));
-            }
-        }
+    let bounds = layers
+        .iter()
+        .rev()
+        .map_while(|layer| keyframe_bounds(layer, time))
+        .collect::<Vec<_>>();
+    let outer = layer_envelope(&layers[..layers.len() - bounds.len()], draw, time, modules)?;
+    if outer.is_empty() || bounds.is_empty() {
+        return Ok(outer);
     }
-    layer_envelope(layers, draw, time, modules)
+    // Each authored keyframe layer moves in its parent's coordinates. Bound
+    // from the innermost layer out, including any preset motion on the glyph.
+    Ok(crate::coverage::keyframes(&outer, &bounds))
 }
 
-fn keyframe_bounds(layer: &Layer) -> Option<([f64; 4], f64)> {
-    let [x, y] = layer.base.position;
-    let mut centers = [x, y, x, y];
-    let mut scale = layer.base.scale[0].abs().max(layer.base.scale[1].abs());
+fn keyframe_bounds(layer: &Layer, time: f64) -> Option<crate::coverage::KeyframeBounds> {
     if layer.calls.is_empty() || layer.base.skew != [0.; 2] {
         return None;
     }
-    // Motion.keyframes writes position, scale, rotation and alpha together.
-    // Each interpolation stays between its endpoints, including a captured start.
-    let mut include = |x: f64, y: f64, sx: f64, sy: f64| {
-        centers[0] = centers[0].min(x);
-        centers[1] = centers[1].min(y);
-        centers[2] = centers[2].max(x);
-        centers[3] = centers[3].max(y);
-        scale = scale.max(sx.abs()).max(sy.abs());
-    };
     for call in layer.calls.iter() {
-        let &[x, y, sx, sy, _, _] = call.parameters.as_slice() else {
-            return None;
-        };
         if call.effect != "Tween"
             || call.channels != (POSITION | SCALE | channels::ROTATION | OPACITY)
+            || call.parameters.len() != 6
             || !call.samples.is_empty()
-            || call.progress_offset < 0.
-            || call.progress_scale < 0.
-            || call.progress_offset + call.progress_scale > 1.
+            || !call.has_unit_progress()
+            || call.captured.as_ref().is_some_and(|pose| pose.skew != [0.; 2])
+            || matches!(&call.curve, Curve::Knots(knots) if knots.iter().any(|[_, y]| !(0. ..=1.).contains(y)))
         {
             return None;
         }
-        if let Some(pose) = &call.captured {
-            if pose.skew != [0.; 2] {
-                return None;
-            }
-            include(pose.position[0], pose.position[1], pose.scale[0], pose.scale[1]);
-        }
-        include(x, y, sx, sy);
     }
-    Some((centers, scale))
+    // Every applicable call overwrites all four tracked channels; only the
+    // last one controls geometry. A moving tween also needs its source pose,
+    // which may be determined by an earlier active call.
+    let mut poses = Vec::new();
+    let mut needs_base = true;
+    for call in layer.calls.iter().rev() {
+        let start = seconds(call.start);
+        let stop = seconds(call.start + call.duration);
+        if time < start || time >= stop && !call.hold {
+            continue;
+        }
+        let &[x, y, sx, sy, rotation, _] = call.parameters.as_slice() else {
+            unreachable!("validated keyframe parameters")
+        };
+        poses.push([x, y, sx, sy, rotation]);
+        if time >= stop && call.progress_offset + call.progress_scale == 1.
+            && !matches!(call.curve, Curve::Named(super::Rate::Jump) | Curve::Knots(_))
+        {
+            needs_base = false;
+            break;
+        }
+        if let Some(pose) = call.capture_at(time, &layer.base) {
+            poses.push([
+                pose.position[0], pose.position[1], pose.scale[0], pose.scale[1], pose.rotation,
+            ]);
+            needs_base = false;
+            break;
+        }
+    }
+    if needs_base {
+        let [x, y] = layer.base.position;
+        let [sx, sy] = layer.base.scale;
+        poses.push([x, y, sx, sy, layer.base.rotation]);
+    }
+    Some(crate::coverage::KeyframeBounds::from_poses(&poses))
 }
 
 fn layer_envelope(
@@ -871,10 +893,7 @@ fn layer_envelope(
             if done && !call.hold {
                 continue;
             }
-            if call.progress_offset < 0.
-                || call.progress_scale < 0.
-                || call.progress_offset + call.progress_scale > 1.
-            {
+            if !call.has_unit_progress() {
                 return Ok(Vec::new());
             }
             let endpoint = done
@@ -935,9 +954,19 @@ fn layer_envelope(
                 && call.parameters.len() == 4
                 && matches!(call.curve, Curve::Named(_));
             let bounded_shear = call.effect == "char_drip" && mask == 5 && base == captured;
+            let bounded_zoom = call.effect == "Transform"
+                && call.options == 3
+                && mask == 3
+                && base[4..7] == captured[4..7]
+                && matches!(
+                    call.parameters.as_slice(),
+                    [_, _, 0., 0., 1., 1., 0., 1., note, duration, exponent]
+                        if *note > 0. && *duration > 0. && *exponent > 0.
+                );
             if !bounded_slide
                 && !bounded_shear
                 && !bounded_particle
+                && !bounded_zoom
                 && ((mask != 15
                     && !(matches!(
                         call.effect.as_str(),
@@ -974,6 +1003,21 @@ fn layer_envelope(
         }
     }
     if let Some((call, base)) = motion {
+        if call.effect == "Transform" && call.options == 3 {
+            let state = State::from(base);
+            let [px, py] = [call.parameters[0], call.parameters[1]];
+            let mut result = 1u32.to_le_bytes().to_vec();
+            result.extend(2u32.to_le_bytes());
+            for scale in [1., 1.1] {
+                let pose = state.local([0., 0., scale, scale, 0., 1., px, py]).matrix();
+                for value in outer.compose(pose).compose(inner).values() {
+                    result.extend(value.to_le_bytes());
+                }
+            }
+            // The projected corner coordinates are affine in the uniform zoom factor.
+            result.extend(1f64.to_le_bytes());
+            return Ok(result);
+        }
         if call.effect == "Slide" {
             let local = State::from(base).matrix();
             let shifted = Matrix {

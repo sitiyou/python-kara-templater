@@ -453,7 +453,7 @@ def test_sung_accent_selects_independent_body_and_ruby_ranges(tmp_path: Path):
 
 
 def test_phrase_material_and_fragment_motion_preserve_unselected_ink(tmp_path: Path):
-    from kara_templater import LyricEffect, LyricFragment, LyricSpan
+    from kara_templater import FragmentClip, LyricEffect, LyricFragment, LyricSpan
 
     line = LyricSource(
         "lead",
@@ -480,7 +480,8 @@ def test_phrase_material_and_fragment_motion_preserve_unselected_ink(tmp_path: P
     mask = ShaderPaint(
         "half",
         """fn shade(v: vec4<f32>, c: KaraPaintContext, side: f32) -> vec4<f32> {
-        return vec4<f32>(v.rgb, v.a * select(0., 1., (c.local.x < 20.) == (side < 0.)));
+        let projected = c.local.y * -0.25 + c.local.x;
+        return vec4<f32>(v.rgb, v.a * select(0., 1., (projected < 20.) == (side < 0.)));
     }""",
     )
     pieces = tuple(
@@ -503,6 +504,16 @@ def test_phrase_material_and_fragment_motion_preserve_unselected_ink(tmp_path: P
     colored = render("colored", LyricEffect(span, material=MaterialClip("tint")))
     shards = render(
         "pieces", LyricEffect(span, material=MaterialClip("tint"), fragments=pieces)
+    )
+    clipped_pieces = tuple(
+        replace(piece, mask=None, clip=FragmentClip(
+            Vec2(1, -0.25), minimum=20 if side > 0 else None,
+            maximum=20 if side < 0 else None,
+        ))
+        for piece, side in zip(pieces, (-1, 1), strict=True)
+    )
+    assert shards == render(
+        "geometric-pieces", LyricEffect(span, material=MaterialClip("tint"), fragments=clipped_pieces)
     )
     assert plain[2] == colored[2] == shards[2]
     assert _diff_pixels(plain[6], colored[6]) > 100

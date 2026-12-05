@@ -64,8 +64,7 @@ enum Motion {
     Unbounded,
     Keyframes {
         outer: Box<Motion>,
-        centers: Rect,
-        scale: f64,
+        layers: Vec<KeyframeBounds>,
     },
     Poses(Vec<Pose>, f64),
     Particle {
@@ -76,6 +75,42 @@ enum Motion {
         x_radius: f64,
         y_radius: f64,
     },
+}
+
+pub(super) enum KeyframeBounds {
+    Fixed(Pose),
+    Moving { centers: [f64; 4], scale: f64 },
+}
+
+impl KeyframeBounds {
+    pub(super) fn from_poses(poses: &[[f64; 5]]) -> Self {
+        let [x, y, sx, sy, angle] = poses[0];
+        if poses.iter().all(|pose| *pose == poses[0]) {
+            return Self::Fixed(super::affine::State::from([x, y, sx, sy, 0., 0., angle, 1.]).matrix());
+        }
+        let mut centers = [x, y, x, y];
+        let mut scale = sx.abs().max(sy.abs());
+        for &[x, y, sx, sy, _] in poses {
+            centers = [
+                centers[0].min(x), centers[1].min(y),
+                centers[2].max(x), centers[3].max(y),
+            ];
+            scale = scale.max(sx.abs()).max(sy.abs());
+        }
+        Self::Moving { centers, scale }
+    }
+
+    fn apply(&self, rect: Rect) -> Rect {
+        match *self {
+            Self::Fixed(pose) => pose.bounds(rect),
+            Self::Moving { centers: [l, t, r, b], scale } => {
+                let x = rect.l.abs().max(rect.r.abs());
+                let y = rect.t.abs().max(rect.b.abs());
+                let radius = scale * x.hypot(y);
+                Rect { l, t, r, b }.expand(radius, radius)
+            }
+        }
+    }
 }
 pub(crate) fn particle(
     outer: [f64; 6],
@@ -97,10 +132,24 @@ pub(crate) fn particle(
     bytes
 }
 
-pub(crate) fn keyframes(outer: &[u8], centers: [f64; 4], scale: f64) -> Vec<u8> {
+pub(super) fn keyframes(outer: &[u8], layers: &[KeyframeBounds]) -> Vec<u8> {
     let mut bytes = 3u32.to_le_bytes().to_vec();
-    for v in centers.into_iter().chain([scale]) {
-        bytes.extend(v.to_le_bytes());
+    bytes.extend((layers.len() as u32).to_le_bytes());
+    for layer in layers {
+        match layer {
+            KeyframeBounds::Fixed(pose) => {
+                bytes.extend(0u32.to_le_bytes());
+                for v in pose.values() {
+                    bytes.extend(v.to_le_bytes());
+                }
+            }
+            KeyframeBounds::Moving { centers, scale } => {
+                bytes.extend(1u32.to_le_bytes());
+                for v in centers.iter().chain([scale]) {
+                    bytes.extend(v.to_le_bytes());
+                }
+            }
+        }
     }
     bytes.extend(outer);
     bytes
@@ -139,27 +188,35 @@ impl Motion {
                     y_radius: outer.b.hypot(outer.d),
                 }
             }
-            3 => Self::Keyframes {
-                centers: Rect {
-                    l: real(r)?,
-                    t: real(r)?,
-                    r: real(r)?,
-                    b: real(r)?,
-                },
-                scale: real(r)?,
-                outer: Box::new(Self::read(r)?),
-            },
+            3 => {
+                let count = r.u32()? as usize;
+                if count == 0 || count > r.0.len() / 44 {
+                    return Err("invalid keyframe bounds count");
+                }
+                let layers = (0..count)
+                    .map(|_| match r.u32()? {
+                        0 => Ok(KeyframeBounds::Fixed(Pose::read(r)?)),
+                        1 => Ok(KeyframeBounds::Moving {
+                            centers: [real(r)?, real(r)?, real(r)?, real(r)?],
+                            scale: real(r)?,
+                        }),
+                        _ => Err("invalid keyframe bounds"),
+                    })
+                    .collect::<Result<_>>()?;
+                Self::Keyframes {
+                    layers,
+                    outer: Box::new(Self::read(r)?),
+                }
+            }
             _ => return Err("invalid mask motion"),
         })
     }
     fn bounds(&self, rect: Rect, padding: f64) -> Option<Rect> {
         match self {
             Self::Unbounded => None,
-            Self::Keyframes { outer, centers, scale } => {
-                let x = rect.l.abs().max(rect.r.abs());
-                let y = rect.t.abs().max(rect.b.abs());
-                let radius = scale * x.hypot(y);
-                outer.bounds(centers.expand(radius, radius), padding + 1.)
+            Self::Keyframes { outer, layers } => {
+                let local = layers.iter().fold(rect, |rect, layer| layer.apply(rect));
+                outer.bounds(local, padding + 1.)
             }
             Self::Poses(poses, extra) => {
                 let union = poses.iter().map(|m| m.bounds(rect)).reduce(Rect::union)?;

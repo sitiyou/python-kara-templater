@@ -2,6 +2,7 @@
 
 import json
 import math
+import struct
 from pathlib import Path
 from typing import Any, cast
 
@@ -598,12 +599,14 @@ def test_phrase_selects_whole_shaped_clusters_across_untimed_spaces():
     )
 
 
-def test_rotating_lyric_fragments_fit_the_frame_work_budget():
+def test_rotating_lyric_fragments_and_zoom_stay_in_the_lyric_tiles():
     from kara_templater import LyricEffect, LyricFragment, LyricSpan
 
     text = "ABCDEFGH"
     source = LyricSource(
-        "row", 1, 3, text, (LyricUnit(0, len(text), (LyricSegment(1, 3),)),)
+        "row", 146.0032, 147.1353, text,
+        (LyricUnit(0, len(text), (LyricSegment(146.0032, 146.7108),
+                                LyricSegment(146.7108, 147.1353))),),
     )
     fragments = tuple(
         LyricFragment(
@@ -612,8 +615,14 @@ def test_rotating_lyric_fragments_fit_the_frame_work_budget():
         )
         for i in range(6)
     )
-    effect = LyricEffect(LyricSpan.text("row", text), fragments=fragments)
-    scene = Scene().add(Track(source=(source,), size=90, effects=(effect,)))
+    effect = LyricEffect(
+        LyricSpan.text("row", text), clock="span", fragments=fragments,
+        motion=Motion((Keyframe(0), Keyframe(0.3, y=-10), Keyframe(0.4))),
+    )
+    scene = Scene().add(Track(
+        source=(source,), size=90, effects=(effect,),
+        highlight=WipeHighlight(Color.hex("#85cff0"), pulse="zoom"),
+    ))
     scene.register_material(
         ShaderPaint(
             "strip",
@@ -625,7 +634,12 @@ def test_rotating_lyric_fragments_fit_the_frame_work_budget():
     """,
         )
     )
-    assert b"//!HOOK MAIN" in scene.compile_hook()
+    data = bytes.fromhex(
+        scene.compile_hook().split(b"//!TEXTURE KARADATA\n", 1)[1].splitlines()[3].decode()
+    )
+    columns, directory = (int(struct.unpack_from("<f", data, field * 4)[0]) for field in (5, 6))
+    top_row = struct.unpack_from(f"<{columns}f", data, directory * 4)
+    assert top_row == (-1.0,) * columns
 
 
 def test_row_offsets_follow_assigned_rows_and_continuous_bottom_alignment():

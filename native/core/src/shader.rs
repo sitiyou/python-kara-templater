@@ -2,7 +2,7 @@
 use std::{fmt::Write, io, slice, str};
 
 const TEMPLATE: &str = include_str!("scene.glsl");
-const FEATURES: [&str; 8] = [
+const FEATURES: [&str; 9] = [
     "HAS_ANIMATED_COLORS",
     "HAS_GRADIENT",
     "HAS_FIXED_STROKE",
@@ -11,6 +11,7 @@ const FEATURES: [&str; 8] = [
     "HAS_COMPOSED",
     "HAS_BANDS",
     "HAS_BATCHES",
+    "HAS_FRAGMENT_CLIP",
 ];
 const APPLY_PAINT: &str = "
             int paint=refAt(p+8);
