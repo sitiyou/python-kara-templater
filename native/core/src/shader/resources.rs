@@ -27,10 +27,15 @@ pub(crate) fn encode_reply(
     let (_, fragment) = shader
         .split_once("//!BIND KARADATA\n")
         .expect("scene shader bindings");
+    // Align the float texture for a direct Float32Array view in the browser.
+    // The JSON reader accepts whitespace at the end of the metadata segment.
+    let text_size = metadata.len() + fragment.len();
+    let padding = text_size.next_multiple_of(4) - text_size;
+    let metadata_size = metadata.len() + padding;
     let mut bytes =
-        Vec::with_capacity(13 + metadata.len() + fragment.len() + mask_size + data_size);
+        Vec::with_capacity(13 + metadata_size + fragment.len() + mask_size + data_size);
     bytes.push(0);
-    for size in [metadata.len(), fragment.len(), mask_size] {
+    for size in [metadata_size, fragment.len(), mask_size] {
         bytes.extend(
             u32::try_from(size)
                 .map_err(|_| PackageError::Write)?
@@ -38,6 +43,7 @@ pub(crate) fn encode_reply(
         );
     }
     bytes.extend(metadata.as_bytes());
+    bytes.resize(bytes.len() + padding, b' ');
     bytes.extend(fragment.as_bytes());
     let end_mask = bytes.len() + mask_size;
     bytes.extend(mask);

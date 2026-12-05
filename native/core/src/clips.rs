@@ -128,7 +128,13 @@ fn track(
 
 
 
-fn visible(keys: &[Key], origin: f64, first: f64, last: f64) -> Vec<[f64; 2]> {
+fn visible(
+    keys: &[Key],
+    origin: f64,
+    first: f64,
+    last: f64,
+    ink: Option<[f64; 4]>,
+) -> Vec<[f64; 2]> {
     let mut windows = Vec::<[f64; 2]>::new();
     let Some(&(_, mut rect)) = keys.first() else {
         return vec![[first, last]];
@@ -145,6 +151,10 @@ fn visible(keys: &[Key], origin: f64, first: f64, last: f64) -> Vec<[f64; 2]> {
         if lo < hi
             && (rect[0] != rect[2] || bounds[0] != bounds[2])
             && (rect[1] != rect[3] || bounds[1] != bounds[3])
+            && ink.is_none_or(|[l, t, r, b]| {
+                l <= rect[2].max(bounds[2]) && r >= rect[0].min(bounds[0])
+                    && t <= rect[3].max(bounds[3]) && b >= rect[1].min(bounds[1])
+            })
         {
             match windows.last_mut() {
                 Some(w) if w[1] == lo => w[1] = hi,
@@ -265,7 +275,32 @@ impl Clip {
         Ok(())
     }
     pub fn windows(&self, origin: f64, first: f64, last: f64) -> Vec<[f64; 2]> {
-        visible(&self.keys, origin, first, last)
+        visible(&self.keys, origin, first, last, None)
+    }
+
+    pub fn ink_windows(
+        &self,
+        origin: f64,
+        first: f64,
+        last: f64,
+        mut ink: [f64; 4],
+    ) -> Vec<[f64; 2]> {
+        if matches!(self.space, Space::Screen) {
+            return self.windows(origin, first, last);
+        }
+        if let Some([slope, pivot]) = self.projection {
+            let a = slope * (ink[1] - pivot);
+            let b = slope * (ink[3] - pivot);
+            ink[0] += a.min(b);
+            ink[2] += a.max(b);
+        }
+        // Include shader edge bias and f32 conversion of geometry and clip keys.
+        let pad = 0.01 + ink.into_iter().map(f64::abs).fold(0., f64::max) * 1e-6;
+        ink[0] -= pad;
+        ink[1] -= pad;
+        ink[2] += pad;
+        ink[3] += pad;
+        visible(&self.keys, origin, first, last, Some(ink))
     }
     pub fn rows(&self) -> Option<[f64; 2]> {
         if matches!(self.space, Space::Screen) {

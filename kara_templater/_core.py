@@ -92,6 +92,8 @@ _lib.kara_export_draws.argtypes = [
     _size,
 ]
 _lib.kara_export_draws.restype = _ptr
+_lib.kara_export_draws_file.argtypes = [*_lib.kara_export_draws.argtypes, _size]
+_lib.kara_export_draws_file.restype = _ptr
 
 _lib.kara_scene_resources.argtypes = [
     ctypes.c_char_p,
@@ -147,25 +149,27 @@ def _take_bytes(ptr: int | None, length: int) -> bytes:
     if not ptr:
         raise RuntimeError("native core returned a null buffer")
     try:
-        raw = ctypes.string_at(ptr, length)
+        if not length:
+            raise RuntimeError("native core returned an empty response")
+        status = ctypes.c_ubyte.from_address(ptr).value
+        body, size = ptr + 1, length - 1
+        if status == 0:
+            return ctypes.string_at(body, size)
+        if status == 2 and size >= 4:
+            (warning_size,) = unpack_from("<I", ctypes.string_at(body + size - 4, 4))
+            payload_size = size - 4 - warning_size
+            if payload_size >= 0:
+                warning = ctypes.string_at(body + payload_size, warning_size).decode("utf-8")
+                warnings.warn(warning, RuntimeWarning, stacklevel=3)
+                return ctypes.string_at(body, payload_size)
+            raise RuntimeError("native core returned an invalid advisory")
+        if status == 4 and size >= 4:
+            (code,) = unpack_from("<i", ctypes.string_at(body, 4))
+            raise OSError(code, os.strerror(code) if code > 0 else "I/O error")
+        message = ctypes.string_at(body, size).decode("utf-8", errors="replace")
+        raise ValueError(message or f"native error {status}")
     finally:
         _lib.kara_free_bytes(ptr, length)
-    if not raw:
-        raise RuntimeError("native core returned an empty response")
-    status = raw[0]
-    body = raw[1:]
-    if status == 0:
-        return body
-    if status == 2:
-        size_at = len(body) - 4
-        warning_at = size_at - unpack_from("<I", body, size_at)[0]
-        warnings.warn(body[warning_at:size_at].decode("utf-8"), RuntimeWarning, stacklevel=3)
-        return body[:warning_at]
-    if status == 4 and len(body) >= 4:
-        code = unpack_from("<i", body, 0)[0]
-        raise OSError(code, os.strerror(code) if code > 0 else "I/O error")
-    message = body.decode("utf-8", errors="replace") if body else f"native error {status}"
-    raise ValueError(message)
 
 
 class FontFace:
@@ -329,6 +333,16 @@ def export_draws(
     fn = _lib.kara_scene_resources if resources else _lib.kara_export_draws
     ptr = fn(payload, len(payload), ctypes.byref(out), arr, count)
     return _take_bytes(ptr, out.value)
+
+def write_draws(payload: bytes, faces: Sequence[FontFace], fd: int) -> None:
+    if sys.platform == "win32":
+        import msvcrt
+
+        fd = msvcrt.get_osfhandle(fd)
+    arr, count = _face_array(faces)
+    out = _size(0)
+    ptr = _lib.kara_export_draws_file(payload, len(payload), ctypes.byref(out), arr, count, fd)
+    _take_bytes(ptr, out.value)
 
 
 def layout_tracks(payload: bytes, faces: Sequence[FontFace] = ()) -> dict[str, object]:

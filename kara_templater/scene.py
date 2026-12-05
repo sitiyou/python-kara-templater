@@ -7,7 +7,9 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from stat import S_IMODE, S_ISREG
 from struct import pack
+from tempfile import TemporaryDirectory
 from typing import Any, Literal, Self, cast
 
 from . import _core
@@ -830,8 +832,24 @@ class Scene:
         """Compile and write this Scene to a `.hook` file."""
         dest = Path(path)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        data = self.compile_hook(fonts=fonts, max_bytes=max_bytes)
-        dest.write_bytes(data)
+        target = dest.resolve()
+        packed = _pack_scene_json(self.to_portable(max_bytes=max_bytes))
+        faces = _encode_faces(fonts)
+        try:
+            mode = target.stat().st_mode
+        except FileNotFoundError:
+            mode = None
+        if mode is not None and not S_ISREG(mode):
+            with target.open("wb") as stream:
+                _core.write_draws(packed, faces, stream.fileno())
+            return dest
+        with TemporaryDirectory(dir=target.parent) as tmp:
+            staged = Path(tmp) / target.name
+            with staged.open("wb") as stream:
+                _core.write_draws(packed, faces, stream.fileno())
+            if mode is not None:
+                staged.chmod(S_IMODE(mode))
+            staged.replace(target)
         return dest
 
     def export_resources(

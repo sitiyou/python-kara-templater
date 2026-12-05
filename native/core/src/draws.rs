@@ -3,7 +3,7 @@
 //! a clip clock can reuse it. Workers bind their local addresses afterwards.
 pub(crate) mod bands;
 mod paint;
-use super::hook_index::Reader;
+use super::hook_index::{Reader, TileCommand};
 use crate::records::FxBuildHasher;
 use std::collections::HashMap;
 
@@ -49,7 +49,7 @@ fn batches(input: &[u8]) -> Result<Vec<u8>> {
     let mut commands = Vec::new();
     let mut body = Vec::new();
     for (tile, planes) in tiles {
-        let n = planes[0].len() + planes[1].len();
+        let n = planes[0].len().max(planes[1].len());
         let next = unique.len();
         let reference = *unique.entry(planes).or_insert_with_key(|key| {
             word(&mut commands, key[0].len());
@@ -79,8 +79,8 @@ fn command_records_into(
     descriptors: &[u8],
     flags: u32,
     addresses: &mut Vec<u32>,
-    out: &mut Vec<u8>,
-) -> Result<()> {
+    out: &mut Vec<TileCommand>,
+) -> Result<bool> {
     let mut input = Reader(descriptors);
     let count = 9 + usize::from(flags & 4 != 0);
     let mut state = [0; 10];
@@ -156,17 +156,16 @@ fn command_records_into(
         addresses.push(address);
     }
     out.clear();
-    out.reserve(draws.0.len() + 1);
-    out.push(u8::from(batches));
+    out.reserve(draws.0.len() / 12);
     while !draws.0.is_empty() {
-        out.extend(draws.take(4)?);
-        let address = addresses
+        let tile = draws.u32()?;
+        let &record = addresses
             .get(draws.u32()? as usize)
             .ok_or("invalid tile draw command")?;
-        out.extend(address.to_le_bytes());
-        out.extend(draws.take(4)?);
+        let planes = draws.u32()?;
+        out.push(TileCommand { tile, record, planes });
     }
-    Ok(())
+    Ok(batches)
 }
 
 

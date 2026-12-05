@@ -18,7 +18,7 @@ impl Call {
         let mut result = base;
         let target = held || end;
         match self.effect.as_str() {
-            "SamplePose" => {}
+            "SamplePose" if self.parameters.is_empty() => {}
             "Translation" if self.parameters.len() == 8 => {
                 result[0] += self.parameters[2];
                 result[1] += self.parameters[3];
@@ -26,6 +26,16 @@ impl Call {
             }
             "FadeIn" | "FadeOut" if self.parameters.is_empty() => {
                 result[7] *= f64::from(target == (self.effect == "FadeIn"));
+            }
+            "Slide" if held => {
+                let &[dx, dy, entering, _] = self.parameters.as_slice() else {
+                    return None;
+                };
+                if entering <= 0. {
+                    result[0] += dx;
+                    result[1] += dy;
+                    result[7] = 0.;
+                }
             }
             "Tween" if channels & !19 == 0 => {
                 let mut values = self.parameters.iter();
@@ -61,13 +71,6 @@ impl Call {
         }
         Some(result)
     }
-}
-
-pub(in crate::portable_scene) fn eligible(layers: &[Rc<Layer>]) -> bool {
-    layers
-        .iter()
-        .flat_map(|layer| layer.calls.iter())
-        .any(|c| c.has_capture() || c.effect == "Tween")
 }
 
 pub(in crate::portable_scene) fn span(

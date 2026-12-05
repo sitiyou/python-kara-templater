@@ -1,7 +1,8 @@
 //! Bind motions and shared coverage planes in canonical texture order.
-use super::{bands, batches, command_records_into, paint, word, FixedStroke, Reader, Result};
+use super::{bands, batches, command_records_into, paint, FixedStroke, Reader, Result};
 use crate::{
     clips, motion_records,
+    hook_index::{TileCommand, TileIndex},
     records::{FxBuildHasher, Table},
 };
 use std::collections::HashMap;
@@ -41,12 +42,13 @@ pub(crate) struct SpanBuilder {
     geometry_buf: Vec<u8>,
     desc_buf: Vec<u8>,
     rect_buf: Vec<u8>,
-    cmd_buf: Vec<u8>,
+    cmd_buf: Vec<TileCommand>,
     addr_buf: Vec<u32>,
-    pub spans: Vec<u8>,
+    index: TileIndex,
+    pub has_batches: bool,
 }
 impl SpanBuilder {
-    pub fn new(flags: u32, grid: [u8; 12]) -> Self {
+    pub fn new(flags: u32, grid: [u8; 12], index: TileIndex) -> Self {
         Self {
             flags,
             grid,
@@ -58,9 +60,14 @@ impl SpanBuilder {
             rect_buf: Vec::new(),
             cmd_buf: Vec::new(),
             addr_buf: Vec::new(),
-            spans: vec![0],
+            index,
+            has_batches: false,
         }
     }
+    pub fn into_index(self) -> TileIndex {
+        self.index
+    }
+
     pub fn header(
         &self,
         table: &mut Table,
@@ -245,8 +252,7 @@ impl SpanBuilder {
         })
     }
 
-    // The binary worker protocol supplies a new plane stream per span. The
-    // scene compiler can reuse a draw's bound planes between motion boundaries.
+    // Keep a draw's bound planes between motion boundaries.
     pub fn push(
         &mut self,
         table: &mut Table,
@@ -345,7 +351,7 @@ impl SpanBuilder {
                 .or_insert(result)
                 .as_slice()
         };
-        command_records_into(
+        self.has_batches |= command_records_into(
             table,
             layout,
             &self.desc_buf,
@@ -353,13 +359,6 @@ impl SpanBuilder {
             &mut self.addr_buf,
             &mut self.cmd_buf,
         )?;
-        self.spans[0] |= self.cmd_buf[0];
-        self.spans.extend_from_slice(&first.to_le_bytes());
-        self.spans.extend_from_slice(&stop.to_le_bytes());
-        self.spans.extend_from_slice(&header.order.to_le_bytes());
-        word(&mut self.spans, (self.cmd_buf.len() - 1) / 12);
-        self.spans.extend_from_slice(&self.cmd_buf[1..]);
-
-        Ok(())
+        self.index.add([first, stop], header.order, &self.cmd_buf)
     }
 }

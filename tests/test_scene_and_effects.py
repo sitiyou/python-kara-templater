@@ -4,7 +4,7 @@ import json
 import math
 import struct
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import pytest
 
@@ -430,11 +430,18 @@ def test_full_track_stack_vertical_extrusion_and_prepared_scene(tmp_path: Path):
     assert len(cast(list[object], cast(list[dict[str, object]], layout["tracks"])[0]["lines"])) >= 1
 
 
-def test_max_bytes_budget_enforced():
+def test_max_bytes_budget_enforced(tmp_path: Path):
     doc = Document.load(EXAMPLES / "karaoke.ass")
     scene = Scene(width=doc.width, height=doc.height).add(Track(source=doc, font="sans-serif"))
     with pytest.raises(ValueError):
         scene.compile_hook(max_bytes=64)
+    path = tmp_path / "lyrics.hook"
+    expected = scene.compile_hook()
+    assert scene.export(path) == path
+    assert path.read_bytes() == expected
+    with pytest.raises(ValueError, match="Hook byte budget exceeded"):
+        scene.export(path, max_bytes=64)
+    assert path.read_bytes() == expected
 
 
 def test_high_rendering_cost_warns_without_blocking_export(tmp_path: Path):
@@ -640,6 +647,30 @@ def test_rotating_lyric_fragments_and_zoom_stay_in_the_lyric_tiles():
     columns, directory = (int(struct.unpack_from("<f", data, field * 4)[0]) for field in (5, 6))
     top_row = struct.unpack_from(f"<{columns}f", data, directory * 4)
     assert top_row == (-1.0,) * columns
+
+
+@pytest.mark.parametrize("exit_effect", ["scatter_out", "converge_out", "utopia"])
+def test_lyric_exit_stays_within_occupied_tiles(
+    exit_effect: Literal["scatter_out", "converge_out", "utopia"],
+):
+    text = "ABCD"
+    source = LyricSource("row", 2, 5, text, (LyricUnit(0, 4, (LyricSegment(2, 5),)),))
+    hook = Scene().add(Track(
+        source=(source,), size=48, border=2,
+        transitions=TransitionPreset(enter="fade", exit=exit_effect),
+    )).compile_hook()
+    data = bytes.fromhex(hook.split(b"//!TEXTURE KARADATA\n", 1)[1].splitlines()[3].decode())
+    columns, directory = (int(struct.unpack_from("<f", data, field * 4)[0]) for field in (5, 6))
+    assert struct.unpack_from(f"<{columns}f", data, directory * 4) == (-1.0,) * columns
+
+
+def test_opacity_only_transition_uses_simple_motion_without_fixed_strokes():
+    source = LyricSource("row", 2, 5, "AB", (LyricUnit(0, 2, (LyricSegment(2, 5),)),))
+    hook = Scene().add(Track(
+        source=(source,), border=2, transitions=TransitionPreset(enter="fade", exit="fade"),
+    )).compile_hook()
+    assert b"bool useFixed=0==1" in hook
+    assert b"#if 0\nstruct KaraPose" in hook
 
 
 def test_row_offsets_follow_assigned_rows_and_continuous_bottom_alignment():

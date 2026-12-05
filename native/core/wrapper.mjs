@@ -27,23 +27,28 @@ export async function loadCore(wasmBytes, {onWarning = message => console.warn(m
 
   function readStatusBuffer(resPtr, lenPtr) {
     const outLen = new DataView(memory.buffer).getUint32(lenPtr, true);
-    const copy = new Uint8Array(memory.buffer, resPtr, outLen).slice();
-    exports.kara_free_bytes(resPtr, outLen);
-    if (copy.length === 0) {
-      throw new Error("empty native response");
-    }
-    const status = copy[0];
-    const body = copy.subarray(1);
-    if (status === 2) {
-      const sizeAt = body.byteLength - 4;
-      const warningAt = sizeAt - new DataView(body.buffer, body.byteOffset).getUint32(sizeAt, true);
-      onWarning(decoder.decode(body.subarray(warningAt, sizeAt)));
-      return body.subarray(0, warningAt);
-    }
-    if (status !== 0) {
+    try {
+      if (outLen === 0) {
+        throw new Error("empty native response");
+      }
+      const raw = new Uint8Array(memory.buffer, resPtr, outLen);
+      const status = raw[0];
+      const body = raw.subarray(1);
+      if (status === 0) {
+        return body.slice();
+      }
+      if (status === 2 && body.byteLength >= 4) {
+        const sizeAt = body.byteLength - 4;
+        const warningAt = sizeAt - new DataView(body.buffer, body.byteOffset).getUint32(sizeAt, true);
+        if (warningAt < 0) throw new Error("invalid native advisory");
+        const result = body.slice(0, warningAt);
+        onWarning(decoder.decode(body.subarray(warningAt, sizeAt)));
+        return result;
+      }
       throw new Error(decoder.decode(body) || `native error status ${status}`);
+    } finally {
+      exports.kara_free_bytes(resPtr, outLen);
     }
-    return body;
   }
 
   function withOutLen(fn) {

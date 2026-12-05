@@ -1,5 +1,5 @@
 //! Rasterize text and named vector contours with the same pen, shadow and mask cache.
-use super::{bottom_center, percent, white, yes, Draw, Font, Plane, Result};
+use super::{bottom_center, layers, percent, white, yes, Draw, Font, Motion, Plane, Result};
 use crate::path::Contour;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -131,8 +131,17 @@ enum GeometryKey<'a> {
         flags: u32,
     },
 }
+type TextOutlines<'a> =
+    HashMap<GeometryKey<'a>, std::result::Result<Vec<Contour>, String>>;
+
+#[derive(Default)]
+pub(super) struct MaskCache<'a> {
+    coverage: HashMap<MaskKey<'a>, Coverage>,
+    outlines: TextOutlines<'a>,
+}
+
 #[derive(Hash, PartialEq, Eq)]
-pub(super) struct MaskKey<'a> {
+struct MaskKey<'a> {
     geometry: GeometryKey<'a>,
     border: u64,
     blur: u64,
@@ -146,7 +155,13 @@ pub(super) struct Coverage {
 }
 impl Draw {
     pub(super) fn alternate_masks(&self) -> bool {
-        (self.motion.is_some() || self.band.is_some())
+        let animated_opacity = match &self.motion {
+            None => false,
+            Some(Motion::Tween { opacity, .. }) => opacity.is_some_and(|a| a != self.opacity),
+            Some(Motion::Layers { layers }) => layers::changes_opacity(layers),
+            Some(_) => true,
+        };
+        (animated_opacity || self.band.is_some())
             && self.shape.as_ref().is_some_and(|t| {
                 !t.solid_backing
                     && t.filled
@@ -162,7 +177,15 @@ impl Draw {
             return false;
         }
         let [a, b, c, d, _, _] = self.transform;
-        self.motion.is_some()
+        let changes_metric = match &self.motion {
+            None => false,
+            Some(Motion::Tween { transform, .. }) => {
+                transform.is_some_and(|target| target[..4] != self.transform[..4])
+            }
+            Some(Motion::Layers { layers }) => layers::changes_pen_metric(layers),
+            Some(_) => true,
+        };
+        changes_metric
             || (a * a + b * b - 1.)
                 .abs()
                 .max((c * c + d * d - 1.).abs())
@@ -227,7 +250,7 @@ impl Shape {
         fonts: &[&Font],
         paths: &BTreeMap<String, Vec<Contour>>,
         pixels: &mut Cow<'_, [u8]>,
-        cache: &mut HashMap<MaskKey<'a>, Coverage>,
+        cache: &mut MaskCache<'a>,
         fixed: bool,
         opacity: f64,
     ) -> std::result::Result<Coverage, String> {
@@ -251,16 +274,20 @@ impl Shape {
             flags: paint.flags,
             sweep: paint.sweep.map(f64::to_bits),
         };
-        let planes = match cache.entry(key) {
+        let planes = match cache.coverage.entry(key) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
             std::collections::hash_map::Entry::Vacant(e) => {
                 let shaped;
                 let path = match &self.source {
                     Source::Guide(path) => path.as_ref(),
-                    Source::Text(t) => {
-                        shaped = t.contours(fonts)?;
-                        &shaped
-                    }
+                    Source::Text(t) => match cache.outlines.get(&t.key()) {
+                        Some(Ok(path)) => path,
+                        Some(Err(error)) => return Err(error.clone()),
+                        None => {
+                            shaped = t.contours(fonts)?;
+                            &shaped
+                        }
+                    },
                     Source::Rectangle { rectangle, rounded } => {
                         shaped = vec![Contour::rectangle(*rectangle, *rounded)?];
                         &shaped
@@ -377,20 +404,36 @@ pub(super) fn resolve_text(draws: &mut [Draw], fonts: &[&Font]) -> std::result::
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn prefetch<'a>(
     scene: &'a super::Scene,
-    draws: impl Iterator<Item = &'a Draw>,
+    draws: impl Iterator<Item = &'a Draw> + Clone,
+    fonts: &[&Font],
     start: f64,
     end: f64,
-) {
-    let candidates = draws
+) -> MaskCache<'a> {
+    let shapes = draws
         .filter_map(|draw| {
             let [a, b] = draw.ancestry.visible.unwrap_or([start, end]);
             if draw.first.max(start).max(a) >= draw.stop.min(end).min(b) {
                 return None;
             }
             let shape = draw.shape.as_deref()?;
+            Some((draw, shape))
+        });
+    let mut outlines = TextOutlines::new();
+    for (_, shape) in shapes.clone() {
+        if let Source::Text(text) = &shape.source {
+            // Keep failures for the draw that uses this outline. Completely
+            // clipped draws may never need it.
+            outlines
+                .entry(text.key())
+                .or_insert_with(|| text.contours(fonts));
+        }
+    }
+    let candidates = shapes
+        .filter_map(|(draw, shape)| {
             let path = match &shape.source {
                 Source::Guide(path) => path.as_slice(),
                 Source::Vector { shape } => scene.paths.get(shape.as_ref())?.as_slice(),
+                Source::Text(text) => outlines.get(&text.key())?.as_ref().ok()?.as_slice(),
                 _ => return None,
             };
             let fixed = draw.fixed_stroke();
@@ -407,4 +450,8 @@ pub(super) fn prefetch<'a>(
         })
         .flatten();
     super::raster_cache::prefetch(candidates);
+    MaskCache {
+        outlines,
+        ..Default::default()
+    }
 }

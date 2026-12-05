@@ -392,11 +392,9 @@ fn compile_wgsl_motion(wgsl: &str, entry: &str, arity: usize) -> std::result::Re
 }
 
 fn eval_wgsl_motion_bounds(
-    wgsl: &str,
-    entry: &str,
+    ir: &str,
     parameters: &[f64],
 ) -> std::result::Result<[[f64; 2]; 2], String> {
-    let ir = kara_wgsl::translate(wgsl, "--offset-ir", entry)?;
     let mut lines = ir.lines();
     let expected = format!("args {}", parameters.len() + 1);
     if lines.next() != Some(expected.as_str()) {
@@ -469,11 +467,17 @@ fn eval_wgsl_motion_bounds(
     Ok(bounds)
 }
 
+struct OffsetBounds {
+    ir: String,
+    by_parameters: HashMap<Vec<u32>, [[f64; 2]; 2]>,
+}
+
 struct Programs<'a> {
     modules: &'a BTreeMap<String, MotionProgram>,
     functions: Vec<String>,
     cases: Vec<String>,
     ids: HashMap<(String, u32), u32>,
+    offsets: HashMap<String, OffsetBounds>,
 }
 
 fn glyph_args(effect: &str) -> Result<usize> {
@@ -528,17 +532,29 @@ fn glyph_envelope(
     base: [f64; 8],
     outer: [f64; 6],
     inner: [f64; 6],
-    modules: &BTreeMap<String, MotionProgram>,
+    programs: &mut Programs<'_>,
 ) -> std::result::Result<Vec<u8>, Error> {
-    if let Some(module) = modules.get(effect) {
+    if let Some(module) = programs.modules.get(effect) {
         return match module {
             MotionProgram::Glsl { .. } => Ok(Vec::new()),
             MotionProgram::Wgsl { wgsl, entry, arity } => {
                 if parameters.len() != *arity {
                     return Err("invalid glyph motion parameters".into());
                 }
-                let bounds = eval_wgsl_motion_bounds(wgsl, entry, parameters)
-                    .map_err(Error::Message)?;
+                let offsets = match programs.offsets.entry(effect.to_owned()) {
+                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(slot) => slot.insert(OffsetBounds {
+                        ir: kara_wgsl::translate(wgsl, "--offset-ir", entry).map_err(Error::Message)?,
+                        by_parameters: HashMap::new(),
+                    }),
+                };
+                let key: Vec<_> = parameters.iter().map(|&v| (v as f32).to_bits()).collect();
+                let bounds = match offsets.by_parameters.entry(key) {
+                    std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                    std::collections::hash_map::Entry::Vacant(slot) => *slot.insert(
+                        eval_wgsl_motion_bounds(&offsets.ir, parameters).map_err(Error::Message)?,
+                    ),
+                };
                 Ok(crate::coverage::particle(
                     outer,
                     crate::affine::State::from(base).matrix().values(),
@@ -562,6 +578,41 @@ fn glyph_envelope(
         ));
     }
     let p = parameters;
+    if matches!(effect, "scatter_out" | "converge_out" | "utopia_out") {
+        use crate::{affine::{Pose, State}, coverage::KeyframeBounds};
+        let basis = State::from(base).matrix();
+        let scale = basis.a.hypot(basis.b).hypot(basis.c.hypot(basis.d));
+        let pivot = [p[0], p[1]];
+        let [cx, cy] = if effect == "utopia_out" && p[4] <= 0. {
+            [p[5], p[6]]
+        } else {
+            pivot
+        };
+        // The shader keeps the pivot stationary apart from the exit offset.
+        // A child rotation around a different center adds a bounded pivot excursion.
+        let excursion = scale * (cx - pivot[0]).hypot(cy - pivot[1]);
+        let (x, y) = basis.point(pivot[0], pivot[1]);
+        let (dx, dy) = match effect {
+            "utopia_out" => (-2. * p[3], p[3]),
+            "scatter_out" => (p[3], p[4]),
+            _ => (p[3], 0.),
+        };
+        let centers = [
+            x + dx.min(0.) - excursion,
+            y + dy.min(0.) - excursion,
+            x + dx.max(0.) + excursion,
+            y + dy.max(0.) + excursion,
+        ];
+        let offset = Pose::from([1., 0., 0., 1., -cx, -cy]);
+        let mut parent = 1u32.to_le_bytes().repeat(2);
+        for value in outer.into_iter().chain([0.]) {
+            parent.extend(value.to_le_bytes());
+        }
+        return Ok(crate::coverage::keyframes(&parent, &[
+            KeyframeBounds::Fixed(offset.compose(Pose::from(inner))),
+            KeyframeBounds::Moving { centers, scale },
+        ]));
+    }
     let (op, args) = match effect {
         "ScalePulse" if p[2] > 0. && (0. ..1.).contains(&p[3]) && p[3] != 0. => {
             (3, vec![p[0], p[1], p[2]])
@@ -596,7 +647,7 @@ impl Motion {
         &self,
         draw: &Draw,
         time: f64,
-        modules: &BTreeMap<String, MotionProgram>,
+        programs: &mut Programs<'_>,
     ) -> std::result::Result<Vec<u8>, Error> {
         match self {
             Self::Glyph {
@@ -607,9 +658,9 @@ impl Motion {
                 [0., 0., 1., 1., 0., 0., 0., draw.opacity],
                 draw.transform,
                 identity(),
-                modules,
+                programs,
             ),
-            Self::Layers { layers } => layers::envelope(layers, draw, time, modules),
+            Self::Layers { layers } => layers::envelope(layers, draw, time, programs),
             _ => Ok(Vec::new()),
         }
     }
@@ -863,6 +914,7 @@ fn compile(
         functions: Vec::new(),
         cases: Vec::new(),
         ids: HashMap::new(),
+        offsets: HashMap::new(),
     };
     let mut table = Table::new(7);
     let flags = (if painted { 12 } else { 0 })
@@ -881,20 +933,24 @@ fn compile(
     {
         chunk.copy_from_slice(&n.to_le_bytes());
     }
-    let mut builder = draws::SpanBuilder::new(flags, grid);
+    let tile_index = hook_index::TileIndex::new(width, height, start, end)?;
+    let mut builder = draws::SpanBuilder::new(flags, grid, tile_index);
     let mut paint_cases = BTreeMap::<&str, usize>::new();
     let mut features = (u32::from(inherited) << 3) | (u32::from(bands) << 6)
         | (u32::from(fragment_clips) << 8);
     let mut atlas = SceneAtlas::default();
     let mut pixels = Cow::Borrowed(pixels);
-    let mut masks = HashMap::new();
     let orders = index.and_then(|p| p.lifetimes.window(start, end));
     let all = if orders.is_none() { input.len() } else { 0 };
     let selected = (0..all).chain(orders.iter().flatten().copied());
     #[cfg(not(target_arch = "wasm32"))]
-    if orders.as_ref().map_or(all, Vec::len) >= 128 {
-        shapes::prefetch(scene, selected.clone().map(|i| &input[i]), start, end);
-    }
+    let mut masks = if orders.as_ref().map_or(all, Vec::len) >= 128 {
+        shapes::prefetch(scene, selected.clone().map(|i| &input[i]), fonts, start, end)
+    } else {
+        shapes::MaskCache::default()
+    };
+    #[cfg(target_arch = "wasm32")]
+    let mut masks = shapes::MaskCache::default();
     let mut prefix = Vec::new();
     let mut descriptor = Vec::new();
     for order in selected {
@@ -938,7 +994,7 @@ fn compile(
         }
         let rect = draw.clip.as_deref().or(envelope.as_ref());
         let wipe_edge = draw.sweep.as_ref().and_then(|s| s.edge);
-        let windows = if let Some(clip) = rect {
+        let mut windows = if let Some(clip) = rect {
             clip.validate()?;
             if wipe_edge.is_some() {
                 vec![[first, stop]]
@@ -1034,6 +1090,21 @@ fn compile(
         } else {
             Coverage::default()
         };
+        if let Some(clip) = draw.clip.as_ref().filter(|_| {
+            draw.lyric_cell.is_some() && wipe_edge.is_none() && coverage.grid.is_none()
+        }) {
+            let bounds = coverage.planes.iter()
+                .chain(&alternate.planes)
+                .filter(|p| p.kind < 4)
+                .map(|p| [p.x, p.y, p.x + f64::from(p.width), p.y + f64::from(p.height)])
+                .reduce(|a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
+            if let Some(bounds) = bounds {
+                windows = clip.ink_windows(origin, first, stop, bounds);
+                if windows.is_empty() {
+                    continue;
+                }
+            }
+        }
         let face = coverage.planes.iter().find(|p| p.kind == 5);
         let mut stroke_id = None;
         let paint_id = if let Some(p) = &draw.paint {
@@ -1198,8 +1269,6 @@ fn compile(
         }
         descriptor[count_offset..count_offset + 4].copy_from_slice(&count.to_le_bytes());
         let windows = if let Some(Motion::Layers { layers }) = &draw.motion {
-            features |= 32;
-            features |= u32::from(layers.last().is_some_and(|l| l.writes_colors()));
             layers::windows(layers, &windows)?
         } else {
             windows
@@ -1209,11 +1278,7 @@ fn compile(
             _ => None,
         };
         let fold_layers = match &draw.motion {
-            Some(Motion::Layers { layers })
-                if draw.paint.is_none() && layers::fold::eligible(layers) =>
-            {
-                Some(layers)
-            }
+            Some(Motion::Layers { layers }) if draw.paint.is_none() => Some(layers),
             _ => None,
         };
         let mut header = None;
@@ -1236,12 +1301,16 @@ fn compile(
             };
             let motion = if let Some(m) = span_motion {
                 features |= 16;
+                if let Motion::Layers { layers } = m {
+                    features |= 32;
+                    features |= u32::from(layers.last().is_some_and(|l| l.writes_colors()));
+                }
                 m.encode(draw, lo, &mut programs)?
             } else {
                 Vec::new()
             };
             let envelope = span_motion
-                .map(|m| m.envelope(draw, lo, &scene.motions))
+                .map(|m| m.envelope(draw, lo, &mut programs))
                 .transpose()?
                 .unwrap_or_default();
             let header = match &header {
@@ -1280,22 +1349,20 @@ fn compile(
             )?;
         }
     }
-    let spans = builder.spans;
-    features |= u32::from(spans[0]) << 7;
-    let mut group = 0u32.to_le_bytes().to_vec();
-    group.extend(((spans.len() - 1) as u32).to_le_bytes());
-    group.extend(&spans[1..]);
-    let hook_index::SceneIndex { bytes: index, advisory } = hook_index::scene_index(
-        &group,
-        width,
-        height,
-        7 + table.values.len() as u32,
-        start,
-        end,
-    )?;
-    let root = i32::from_le_bytes(index[..4].try_into().unwrap());
+    features |= u32::from(builder.has_batches) << 7;
+    let tiles = builder.into_index();
+    let mask_pixels = std::mem::take(&mut atlas.texture.pixels);
+    drop((atlas, masks, pixels, strokes));
+    let base = 7 + table.values.len();
+    let hook_index::SceneIndex {
+        root,
+        words,
+        advisory,
+    } = tiles.finish(base)?;
     let paint_shader = materials.link(&mut table);
-    let mut data = Vec::new();
+    let records = std::mem::take(&mut table.values);
+    drop(table);
+    let mut data = Vec::with_capacity((base + words.len()) * 4);
     for v in [
         1.,
         start,
@@ -1307,10 +1374,9 @@ fn compile(
     ] {
         data.extend((v as f32).to_le_bytes());
     }
-    for bits in table.values {
+    for bits in records.into_iter().chain(words) {
         data.extend(bits.to_le_bytes());
     }
-    data.extend(&index[4..]);
     let cases = programs.cases.join("\n");
     let functions = programs.functions.join("\n");
     let paints = paint_cases
@@ -1330,7 +1396,7 @@ fn compile(
     );
     let Output::Hook(file) = output else {
         let reply = shader::resources::encode_reply(
-            &atlas.texture.pixels,
+            &mask_pixels,
             &data,
             &source,
             [start, end],
@@ -1347,7 +1413,7 @@ fn compile(
             .map_err(Error::Message)?;
     }
     let reply = shader::package_reply(
-        &atlas.texture.pixels,
+        &mask_pixels,
         &data,
         shader.as_bytes(),
         max_bytes.unwrap_or(usize::MAX),

@@ -794,14 +794,14 @@ pub(super) fn envelope(
     layers: &[Rc<Layer>],
     draw: &Draw,
     time: f64,
-    modules: &std::collections::BTreeMap<String, super::MotionProgram>,
+    programs: &mut Programs<'_>,
 ) -> std::result::Result<Vec<u8>, super::Error> {
     let bounds = layers
         .iter()
         .rev()
         .map_while(|layer| keyframe_bounds(layer, time))
         .collect::<Vec<_>>();
-    let outer = layer_envelope(&layers[..layers.len() - bounds.len()], draw, time, modules)?;
+    let outer = layer_envelope(&layers[..layers.len() - bounds.len()], draw, time, programs)?;
     if outer.is_empty() || bounds.is_empty() {
         return Ok(outer);
     }
@@ -811,7 +811,11 @@ pub(super) fn envelope(
 }
 
 fn keyframe_bounds(layer: &Layer, time: f64) -> Option<crate::coverage::KeyframeBounds> {
-    if layer.calls.is_empty() || layer.base.skew != [0.; 2] {
+    if layer.calls.is_empty() {
+        let matrix = crate::affine::State::from(layer.base.geometry()).matrix();
+        return Some(crate::coverage::KeyframeBounds::Fixed(matrix));
+    }
+    if layer.base.skew != [0.; 2] {
         return None;
     }
     for call in layer.calls.iter() {
@@ -867,7 +871,7 @@ fn layer_envelope(
     layers: &[Rc<Layer>],
     draw: &Draw,
     time: f64,
-    modules: &std::collections::BTreeMap<String, super::MotionProgram>,
+    programs: &mut Programs<'_>,
 ) -> std::result::Result<Vec<u8>, super::Error> {
     use crate::affine::{Pose as Matrix, State};
     let mut outer = Matrix::from(draw.transform);
@@ -919,6 +923,13 @@ fn layer_envelope(
                     return Ok(Vec::new());
                 }
                 active = None;
+            }
+            if call.effect == "Translation" && mask == POSITION
+                && call.parameters.len() == 8
+            {
+                base[0] = captured[0] + call.parameters[2];
+                base[1] = captured[1] + call.parameters[3];
+                continue;
             }
             // A held glyph pose is fixed over this entire window. Later captures can
             // overwrite only some of its channels before the next moving effect.
@@ -976,6 +987,9 @@ fn layer_envelope(
                     || !matches!(
                         call.effect.as_str(),
                         "utopia_in"
+                            | "utopia_out"
+                            | "scatter_out"
+                            | "converge_out"
                             | "tilt_pop"
                             | "spin_flip"
                             | "glow"
@@ -1041,7 +1055,7 @@ fn layer_envelope(
             base,
             outer.values(),
             inner.values(),
-            modules,
+            programs,
         );
     }
     let mut out = 1u32.to_le_bytes().repeat(2);
@@ -1137,6 +1151,23 @@ pub(super) fn note_tween(
 
 pub(super) fn contains_note(layers: &[Rc<Layer>]) -> bool {
     layers.iter().any(|l| l.calls.iter().any(|c| c.note_pulse))
+}
+
+pub(super) fn changes_pen_metric(layers: &[Rc<Layer>]) -> bool {
+    layers.iter().any(|layer| {
+        layer.base.scale != unit()
+            || layer.base.skew != [0.; 2]
+            || layer.base.rotation != 0.
+            || layer.calls.iter().any(|call| {
+                call.channels & (SCALE | SKEW | channels::ROTATION) != 0
+            })
+    })
+}
+
+pub(super) fn changes_opacity(layers: &[Rc<Layer>]) -> bool {
+    layers.iter().any(|layer| {
+        layer.base.opacity != 1. || layer.calls.iter().any(|call| call.channels & OPACITY != 0)
+    })
 }
 
 pub(super) fn windows(layers: &[Rc<Layer>], visible: &[[f64; 2]]) -> Result<Vec<[f64; 2]>> {

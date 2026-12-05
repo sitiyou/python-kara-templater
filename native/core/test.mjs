@@ -97,7 +97,10 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\k50}Hel{\\k50}lo {\\k100}Wo
       first: 1, stop: 2, path: {shape: "square", color: 0xffffffff},
     })),
   };
-  assert.ok(new TextDecoder().decode(core.exportDraws(costly)).includes("//!HOOK MAIN"));
+  const costlyHook = core.exportDraws(costly);
+  assert.ok(new TextDecoder().decode(costlyHook).includes("//!HOOK MAIN"));
+  assert.equal(costlyHook.byteOffset, 0);
+  assert.equal(costlyHook.byteLength, costlyHook.buffer.byteLength);
   assert.equal(advisories.length, 1);
   assert.match(advisories[0], /Estimated frame work peaks at 1\.000s/);
 
@@ -126,6 +129,12 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\k50}Hel{\\k50}lo {\\k100}Wo
     assert.ok(new TextDecoder().decode(w1).includes("//!HOOK MAIN"));
     assert.ok(new TextDecoder().decode(w2).includes("//!HOOK MAIN"));
     assert.ok(res.length > 0);
+    assert.equal(res.byteOffset, 0);
+    assert.equal(res.byteLength, res.buffer.byteLength);
+    const header = new DataView(res.buffer);
+    const dataAt = 12 + header.getUint32(0, true) + header.getUint32(4, true) + header.getUint32(8, true);
+    assert.equal(dataAt % 4, 0);
+    assert.equal(new Float32Array(res.buffer, dataAt)[0], 1);
   } finally {
     prepared.close();
   }

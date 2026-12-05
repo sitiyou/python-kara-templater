@@ -19,9 +19,6 @@ impl<'a> Reader<'a> {
     pub(super) fn u32(&mut self) -> Result<u32> {
         Ok(u32::from_le_bytes(self.number()?))
     }
-    fn i32(&mut self) -> Result<i32> {
-        Ok(i32::from_le_bytes(self.number()?))
-    }
     pub(super) fn time(&mut self) -> Result<f64> {
         let time = f64::from_le_bytes(self.number()?);
         if time.is_finite() {
@@ -52,238 +49,234 @@ struct Event {
     planes: i32,
 }
 
-struct IndexSpec {
-    width: usize,
-    height: usize,
-    size: usize,
-    base: usize,
-    start: f64,
-    stop: f64,
+pub(super) struct TileCommand {
+    pub(super) tile: u32,
+    pub(super) record: u32,
+    pub(super) planes: u32,
 }
 
+pub(super) struct TileIndex {
+    width: usize,
+    height: usize,
+    cols: usize,
+    start: f64,
+    stop: f64,
+    directory: Vec<u32>,
+    tiles: Vec<(usize, Vec<Event>)>,
+}
+
+const TILE_SIZE: usize = 64;
+const EMPTY: u32 = (-1f32).to_bits();
+
 pub(super) struct SceneIndex {
-    pub(super) bytes: Vec<u8>,
+    pub(super) root: u32,
+    pub(super) words: Vec<u32>,
     pub(super) advisory: String,
 }
 
 type IndexResult = std::result::Result<SceneIndex, crate::portable_scene::Error>;
 
-fn index_groups(mut input: Reader, spec: IndexSpec) -> IndexResult {
-    let IndexSpec {
-        width,
-        height,
-        size,
-        base,
-        start,
-        stop,
-    } = spec;
-    if width == 0 || height == 0 || size == 0 || base >= CAPACITY {
-        return Err("invalid scene dimensions or data offset".into());
+impl TileIndex {
+    pub(super) fn new(width: u32, height: u32, start: f64, stop: f64) -> Result<Self> {
+        if width == 0
+            || height == 0
+            || !start.is_finite()
+            || !stop.is_finite()
+            || start < 0.
+            || start as f32 >= stop as f32
+            || stop > 10_000_000.
+        {
+            return Err("invalid Hook canvas or clock");
+        }
+        let (width, height) = (width as usize, height as usize);
+        let cols = width.div_ceil(TILE_SIZE);
+        let rows = height.div_ceil(TILE_SIZE);
+        let tile_count = cols
+            .checked_mul(rows)
+            .filter(|&n| n <= CAPACITY)
+            .ok_or("hook data texture is full; export a shorter interval")?;
+        Ok(Self {
+            width,
+            height,
+            cols,
+            start,
+            stop,
+            directory: vec![EMPTY; tile_count],
+            tiles: Vec::new(),
+        })
     }
-    let cols = width.div_ceil(size);
-    let rows = height.div_ceil(size);
-    let tile_count = cols
-        .checked_mul(rows)
-        .filter(|&n| n <= CAPACITY - base)
-        .ok_or("hook data texture is full; export a shorter interval")?;
-    // The final directory is allocated for every tile. During ingestion it maps
-    // occupied tiles into dense event buffers without a tree lookup per span.
-    let empty = (-1f32).to_bits();
-    let mut directory = vec![empty; tile_count];
-    let mut tiles = Vec::<(usize, Vec<Event>)>::new();
-    while !input.0.is_empty() {
-        let relocation = input.i32()?;
-        let length = input.u32()? as usize;
-        let mut spans = Reader(input.take(length)?);
-        while !spans.0.is_empty() {
-            let lo = spans.time()? + 0.;
-            let hi = spans.time()? + 0.;
-            if lo < 0. || lo >= hi {
-                return Err("invalid tile interval".into());
+
+    pub(super) fn add(
+        &mut self,
+        [lo, hi]: [f64; 2],
+        order: u32,
+        commands: &[TileCommand],
+    ) -> Result<()> {
+        let (lo, hi) = (lo + 0., hi + 0.);
+        if !lo.is_finite() || !hi.is_finite() || lo < 0. || lo >= hi {
+            return Err("invalid tile interval");
+        }
+        for &TileCommand {
+            tile,
+            record,
+            planes,
+        } in commands
+        {
+            let tile = tile as usize;
+            let slot = self.directory.get_mut(tile).ok_or("tile outside grid")?;
+            if *slot == EMPTY {
+                *slot = self.tiles.len() as u32;
+                self.tiles.push((tile, Vec::new()));
             }
-            let order = spans.i32()?;
-            let draws = spans.u32()?;
-            for _ in 0..draws {
-                let tile = spans.u32()? as usize;
-                if tile >= tile_count {
-                    return Err("tile outside grid".into());
-                }
-                let record = spans
-                    .i32()?
-                    .checked_add(relocation)
-                    .ok_or("invalid draw record")?;
-                let planes = spans.i32()?;
-                if planes < 0 || record < 0 {
-                    return Err("invalid draw record".into());
-                }
-                if directory[tile] == empty {
-                    directory[tile] = tiles.len() as u32;
-                    tiles.push((tile, Vec::new()));
-                }
-                let events = &mut tiles[directory[tile] as usize].1;
+            let events = &mut self.tiles[*slot as usize].1;
+            events.push(Event {
+                time: lo,
+                order: order as i32,
+                record: record as i32,
+                planes: planes as i32,
+            });
+            if hi < self.stop {
                 events.push(Event {
-                    time: lo,
-                    order,
-                    record,
-                    planes,
+                    time: hi,
+                    order: order as i32,
+                    record: -1,
+                    planes: 0,
                 });
-                if hi < stop {
-                    events.push(Event {
-                        time: hi,
-                        order,
-                        record: -1,
-                        planes: 0,
-                    });
-                }
             }
         }
+        Ok(())
     }
-    tiles.sort_unstable_by_key(|(tile, _)| *tile);
-    let mut work = HashMap::<u64, i128, FxBuildHasher>::default();
-    let mut tile_peak = (0, 0., 0);
-    let mut records = Records {
-        base,
-        values: Vec::new(),
-        offsets: Pool::default(),
-    };
-    let mut active = Vec::<Event>::new();
-    let mut track = Vec::new();
-    let mut commands = Vec::new();
-    for (tile, mut events) in tiles {
-        directory[tile] = empty;
-        events.sort_unstable_by(|a, b| {
-            a.time
-                .to_bits()
-                .cmp(&b.time.to_bits())
-                .then(a.order.cmp(&b.order))
-                .then(a.record.cmp(&b.record))
-        });
-        let area = size.min(width - tile % cols * size) as i128
-            * size.min(height - tile / cols * size) as i128;
-        active.clear();
-        track.clear();
-        track.extend_from_slice(&[0, (start as f32).to_bits(), empty]);
-        let mut count = 0i64;
-        for group in events.chunk_by(|a, b| a.time == b.time) {
-            let time = group[0].time;
-            let prev = count;
-            let mut idx = 0;
-            while idx < group.len() {
-                let mut event = group[idx];
-                idx += 1;
-                while idx < group.len() && group[idx].order == event.order {
-                    event = group[idx];
+
+    pub(super) fn finish(self, base: usize) -> IndexResult {
+        let Self {
+            width,
+            height,
+            cols,
+            start,
+            mut directory,
+            mut tiles,
+            ..
+        } = self;
+        if base >= CAPACITY || directory.len() > CAPACITY - base {
+            return Err("hook data texture is full; export a shorter interval".into());
+        }
+        tiles.sort_unstable_by_key(|(tile, _)| *tile);
+        let mut work = HashMap::<u64, i128, FxBuildHasher>::default();
+        let mut tile_peak = (0, 0., 0);
+        let mut records = Records {
+            base,
+            values: Vec::new(),
+            offsets: Pool::default(),
+        };
+        let mut active = Vec::<Event>::new();
+        let mut track = Vec::new();
+        let mut commands = Vec::new();
+        for (tile, mut events) in tiles {
+            directory[tile] = EMPTY;
+            events.sort_unstable_by(|a, b| {
+                a.time
+                    .to_bits()
+                    .cmp(&b.time.to_bits())
+                    .then(a.order.cmp(&b.order))
+                    .then(a.record.cmp(&b.record))
+            });
+            let area = TILE_SIZE.min(width - tile % cols * TILE_SIZE) as i128
+                * TILE_SIZE.min(height - tile / cols * TILE_SIZE) as i128;
+            active.clear();
+            track.clear();
+            track.extend_from_slice(&[0, (start as f32).to_bits(), EMPTY]);
+            let mut count = 0i64;
+            for group in events.chunk_by(|a, b| a.time == b.time) {
+                let time = group[0].time;
+                let prev = count;
+                let mut idx = 0;
+                let mut changed = false;
+                while idx < group.len() {
+                    let mut event = group[idx];
                     idx += 1;
-                }
-                match active.binary_search_by_key(&event.order, |e| e.order) {
-                    Ok(i) => {
-                        count -= i64::from(active[i].planes);
-                        if event.record < 0 {
-                            active.remove(i);
-                        } else {
-                            active[i] = event;
-                        }
+                    while idx < group.len() && group[idx].order == event.order {
+                        event = group[idx];
+                        idx += 1;
                     }
-                    Err(i) if event.record >= 0 => active.insert(i, event),
-                    _ => {}
+                    match active.binary_search_by_key(&event.order, |e| e.order) {
+                        Ok(i) => {
+                            count -= i64::from(active[i].planes);
+                            changed |= active[i].record != event.record;
+                            if event.record < 0 {
+                                active.remove(i);
+                            } else {
+                                active[i] = event;
+                            }
+                        }
+                        Err(i) if event.record >= 0 => {
+                            active.insert(i, event);
+                            changed = true;
+                        }
+                        _ => {}
+                    }
+                    count += i64::from(event.planes);
                 }
-                count += i64::from(event.planes);
+                if count != prev {
+                    // The clock is nonnegative and +0 is normalized on insertion.
+                    *work.entry(time.to_bits()).or_default() += i128::from(count - prev) * area;
+                }
+                if count > tile_peak.0 {
+                    tile_peak = (count, time, tile);
+                }
+                if !changed {
+                    continue;
+                }
+                let addr = if active.is_empty() {
+                    EMPTY
+                } else {
+                    commands.clear();
+                    commands.push((active.len() as f32).to_bits());
+                    commands.extend(active.iter().map(|e| (e.record as f32).to_bits()));
+                    (records.add(&commands)? as f32).to_bits()
+                };
+                if time == start {
+                    *track.last_mut().unwrap() = addr;
+                } else if track.last() != Some(&addr) {
+                    track.extend([(time as f32).to_bits(), addr]);
+                }
             }
-            // Song times are nonnegative; unsigned IEEE bits have time order.
-            if time < 0. {
-                return Err("invalid tile interval".into());
-            }
-            *work.entry(if time == 0. { 0 } else { time.to_bits() }).or_default() +=
-                i128::from(count - prev) * area;
-            if count > tile_peak.0 {
-                tile_peak = (count, time, tile);
-            }
-            let addr = if active.is_empty() {
-                empty
-            } else {
-                commands.clear();
-                commands.push((active.len() as f32).to_bits());
-                commands.extend(active.iter().map(|e| (e.record as f32).to_bits()));
-                (records.add(&commands)? as f32).to_bits()
-            };
-            if time == start {
-                *track.last_mut().unwrap() = addr;
-            } else if track.last() != Some(&addr) {
-                track.extend([(time as f32).to_bits(), addr]);
+            if track.len() > 3 || track[2] != EMPTY {
+                track[0] = (((track.len() - 1) / 2) as f32).to_bits();
+                directory[tile] = (records.add(&track)? as f32).to_bits();
             }
         }
-        if track.len() > 3 || track[2] != empty {
-            track[0] = (((track.len() - 1) / 2) as f32).to_bits();
-            directory[tile] = (records.add(&track)? as f32).to_bits();
+        let mut total = 0;
+        let mut frame_peak = (0, 0.);
+        let mut times: Vec<_> = work.into_iter().collect();
+        times.sort_unstable_by_key(|(time, _)| *time);
+        for (time, delta) in times {
+            total += delta;
+            if total > frame_peak.0 {
+                frame_peak = (total, f64::from_bits(time));
+            }
         }
-    }
-    let mut total = 0;
-    let mut frame_peak = (0, 0.);
-    let mut times: Vec<_> = work.into_iter().collect();
-    times.sort_unstable_by_key(|(time, _)| *time);
-    for (time, delta) in times {
-        total += delta;
-        if total > frame_peak.0 {
-            frame_peak = (total, f64::from_bits(time));
+        // These estimates can flag expensive rendering without predicting a device's frame rate.
+        let reference = (width as i128 * height as i128).min(1920 * 1080) * 128;
+        let (frame_work, frame_time) = frame_peak;
+        let (tile_planes, tile_time, tile) = tile_peak;
+        let mut details = Vec::new();
+        if frame_work > reference {
+            details.push(format!("Estimated frame work peaks at {frame_time:.3}s ({frame_work} versus a reference of {reference})."));
         }
-    }
-    // These estimates can flag expensive rendering without predicting a device's frame rate.
-    let reference = (width as i128 * height as i128).min(1920 * 1080) * 128;
-    let (frame_work, frame_time) = frame_peak;
-    let (tile_planes, tile_time, tile) = tile_peak;
-    let mut details = Vec::new();
-    if frame_work > reference {
-        details.push(format!("Estimated frame work peaks at {frame_time:.3}s ({frame_work} versus a reference of {reference})."));
-    }
-    if tile_planes > 1024 {
-        details.push(format!("Tile {tile} peaks at {tile_time:.3}s ({tile_planes} coverage planes versus a reference of 1024)."));
-    }
-    let advisory = if details.is_empty() {
-        String::new()
-    } else {
-        format!("Hook rendering may be slow. {} Actual performance depends on the renderer and device.", details.join(" "))
-    };
-    let root = records.add(&directory)?;
-    let mut out = Vec::with_capacity((1 + records.values.len()) * 4);
-    out.extend((root as i32).to_le_bytes());
-    for value in records.values {
-        out.extend(value.to_le_bytes());
-    }
-    Ok(SceneIndex { bytes: out, advisory })
-}
-
-
-
-
-pub(super) fn scene_index(
-    groups: &[u8],
-    width: u32,
-    height: u32,
-    offset: u32,
-    start: f64,
-    end: f64,
-) -> IndexResult {
-    if width == 0
-        || height == 0
-        || !start.is_finite()
-        || !end.is_finite()
-        || start < 0.
-        || start as f32 >= end as f32
-        || end > 10_000_000.
-    {
-        Err("invalid Hook canvas or clock".into())
-    } else {
-        index_groups(
-            Reader(groups),
-            IndexSpec {
-                width: width as usize,
-                height: height as usize,
-                size: 64,
-                base: offset as usize,
-                start,
-                stop: end,
-            },
-        )
+        if tile_planes > 1024 {
+            details.push(format!("Tile {tile} peaks at {tile_time:.3}s ({tile_planes} coverage planes versus a reference of 1024)."));
+        }
+        let advisory = if details.is_empty() {
+            String::new()
+        } else {
+            format!("Hook rendering may be slow. {} Actual performance depends on the renderer and device.", details.join(" "))
+        };
+        let root = records.add(&directory)?;
+        Ok(SceneIndex {
+            root,
+            words: records.values,
+            advisory,
+        })
     }
 }
 
