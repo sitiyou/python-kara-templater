@@ -53,7 +53,8 @@ impl Options {
             0
         } else {
             match self.anchor {
-                1 => spare.div_ceil(2),
+                // Start a two-row page in the upper lane, even when it has one line.
+                1 if self.rows > 2 => spare.div_ceil(2),
                 2 if range.len() > 1 => spare,
                 _ => 0,
             }

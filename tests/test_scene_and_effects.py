@@ -673,6 +673,22 @@ def test_opacity_only_transition_uses_simple_motion_without_fixed_strokes():
     assert b"#if 0\nstruct KaraPose" in hook
 
 
+def test_single_line_page_previews_in_the_upper_row_and_stays_centered():
+    source = tuple(
+        LyricSource(text, start, end, text, (LyricUnit(0, len(text), (LyricSegment(start, end),)),))
+        for text, start, end in (("First", 2.0, 3.0), ("Second", 4.0, 7.0), ("Next", 7.4, 8.4))
+    )
+    scene = Scene().add(Track(source=source, rows=2, anchor="center", font="DejaVu Sans", preview=1.35))
+    lines = cast(list[dict[str, Any]], scene.layout()["tracks"])[0]["lines"]
+
+    assert [line["row"] for line in lines] == [0, 1, 0]
+    previous, following = lines[1:]
+    assert following["display"][0] == pytest.approx(7.4 - 1.35)
+    assert following["display"][0] < previous["timing"][1]
+    left, _, width, _ = following["layout"]["bounds"]
+    assert following["position"][0] + left + width / 2 == pytest.approx(scene.width / 2)
+
+
 def test_row_offsets_follow_assigned_rows_and_continuous_bottom_alignment():
     from dataclasses import replace
 
