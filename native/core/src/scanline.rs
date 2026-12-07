@@ -178,155 +178,32 @@ struct SweepAxis {
     left: f64,
     width: f64,
     delay: f64,
-    first: Option<f64>,
-    pixel: f64,
     reverse: bool,
 }
+
 impl SweepAxis {
-    fn sweeps(
-        &self,
-        parts: &[[f64; 4]],
-        releases: &[[f64; 2]],
-    ) -> Vec<[f64; 4]> {
-        let Self {
-            left,
-            width,
-            delay,
-            mut first,
-            pixel,
-            reverse,
-        } = *self;
-        let mut out = Vec::new();
-        if width == 0. {
-            return out;
+    fn sweeps(&self, parts: &[[f64; 4]]) -> Vec<[f64; 4]> {
+        if self.width == 0. {
+            return Vec::new();
         }
-        let x = |f: f64| {
-            if reverse {
-                left + width - width * f
-            } else {
-                left + width * f
-            }
+        let x = |progress| {
+            let progress = if self.reverse { 1. - progress } else { progress };
+            self.left + self.width * progress
         };
-        for &[lo, hi, a, b] in parts {
-            let mut start = lo + delay;
-            let end = hi + delay;
-            let mut from = x(a);
-            let to = x(b);
-            if a == 0. && b == 0. {
-                if first == Some(start) {
-                    first = Some(end);
-                }
-                continue;
-            }
-            let release = || {
-                releases
-                    .iter()
-                    .find(|r| r[0] == end && b == 1.)
-                    .map(|r| [end, r[1], to, to])
-            };
-            if end <= start {
-                if a > 0. || b < 1. {
-                    out.push([end, end, to, to]);
-                    out.extend(release());
-                }
-                continue;
-            }
-            let onset = start;
-            let duration = end - start;
-            let span = to - from;
-            if first == Some(start) && a == 0. {
-                let threshold = (pixel / span.abs()).min(1.);
-                let ticks = (100. * duration * threshold).floor() + 1.;
-                start = end.min(start + ticks / 100.);
-                from += span * (start - onset) / duration;
-            }
-            if start < end {
-                out.push([start, end, from, to]);
-            }
-            out.extend(release());
-        }
-        out
+        parts
+            .iter()
+            .filter(|&&[start, stop, from, to]| start < stop && (from != 0. || to != 0.))
+            .map(|&[start, stop, from, to]| [start + self.delay, stop + self.delay, x(from), x(to)])
+            .collect()
     }
 }
-
-/// Join row-space fronts before glyph clipping or pulse scaling.
-fn join_front(passes: &mut Vec<[f64; 4]>, [end, edge]: [f64; 2], restart_edge: Option<f64>, reverse: bool) {
-    let Some(&[start, stop, from, to]) = passes.first() else {
-        return;
-    };
-    let direction = if reverse { -1. } else { 1. };
-    let edge = if start > end + 1e-9 {
-        let Some(clear) = restart_edge else { return };
-        let clear = direction * (direction * clear).max(direction * edge);
-        if direction * (from - clear) >= 0. {
-            return;
-        }
-        clear
-    } else if start < end - 1e-9 {
-        return;
-    } else {
-        edge
-    };
-    if from == edge {
-        return;
-    }
-    if (from - edge) * direction > 0. {
-        // Bridge whitespace in the first centisecond.
-        if stop > start {
-            let join = (start + 0.01).min(stop);
-            let x = from + (to - from) * ((join - start) / (stop - start));
-            passes[0] = [start, join, edge, x];
-            if join < stop {
-                passes.insert(1, [join, stop, x, to]);
-            }
-        }
-        return;
-    }
-
-    // Tilted glyph bounds overlap. Hold at the old edge until the incoming
-    // path crosses it, even if that takes several reading checkpoints.
-    let mut last = from;
-    for i in 0..passes.len() {
-        let [a, b, x, y] = passes[i];
-        if (x - last) * direction < 0. || (x - edge) * direction >= 0. {
-            break; // A repeated note starts its own sweep.
-        }
-        last = y;
-        if (y - edge) * direction <= 0. {
-            passes[i] = [a, b, edge, edge];
-        } else {
-            let cross = a + (b - a) * ((edge - x) / (y - x));
-            passes[i] = [a, cross, edge, edge];
-            passes.insert(i + 1, [cross, b, edge, y]);
-            break;
-        }
-    }
-}
-
-fn intersect([start, end, from, to]: [f64; 4], left: f64, right: f64) -> Option<[f64; 4]> {
-    let width = to - from;
-    if width == 0. {
-        return (left <= from && from <= right).then_some([start, end, from, to]);
-    }
-    let (a, b) = ((left - from) / width, (right - from) / width);
-    let (lo, hi) = (a.min(b).max(0.), a.max(b).min(1.));
-    (lo < hi).then_some([
-        start + lo * (end - start),
-        start + hi * (end - start),
-        from + lo * width,
-        from + hi * width,
-    ])
-}
-
 
 fn front_paths(
-    own: &[[f64; 4]],
-    neighbors: impl Iterator<Item = [f64; 4]>,
-    [left, right, origin, glyph_x, scale]: [f64; 5],
+    passes: &[[f64; 4]],
+    [_, _, origin, glyph_x, scale]: [f64; 5],
     resume: Option<f64>,
 ) -> Vec<Vec<[f64; 2]>> {
-    let mut movements = own.to_vec();
-    movements.extend(neighbors.filter_map(|s| intersect(s, left, right)));
+    let mut movements = passes.to_vec();
     if let Some(start) = resume {
         movements.retain_mut(|s| {
             if s[1] <= start {
@@ -372,58 +249,4 @@ pub(crate) fn encoded(values: Result<impl IntoIterator<Item = f64>>, size: &mut 
     let bytes: Vec<_> = values.into_iter().flat_map(f64::to_le_bytes).collect();
     *size = bytes.len();
     Box::into_raw(bytes.into_boxed_slice()) as *mut u8
-}
-
-
-
-
-fn releases(mut notes: Vec<[f64; 2]>, complete: Option<f64>) -> (Option<f64>, Vec<[f64; 2]>) {
-    notes.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
-    let Some((&[first, mut end], later)) = notes.split_first() else {
-        return (None, Vec::new());
-    };
-    let mut out = Vec::new();
-    for &[start, stop] in later {
-        if start > end + 1e-9 {
-            out.push([end, start.min(end + 0.01)]);
-        }
-        end = end.max(stop);
-    }
-    if let Some(complete) = complete.filter(|&t| end < t) {
-        out.push([end, complete.min(end + 0.01)]);
-    }
-    (Some(first), out)
-}
-
-
-#[cfg(test)]
-mod tests {
-    use super::join_front;
-
-    #[test]
-    fn tilted_restart_clears_the_band_width_without_filling_the_rest() {
-        for direction in [-1., 1.] {
-            let x = |value: f64| value * direction;
-            let mut passes = vec![[3., 4., x(70.), x(150.)]];
-            join_front(&mut passes, [1., x(90.)], Some(x(110.)), direction < 0.);
-            assert_eq!(passes, [[3., 3.5, x(110.), x(110.)], [3.5, 4., x(110.), x(150.)]]);
-        }
-    }
-
-    #[test]
-    fn hold_spans_reading_checkpoints_and_keeps_the_original_finish_time() {
-        let mut passes = vec![[1., 2., 0., 4.], [2., 3., 4., 12.]];
-        join_front(&mut passes, [1., 8.], None, false);
-        assert_eq!(passes, [[1., 2., 8., 8.], [2., 2.5, 8., 8.], [2.5, 3., 8., 12.]]);
-    }
-
-    #[test]
-    fn repeated_notes_and_new_attacks_after_a_rest_restart_the_band() {
-        let mut passes = vec![[1., 2., 2., 4.], [2., 3., 2., 4.]];
-        join_front(&mut passes, [1., 5.], None, false);
-        assert_eq!(passes, [[1., 2., 5., 5.], [2., 3., 2., 4.]]);
-        let mut after_rest = vec![[4., 5., 3., 8.]];
-        join_front(&mut after_rest, [3., 5.], None, false);
-        assert_eq!(after_rest, [[4., 5., 3., 8.]]);
-    }
 }

@@ -247,45 +247,27 @@ pub(super) fn prepare(
     for (u, clock) in layout.clocks.iter().enumerate() {
         let range = layout.range(u);
         let segments = layout.segments(u);
-        let notes: Vec<_> = segments.iter().map(|(s, _)| [s.3, s.4]).collect();
         let parts = wipe.parts(clock);
-        let mut visible = false;
         while let Some((i, c)) = body.next_if(|(_, c)| c.unit == Some(u)) {
             let axis = Axis::new(wipe, c, &plan.style);
             let rect = geometry.bounds(range, Some(&geometry.cells[i]));
-            visible |= !c.text.trim_matches(crate::ass::whitespace).is_empty();
             glyphs.push(Glyph {
                 unit: u,
                 reading: false,
-                restart_edge: (axis.tilt != 0.).then(|| {
-                    let (reach, _) = axis.ink(c, &plan.style).bounds(
-                        brushes[0][0],
-                        pens[0].1.padding,
-                        transformed,
-                    );
-                    if wipe.reverse {
-                        reach[0].next_down()
-                    } else {
-                        reach[1].next_up()
-                    }
-                }),
                 axis: c
                     .guide_sweep(range, axis.slope, axis.pivot_y, &plan.style)
                     .unwrap_or_else(|| axis.bounds(rect)),
                 delay: 0.,
-                notes: notes.clone(),
                 parts: parts.to_vec(),
             });
             spatial.push((c, &plan.style, axis));
         }
         units.push(Unit {
-            active: visible || parts.iter().any(|p| p[1] > p[0]),
             reading_only: settings.reading_only
                 && segments.iter().all(|(_, r)| r.is_some())
                 && layout.readings.iter().any(|r| {
                     r.unit == u && !r.row.text.trim_matches(crate::ass::whitespace).is_empty()
                 }),
-            end: notes.last().map_or(0., |n| n[1]),
         });
     }
     for reading in &layout.readings {
@@ -301,10 +283,8 @@ pub(super) fn prepare(
             glyphs.push(Glyph {
                 unit: reading.unit,
                 reading: true,
-                restart_edge: None,
                 axis: axis.bounds(rect),
                 delay: 0.,
-                notes: vec![[a, b]],
                 parts: vec![[a, b, 0., 1.]],
             });
             spatial.push((c, &plan.ruby_style, axis));

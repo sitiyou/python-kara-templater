@@ -1,23 +1,19 @@
-//! Resolve a line's shared body front and independent reading fronts once.
-use super::{encoded, front_paths, join_front, releases, Result, SweepAxis};
+//! Resolve each glyph's scanline on its own lyric timing.
+use super::{encoded, front_paths, Result, SweepAxis};
 use serde::Deserialize;
-use std::{collections::BTreeMap, slice};
+use std::slice;
 
 #[derive(Deserialize)]
 pub(crate) struct Glyph {
     pub unit: usize,
     pub reading: bool,
     pub axis: [f64; 2],
-    pub restart_edge: Option<f64>,
     pub delay: f64,
-    pub notes: Vec<[f64; 2]>,
     pub parts: Vec<[f64; 4]>,
 }
 #[derive(Deserialize)]
 pub(crate) struct Unit {
-    pub active: bool,
     pub reading_only: bool,
-    pub end: f64,
 }
 #[derive(Deserialize)]
 pub(crate) struct Input {
@@ -26,107 +22,28 @@ pub(crate) struct Input {
     pub units: Vec<Unit>,
     pub glyphs: Vec<Glyph>,
 }
-#[derive(Default)]
-struct Group {
-    notes: Vec<[f64; 2]>,
-    finish: Option<f64>,
-    first: Option<f64>,
-    releases: Vec<[f64; 2]>,
-    edges: BTreeMap<usize, [usize; 2]>,
-}
-struct Front {
-    group: Option<usize>,
-    slot: usize,
-    hidden: bool,
-    passes: Vec<[f64; 4]>,
-}
 pub(crate) struct Row {
-    groups: BTreeMap<Option<usize>, Group>,
-    glyphs: Vec<Front>,
+    glyphs: Vec<Vec<[f64; 4]>>,
     transformed: bool,
 }
 impl Input {
     pub(crate) fn plan(self) -> Result<Row> {
-        let mut groups: BTreeMap<Option<usize>, Group> = BTreeMap::new();
-        for g in &self.glyphs {
-            let unit = self.units.get(g.unit).ok_or("invalid scanline unit")?;
-            let group = groups.entry(g.reading.then_some(g.unit)).or_default();
-            group.notes.extend(
-                g.notes
-                    .iter()
-                    .filter(|n| n[1] > n[0])
-                    .map(|n| n.map(|t| t + g.delay)),
-            );
-            if g.reading {
-                group.finish = Some(unit.end + g.delay);
+        let mut glyphs = Vec::with_capacity(self.glyphs.len());
+        for glyph in self.glyphs {
+            let unit = self.units.get(glyph.unit).ok_or("invalid scanline unit")?;
+            if unit.reading_only && !glyph.reading {
+                glyphs.push(Vec::new());
+                continue;
             }
-        }
-        for group in groups.values_mut() {
-            (group.first, group.releases) =
-                releases(std::mem::take(&mut group.notes), group.finish);
-        }
-        let mut glyphs: Vec<Front> = Vec::with_capacity(self.glyphs.len());
-        for (index, glyph) in self.glyphs.iter().enumerate() {
-            let group_id = glyph.reading.then_some(glyph.unit);
-            let group = groups.get_mut(&group_id).unwrap();
-            let slot = if glyph.reading { index } else { glyph.unit };
-            let (first, holds) = if glyph.reading && self.transformed {
-                (glyph.parts.first().map(|p| p[0] + glyph.delay), &[][..])
-            } else {
-                (group.first, group.releases.as_slice())
-            };
             let axis = SweepAxis {
                 left: glyph.axis[0],
                 width: glyph.axis[1],
                 delay: glyph.delay,
-                first,
-                pixel: if glyph.reading { 0. } else { 0.5 },
                 reverse: self.reverse,
             };
-            let passes = axis.sweeps(&glyph.parts, holds);
-            group.edges.entry(slot).or_insert([index, index])[1] = index;
-            glyphs.push(Front {
-                group: group_id,
-                slot,
-                hidden: !glyph.reading && self.units[glyph.unit].reading_only,
-                passes,
-            });
-        }
-        if let Some(body) = groups.get(&None) {
-            // Traverse the body in sweep direction, including RTL layouts and
-            // reversed timing. A tilted band must also clear the old ink after a rest.
-            let mut units: Vec<_> = body
-                .edges
-                .iter()
-                .filter(|(unit, _)| self.units[**unit].active)
-                .collect();
-            let center = |edge: &[usize; 2]| {
-                let [x, w] = self.glyphs[edge[0]].axis;
-                x + w / 2.
-            };
-            units.sort_by(|(_, a), (_, b)| center(a).total_cmp(&center(b)));
-            if self.reverse {
-                units.reverse();
-            }
-            for pair in units.windows(2) {
-                let [(prev, before), (next, after)] = [pair[0], pair[1]];
-                let outgoing = before[usize::from(prev < next)];
-                if let Some(&[_, end, _, edge]) = glyphs[outgoing].passes.last() {
-                    for glyph in &mut glyphs[after[0]..=after[1]] {
-                        if glyph.group.is_none() && glyph.slot == *next {
-                            join_front(
-                                &mut glyph.passes,
-                                [end, edge],
-                                self.glyphs[outgoing].restart_edge,
-                                self.reverse,
-                            );
-                        }
-                    }
-                }
-            }
+            glyphs.push(axis.sweeps(&glyph.parts));
         }
         Ok(Row {
-            groups,
             glyphs,
             transformed: self.transformed,
         })
@@ -139,26 +56,14 @@ impl Row {
         geometry: [f64; 5],
         resume: Option<f64>,
     ) -> Result<Vec<Vec<[f64; 2]>>> {
-        let g = self.glyphs.get(index).ok_or("invalid scanline glyph")?;
+        let passes = self.glyphs.get(index).ok_or("invalid scanline glyph")?;
         if geometry[4] == 0.
             || geometry.iter().any(|v| !v.is_finite())
             || resume.is_some_and(|v| !v.is_finite())
         {
             return Err("invalid scanline path geometry");
         }
-        let neighbors = self.groups[&g.group]
-            .edges
-            .iter()
-            .filter(|(slot, _)| **slot != g.slot && !(g.group.is_some() && self.transformed))
-            .map(|(&slot, edge)| &self.glyphs[edge[usize::from(slot < g.slot)]])
-            .filter(|n| !n.hidden)
-            .flat_map(|n| n.passes.iter().copied());
-        Ok(front_paths(
-            if g.hidden { &[] } else { &g.passes },
-            neighbors,
-            geometry,
-            resume,
-        ))
+        Ok(front_paths(passes, geometry, resume))
     }
     pub(crate) fn bands(
         &self,
@@ -298,13 +203,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn overlapping_body_bounds_hold_the_front_until_the_next_note_catches_up() {
+    fn overlapping_glyphs_sweep_only_on_their_own_note() {
         for reverse in [false, true] {
             let units = (0..2)
-                .map(|i| Unit {
-                    active: true,
+                .map(|_| Unit {
                     reading_only: false,
-                    end: f64::from(i + 1),
                 })
                 .collect();
             let glyphs = (0..2)
@@ -315,9 +218,7 @@ mod tests {
                         unit,
                         reading: false,
                         axis: [x, 100.],
-                        restart_edge: None,
                         delay: 0.,
-                        notes: vec![[start, start + 1.]],
                         parts: vec![[start, start + 1., 0., 1.]],
                     }
                 })
@@ -330,12 +231,26 @@ mod tests {
             }
             .plan()
             .unwrap();
-            let edge = if reverse { 75. } else { 100. };
-            let end = if reverse { 0. } else { 175. };
+            let geometry = [-10., 185., 0., 0., 1.];
+            let (first, handoff, next, end) = if reverse {
+                (175., 75., 100., 0.)
+            } else {
+                (0., 100., 75., 175.)
+            };
             assert_eq!(
-                row.glyphs[1].passes,
-                [[1., 1.25, edge, edge], [1.25, 2., edge, end]]
+                row.paths(0, geometry, None).unwrap(),
+                [vec![[0., first], [1., handoff]]]
             );
+            assert_eq!(
+                row.paths(1, geometry, None).unwrap(),
+                [vec![[1., next], [2., end]]]
+            );
+
+            let pulse = [0., 1., 1., 0.1, 0.1, 1.15];
+            let (_, bands) = row.bands(1, geometry, None, 14., &pulse).unwrap();
+            let peak = bands[0].iter().find(|key| key[0] == 1.1).unwrap();
+            assert!((peak[1] - (next + (end - next) * 0.1)).abs() < 1e-8);
+            assert!((peak[2] - 1. / 1.15).abs() < 1e-8);
         }
     }
 }

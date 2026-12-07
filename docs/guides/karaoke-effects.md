@@ -44,6 +44,9 @@ Keep the outline and size hierarchy consistent across verses. A different sung c
 | Bounce at pickup | Add `pulse="utopia"` or `"zoom"` |
 | Luminous band | Add `scanline=Scanline(...)` to the wipe |
 
+The scanline lights the glyphs of the current timed unit. It starts at that
+unit's onset, including when the glyph pulses. Ruby follows its own timing.
+
 ## Entry and exit transitions
 
 ```python

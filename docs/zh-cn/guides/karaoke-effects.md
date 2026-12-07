@@ -44,6 +44,8 @@ harmony = replace(lead, size=36, anchor="top",
 | 起音弹动 | 添加 `pulse="utopia"` 或 `"zoom"` |
 | 前沿发光带 | 为走字高亮添加 `scanline=Scanline(...)` |
 
+扫描线只照亮当前计时单元内的字形，并在起音时与字形的缩放同步开始。注音沿用各自的时间轴。
+
 ## 入场与退场过渡
 
 ```python
