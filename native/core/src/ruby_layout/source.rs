@@ -9,8 +9,9 @@ use crate::{
     font::{lyric_clusters, Font},
     lyrics, unit_timing,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 fn default_lyric_size() -> f64 {
@@ -78,6 +79,8 @@ pub(crate) struct Request {
     allow_biting: bool,
     #[serde(default)]
     reading_wipes: bool,
+    #[serde(default)]
+    note_wipes: bool,
     reverse_wipe: Option<bool>,
     #[serde(default)]
     reverse_timing: bool,
@@ -101,18 +104,14 @@ impl Request {
     }
 }
 
-#[derive(Serialize)]
 pub(crate) struct PlacedCell {
-    #[serde(skip)]
     pub(crate) baseline_pivot: [f64; 2],
-    #[serde(skip)]
     pub(crate) guide: Option<Rc<Vec<Contour>>>,
     pub text: String,
     pub position: [f64; 2],
     pub rotation: f64,
     pub italic: bool,
     pub unit: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub timing: Option<[f64; 2]>,
     pub(crate) start: usize,
     pub(crate) end: usize,
@@ -120,14 +119,21 @@ pub(crate) struct PlacedCell {
     pub(crate) ink: Option<Rect>,
     border: f64,
     pub(crate) baseline: f64,
-    #[serde(skip)]
     pub(crate) font_advance: Option<f64>,
-    #[serde(skip)]
     pub(crate) slot: usize,
     gap: f64,
     pub(crate) em: f64,
 }
 impl PlacedCell {
+    pub(crate) fn glyph_local_center(&self, style: &Style) -> [f64; 2] {
+        let [x, y, w, h] = self.bounds;
+        let dx = x + w / 2. - self.position[0];
+        let dy = y + h / 2. - self.position[1];
+        let [sx, sy] = self.scale(style);
+        let (sin, cos) = self.rotation.to_radians().sin_cos();
+        [(cos * dx + sin * dy) / sx, (cos * dy - sin * dx) / sy]
+    }
+
     pub(crate) fn local_center(&self, style: &Style) -> [f64; 2] {
         let [x, _, w, h] = self.bounds;
         [
@@ -159,22 +165,16 @@ impl PlacedCell {
         }
     }
 }
-#[derive(Serialize)]
 pub(crate) struct PlacedRow {
     pub cells: Vec<PlacedCell>,
     pub bounds: Rect,
     pub(crate) text: String,
 }
-#[derive(Serialize)]
 pub(crate) struct PlacedReading {
     pub unit: usize,
     pub segment: usize,
-    source: [usize; 2],
-    #[serde(flatten)]
     pub row: PlacedRow,
 }
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 pub(crate) struct EventLayout {
     pub bounds: Rect,
     pub row_metrics: [f64; 4],
@@ -183,7 +183,7 @@ pub(crate) struct EventLayout {
     pub readings: Vec<PlacedReading>,
     pub clocks: Vec<Clock>,
     pub(crate) projection: lyrics::Body,
-    pub cues: Value,
+    pub(crate) color_channels: BTreeMap<usize, u8>,
 }
 impl PlacedRow {
     pub(crate) fn measured(&self) -> Vec<crate::text_bounds::Cell> {
@@ -431,7 +431,6 @@ impl SourceRow {
 struct SourceReading {
     row: SourceRow,
     segment: usize,
-    source: [usize; 2],
     clock: Vec<[f64; 2]>,
 }
 fn vertical_cells(source: &SourceRow, row: &Row) -> Vec<crate::vertical::Cell> {
@@ -562,23 +561,12 @@ fn project(
         .iter()
         .map(|t| (t[0].as_u64().unwrap() as usize, t[2].as_f64().unwrap()))
         .collect();
-    let cues: Vec<_> = bound["cues"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| {
-            (
-                c[0].as_str().unwrap().to_owned(),
-                c[2].as_u64().unwrap() as usize,
-            )
-        })
-        .collect();
     request.validate_interval()?;
     if chars.iter().any(|c| matches!(c, '\r' | '\n')) {
         return Err("multiline lyric layout is not yet supported".into());
     }
     let spans = lyrics::resolve(&tags, chars.len(), request.start)?;
-    let projected = lyrics::project(&chars, &spans, &cues, &request.record.to_string(), true)?;
+    let projected = lyrics::project(&chars, &spans, &request.record.to_string(), true)?;
     let body_text = projected
         .slices
         .iter()
@@ -603,7 +591,7 @@ fn project(
             readings,
             projection: projected,
             repeat: Vec::new(),
-            cues: bound["cues"].clone(),
+            color_channels: BTreeMap::new(),
         },
     )
 }
@@ -613,10 +601,10 @@ struct Projected {
     readings: Vec<Vec<Option<String>>>,
     projection: lyrics::Body,
     repeat: Vec<bool>,
-    cues: Value,
+    color_channels: BTreeMap<usize, u8>,
 }
 impl Projected {
-    fn reverse_timing(&mut self) {
+    fn reverse_timing(&mut self) -> Result<(), &'static str> {
         let units: Vec<_> = self
             .projection
             .units
@@ -643,6 +631,13 @@ impl Projected {
             .zip(unit_timing::reverse(&units))
         {
             if segments.len() != windows.len() {
+                if segments.windows(2).any(|pair| {
+                    self.color_channels.get(&pair[0].0 .0) != self.color_channels.get(&pair[1].0 .0)
+                }) {
+                    return Err(
+                        "cannot combine different lyric color channels when reversing timing",
+                    );
+                }
                 let stop = segments.last().unwrap().0 .2;
                 segments.truncate(1);
                 segments[0].0 .2 = stop;
@@ -654,6 +649,7 @@ impl Projected {
                 labels.push(None);
             }
         }
+        Ok(())
     }
 }
 fn measure(
@@ -663,14 +659,14 @@ fn measure(
     mut input: Projected,
 ) -> Result<EventLayout, String> {
     if request.reverse_timing {
-        input.reverse_timing();
+        input.reverse_timing()?;
     }
     let Projected {
         body_text,
         readings: labels,
         projection: projected,
         repeat,
-        cues,
+        color_channels,
     } = input;
     if request.style.border < 0. || request.ruby_style.as_ref().is_some_and(|s| s.border < 0.) {
         return Err("negative primary border".into());
@@ -732,7 +728,6 @@ fn measure(
             source_readings.push(SourceReading {
                 row,
                 segment: si,
-                source: [a, b],
                 clock,
             });
         }
@@ -742,7 +737,11 @@ fn measure(
             join: join.unwrap_or(false),
             spill,
         });
-        clocks.push(Clock::new(&notes, repeat.get(ui).copied().unwrap_or(false)));
+        clocks.push(Clock::new(
+            &notes,
+            repeat.get(ui).copied().unwrap_or(false),
+            request.note_wipes,
+        ));
     }
     let rtl = request.options.right_to_left && !request.vertical;
     let mut geometry = Layout {
@@ -793,7 +792,6 @@ fn measure(
             PlacedReading {
                 unit: r.unit,
                 segment: s.segment,
-                source: s.source,
                 row,
             }
         })
@@ -813,8 +811,8 @@ fn measure(
         body,
         readings,
         projection: projected,
+        color_channels,
         clocks,
-        cues,
     };
     event.reading_wipes(&request)?;
     Ok(event)

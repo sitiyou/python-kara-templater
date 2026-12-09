@@ -1,6 +1,6 @@
 # Overview
 
-`kara-templater` takes timed lyrics — typically an ASS file with `\k` syllable durations, optional ruby readings, and count-in markers — and turns them into animated karaoke overlays using Python. The native renderer and its WebAssembly build share OpenType shaping, glyph outlines, lyric placement and Hook compilation. The JavaScript wrapper accepts timed lyrics with font bytes or a portable scene saved from Python. [Compile in a browser](output/hook.md#compile-in-a-browser)
+`kara-templater` turns timed lyrics into animated karaoke overlays using Python. Import an ASS file with `\k` syllable durations and optional ruby readings, then configure layout, animation, and count-ins on tracks. The native renderer and its WebAssembly build share OpenType shaping, glyph outlines, lyric placement and Hook compilation. The JavaScript wrapper accepts timed lyrics with font bytes or a portable scene saved from Python. [Compile in a browser](output/hook.md#compile-in-a-browser)
 
 ## How a template fits together
 

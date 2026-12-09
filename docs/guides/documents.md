@@ -46,6 +46,10 @@ song = Document.from_lyrics([line], width=640, height=360)
 
 `LyricUnit(start, end, ...)` selects a half-open range of Unicode code points in the body text. Each segment uses absolute song seconds. This preserves timing between ASS centiseconds and lets you give a single character several readings. Pass the document or a sequence of sources to `Track(source=...)`.
 
+Use chapter labels from the timed source for layout and count-ins. For a recording that needs different chapter boundaries, use `song.with_chapter_starts({"line-1": "verse", "line-20": "chorus"})`. Each chapter begins at the named line and continues until the next listed line in source order. The copy retains the original lyrics, note timing and readings.
+
+Use `Document.from_lyrics(..., channel_colors={...})` to attach a palette keyed by colour channel ID. Read it as `song.channel_colors` in your template and apply the colours explicitly, for example through `ChannelStyle`. The palette is template metadata; adding it alone does not change the rendered colours.
+
 ### Rests, continuations and ranges
 
 The timing tags `\k`, `\K`, `\kf` and `\ko` supply a duration in centiseconds. Use an empty timed chunk for a rest. A continuation `#` extends the preceding body unit. In a structured `LyricUnit`, `repeat=True` restarts the body sweep for each segment.

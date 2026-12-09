@@ -13,7 +13,6 @@ Scene(
     end: float | None = None,
     fps: float = 60.0,
     overlay: bool = False,
-    reconcile_tracks: bool = True,
 )
 ```
 
@@ -24,14 +23,14 @@ Scene(
 - `Scene.export(self, path: 'str | Path', *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = (), max_bytes: 'int | None' = None) -> 'Path'` — Compile and write this Scene to a `.hook` file.
 - `Scene.export_portable(self, *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = (), max_bytes: 'int | None' = None) -> 'tuple[dict[str, object], list[FontSource]]'` — Serialize this Scene and resolve all desktop fonts into portable `FontSource`s.
 - `Scene.export_resources(self, directory: 'str | Path', *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'Path'` — Export shader, textures, and metadata to a new directory for preview/debugging.
-- `Scene.layout(self, *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'dict[str, object]'` — Measure the top-level Track objects in this scene.
+- `Scene.layout(self, *, include_syllables: 'bool' = False, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'kara_templater.LayoutReport'` — Inspect all lyric tracks in painter order, including tracks inside groups.
 - `Scene.material_inputs(self) -> 'dict[str, float | Color | tuple[float, float] | tuple[float, float, float]]'` — Collect all declared live `PaintInput` defaults referenced in this Scene.
-- `Scene.measure(self, track: 'Track', spans: 'Mapping[str, LyricSpan]', *, target: "Literal['both', 'body', 'ruby']" = 'both', fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'dict[str, MeasuredSpan]'` — Measure named selections in one layout pass across the scene's top-level tracks.
-- `Scene.morph_lines(self, outgoing: 'str', incoming: 'str') -> 'Self'` — Morph between two lyric line IDs in their measured display gap.
+- `Scene.measure(self, track: 'Track | str', spans: 'Mapping[str, LyricSpan]', *, target: "Literal['both', 'body', 'ruby']" = 'both', include_spacing: 'bool' = False, sweep: "Literal['fill', 'outline'] | None" = None, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'dict[str, kara_templater.MeasuredSpan]'` — Measure selections on a track object or a scene-unique track ID.
+- `Scene.morph_lines(self, outgoing: 'str | kara_templater.LineRef', incoming: 'str | kara_templater.LineRef') -> 'Self'` — Morph between two displayed lyric lines in their measured display gap.
 - `Scene.prepare(self, *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'PreparedScene'` — Snapshot and prepare this Scene for fast multi-window compilation.
 - `Scene.register_material(self, paint: 'ShaderPaint') -> 'Self'` — Register a custom WGSL ShaderPaint program by name.
 - `Scene.register_motion(self, motion: 'ShaderMotion') -> 'Self'` — Register a custom WGSL ShaderMotion program by name.
-- `Scene.register_path(self, name: 'str', path: 'VectorPath') -> 'Self'` — Register a named VectorPath for reuse across PathDraw entries.
+- `Scene.register_path(self, name: 'str', path: 'VectorPath') -> 'Self'` — Register a named VectorPath for reuse in path draws and count-in cues.
 - `Scene.to_portable(self, *, max_bytes: 'int | None' = None) -> 'dict[str, object]'` — Serialize the entire Scene into a single portable_scene dictionary.
 
 ## `PreparedScene`
@@ -46,20 +45,32 @@ Create one with `Scene.prepare()` and close it or use it as a context manager.
 - `PreparedScene.export_hook(self, *, start: 'float | None' = None, end: 'float | None' = None, fps: 'float | None' = None, max_bytes: 'int | None' = None, overlay: 'bool | None' = None) -> 'bytes'` — Compile an independently playable standalone Hook for the given time window.
 - `PreparedScene.export_resources(self, directory: 'str | Path', *, start: 'float | None' = None, end: 'float | None' = None, fps: 'float | None' = None) -> 'Path'` — Write shader, textures, and metadata for this window to a new directory.
 
+## `LineRef`
+
+A displayed instance of a source line on a named track.
+
+```python
+LineRef(
+    track: str,
+    line: str,
+)
+```
+
 ## `LyricAnchor`
 
 Place a group at a selected glyph center in a sibling track.
 
 The group follows the glyph's placement, transitions and bound motion.
 Set detach_at to capture its pose at that scene time and move independently.
-Cell and optional track indices start at zero within the selection and group.
+Cell indices start at zero within the selection. Specify the track ID to
+disambiguate a selection that matches in multiple sibling tracks.
 
 ```python
 LyricAnchor(
     span: LyricSpan,
     target: Literal['body', 'ruby'] = 'body',
     cell: int = 0,
-    track: int | None = None,
+    track: str | None = None,
     detach_at: float | None = None,
 )
 ```
@@ -68,14 +79,174 @@ LyricAnchor(
 
 - `LyricAnchor.to_portable(self) -> 'dict[str, object]'`
 
+## `LayoutReport`
+
+Fitted lyric tracks and unresolved cross-track conflicts for a scene.
+
+```python
+LayoutReport(
+    tracks: tuple[LayoutTrack, ...],
+    conflicts: tuple[LayoutConflict, ...],
+)
+```
+
+## `LayoutTrack`
+
+A track in painter order with local measurements and canvas placement.
+
+`transform` maps to the canvas when the enclosing groups have a fixed
+placement. It is None for spatially animated or glyph-anchored groups.
+
+`body_size_hint` estimates a nominal em in local track pixels from the
+selected lines' text bounds and allocated regions, including row spacing and
+margins. It is None if no selected line has a measurable fit.
+
+```python
+LayoutTrack(
+    path: tuple[int, ...],
+    id: str | None,
+    width: int,
+    height: int,
+    transform: LayoutTransform | None,
+    visible: tuple[float, float | None],
+    lines: tuple[MeasuredLine, ...],
+    morphs: tuple[LayoutHandoff, ...],
+    body_size_hint: float | None,
+)
+```
+
+## `LayoutTransform`
+
+An affine transform from a track's base layout to the canvas.
+
+```python
+LayoutTransform(
+    x_axis: Vec2,
+    y_axis: Vec2,
+    translation: Vec2,
+)
+```
+
+### Methods
+
+- `LayoutTransform.point(self, position: 'Vec2') -> 'Vec2'` — Project a point in track layout coordinates to the canvas.
+
+## `LayoutHandoff`
+
+The time window for an automatic morph between two source lines.
+
+```python
+LayoutHandoff(
+    source: str,
+    target: str,
+    window: tuple[float, float],
+)
+```
+
+## `LayoutConflict`
+
+Two lyric instances that require the same space at the same time.
+
+```python
+LayoutConflict(
+    previous: LayoutLineLocation,
+    next: LayoutLineLocation,
+    window: tuple[float, float],
+)
+```
+
+## `LayoutLineLocation`
+
+A line instance identified by its source ID and track in the scene tree.
+
+```python
+LayoutLineLocation(
+    track_path: tuple[int, ...],
+    track: str | None,
+    line: str,
+)
+```
+
+### Properties
+
+- `LayoutLineLocation.ref: LineRef | None` — Return a stable reference when the track has an ID.
+
+## `MeasuredCountIn`
+
+Step boundaries in scene seconds for a measured count-in.
+
+```python
+MeasuredCountIn(
+    id: str,
+    boundaries: tuple[float, ...],
+)
+```
+
+### Properties
+
+- `MeasuredCountIn.steps: tuple[tuple[float, float], ...]` — Return the start and end time of each step.
+
+## `MeasuredCue`
+
+A count-in with measured timing and visual elements.
+
+Position is relative to the lyric origin when attached and in track
+layout coordinates for an independent cue.
+
+```python
+MeasuredCue(
+    id: str,
+    position: Vec2,
+    size: Vec2,
+    lifetime: tuple[float, float],
+    countdown_start: float,
+    inline: bool,
+    attached: bool,
+    border: float,
+    after: Color | None,
+    flash_count: int,
+    parts: tuple[MeasuredCuePart, ...],
+)
+```
+
+## `MeasuredCuePart`
+
+One cue element with bounds relative to the cue and its lifetime in scene seconds.
+
+```python
+MeasuredCuePart(
+    bounds: Rect,
+    lifetime: tuple[float, float],
+    after: bool,
+    kind: Literal['bar', 'icon', 'path', 'label', 'shine'],
+    name: str | None,
+    clip: tuple[MeasuredCueClip, ...],
+)
+```
+
+## `MeasuredCueClip`
+
+A clip key in the cue part's coordinates and elapsed seconds.
+
+A negative extent lets a swept edge start beyond the element.
+
+```python
+MeasuredCueClip(
+    time: float,
+    origin: Vec2,
+    extent: Vec2,
+)
+```
+
 ## `MeasuredGlyph`
 
-One shaped cell, with its canvas geometry and singing interval in seconds.
+One shaped cell in track layout coordinates, with its singing interval in seconds.
 
 ```python
 MeasuredGlyph(
     text: str,
     role: Literal['body', 'ruby'],
+    origin: Vec2,
     bounds: Rect,
     ink: Rect | None,
     baseline: float,
@@ -83,8 +254,52 @@ MeasuredGlyph(
     timing: tuple[float, float],
     body_range: tuple[int, int],
     line: str,
+    sweeps: tuple[SweepTiming, ...] = (),
 )
 ```
+
+### Properties
+
+- `MeasuredGlyph.body_span: LyricSpan` — Select this shaped body cell, or the complete body unit owning this reading.
+
+## `SweepTiming`
+
+The times a sweep front enters, crosses the center of, and clears a body cell.
+
+```python
+SweepTiming(
+    enter: float,
+    center: float,
+    complete: float,
+)
+```
+
+## `MeasuredLine`
+
+The full lyric's geometry, singing interval, and fitted display window.
+
+```python
+MeasuredLine(
+    id: str,
+    chapter: str | None,
+    row: int | None,
+    origin: Vec2,
+    bounds: Rect,
+    em_size: float,
+    timing: tuple[float, float],
+    display: tuple[float, float],
+    count_ins: tuple[MeasuredCountIn, ...],
+    track: str | None,
+    source_timing: tuple[float, float],
+    source_record: int,
+    cues: tuple[MeasuredCue, ...],
+    syllables: tuple[MeasuredSyllable, ...],
+)
+```
+
+### Properties
+
+- `MeasuredLine.ref: LineRef | None` — Return a stable cross-track reference when this line's track has an ID.
 
 ## `MeasuredSpan`
 
@@ -94,14 +309,38 @@ Geometry and clocks of the selected body and reading cells after row placement.
 MeasuredSpan(
     bounds: Rect,
     timing: tuple[float, float],
-    display: tuple[float, float],
     glyphs: tuple[MeasuredGlyph, ...],
+    line: MeasuredLine,
 )
 ```
 
+### Properties
+
+- `MeasuredSpan.body: tuple[MeasuredGlyph, ...]` — Selected body cells in logical order.
+- `MeasuredSpan.display: tuple[float, float]` — Return the selected line's fitted display window in scene seconds.
+- `MeasuredSpan.ruby: tuple[MeasuredGlyph, ...]` — Selected reading cells in lyric unit and segment order.
+
 ### Methods
 
+- `MeasuredSpan.body_ink_bounds(self) -> 'Rect'` — Enclose the selected body ink, excluding readings and cells with no ink.
 - `MeasuredSpan.readings_for(self, cell: 'MeasuredGlyph') -> 'tuple[MeasuredGlyph, ...]'` — Return selected readings whose source unit overlaps this measured body cell.
+
+## `MeasuredSyllable`
+
+A body unit's bounds and note windows, in track pixels and scene seconds.
+
+```python
+MeasuredSyllable(
+    index: int,
+    body_range: tuple[int, int],
+    bounds: Rect,
+    segments: tuple[tuple[float, float], ...],
+)
+```
+
+### Properties
+
+- `MeasuredSyllable.timing: tuple[float, float]` — The envelope of the note windows, including any rests between them.
 
 ## `TextDraw`
 
@@ -140,7 +379,7 @@ Standalone declarative vector path draw (referencing a named VectorPath or inlin
 
 ```python
 PathDraw(
-    shape: str | VectorPath,
+    shape: str | VectorPath | Icon,
     start: float,
     end: float,
     position: Vec2 = Vec2(x=0.0, y=0.0),
@@ -155,7 +394,18 @@ PathDraw(
 
 ### Methods
 
-- `PathDraw.to_portable(self, path_name: 'str') -> 'dict[str, object]'` — Serialize to the native Rust portable_scene wire format.
+- `PathDraw.to_portable(self, path_name: 'str | Icon') -> 'dict[str, object]'` — Serialize to the native Rust portable_scene wire format.
+
+## `Icon`
+
+Built-in count-in artwork drawn independently of a lyric.
+
+```python
+Icon(
+    kind: CueIcon,
+    size: float,
+)
+```
 
 ## `Transform`
 
@@ -208,15 +458,7 @@ Group(
 Compile a Scene or raw portable_scene mapping directly into Hook bytes.
 
 ```python
-def compile_hook(scene: 'Scene | Mapping[str, object]', *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = (), max_bytes: 'int | None' = None) -> 'bytes'
-```
-
-## `layout_tracks`
-
-Measure and lay out one or more lyric tracks together in Rust.
-
-```python
-def layout_tracks(tracks: 'Sequence[Track | Mapping[str, object]]', *, reconcile: 'bool' = True, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'dict[str, object]'
+def compile_hook(scene: 'kara_templater.Scene | Mapping[str, object]', *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = (), max_bytes: 'int | None' = None) -> 'bytes'
 ```
 
 ## `wasm_assets_dir`

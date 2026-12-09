@@ -64,6 +64,14 @@ Rect(
 )
 ```
 
+### Properties
+
+- `Rect.bottom: float` — Bottom edge y coordinate in script pixels.
+- `Rect.center: Vec2` — Center point in script pixels.
+- `Rect.left: float` — Left edge x coordinate in script pixels.
+- `Rect.right: float` — Right edge x coordinate in script pixels.
+- `Rect.top: float` — Top edge y coordinate in script pixels.
+
 ### Methods
 
 - `Rect.to_list(self) -> 'list[float]'` — Return coordinates as a JSON-friendly list of floats.

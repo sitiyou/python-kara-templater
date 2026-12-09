@@ -1,9 +1,39 @@
 //! Draw count-ins, sharing the authored marker's flash and reservation clocks.
-use super::{gradient::Settings, Draw, Role, Shape, Source, TrackLine};
+use super::{gradient::Settings, paint::Brush, Draw, Role, Shape, Source, TrackLine};
 use crate::{
+    clips::WipePath,
     cues::source::{Cue, Symbol},
     portable_scene::{layers::Layer, Motion},
 };
+
+fn shape_draw(shape: Shape, [first, stop]: [f64; 2], [x, y]: [f64; 2], opacity: f64) -> Draw {
+    Draw {
+        _nested: (),
+        lyric_cell: None,
+        wipe_waiting: false,
+        fragment_clip: None,
+        ancestry: Default::default(),
+        layer_refs: None,
+        layer_stack: None,
+        material_refs: None,
+        clip_ref: None,
+        shape_ref: None,
+        clock_start: None,
+        band: None,
+        sweep: None,
+        paint: None,
+        first,
+        stop,
+        transform: [1., 0., 0., 1., x, y],
+        opacity,
+        motion: None,
+        clip: None,
+        gradient: None,
+        materials: Vec::new(),
+        planes: Vec::new(),
+        shape: Some(shape.into()),
+    }
+}
 
 pub(super) fn append(
     line: &TrackLine,
@@ -21,6 +51,11 @@ pub(super) fn append(
     } else {
         cue.position
     };
+    let transition = if cue.attached && !cue.chapter_lead_in {
+        Layer::transitions(line.transitions.line.iter(), [0.; 2], [1.; 2], 0.)
+    } else {
+        None
+    };
     let motion = Layer::cue(
         &cue.releases,
         &cue.flashes,
@@ -28,6 +63,85 @@ pub(super) fn append(
         [1., 1.],
         0.,
     );
+    let layers: Vec<_> = transition.into_iter().chain(motion).collect();
+    if let Some(plan) = &cue.step_wipes {
+        let [dx, dy] = plan.offset;
+        let [first, stop] = cue.lifetime;
+        let mut before = role.base;
+        let mut after = role.after.unwrap_or(before);
+        if face {
+            before.color = cue.before.unwrap_or(before.color);
+            after.color = cue.after.unwrap_or(after.color);
+            if let Some(outline) = cue.outline_color {
+                before.outline_color = outline;
+                after.outline_color = outline;
+            }
+        }
+        for (index, time) in plan.boundaries.windows(2).enumerate() {
+            let draw_at = |brush: Brush| {
+                let mut draw = shape_draw(
+                    Shape {
+                        source: Source::Guide(plan.shape.clone()),
+                        paint: brush.appearance(line.transitions.scale_border).into(),
+                    },
+                    [first, stop],
+                    [x + dx + index as f64 * plan.advance, y + dy],
+                    brush.opacity,
+                );
+                draw.motion = (!layers.is_empty()).then(|| Motion::Layers {
+                    layers: layers.clone(),
+                });
+                draw
+            };
+            let mut input = [
+                first,
+                0.,
+                0.,
+                plan.advance,
+                0.,
+                plan.advance,
+                0.,
+                1.,
+                role.margin,
+                0.,
+                0.02,
+                time[0],
+                time[1],
+                plan.advance,
+            ];
+            if role.blend
+                && before.blur > 0.
+                && before.blur == after.blur
+                && before.border == after.border
+                && (before.color != after.color || before.opacity != after.opacity)
+            {
+                let sigma = before.blur * 2. / 256f64.ln().sqrt();
+                input[8] += 2. * sigma;
+                let front = WipePath::paint_front(&input, 0)?;
+                if let Some(draw) =
+                    super::wipe::glow_mix(draw_at, before, after, front, [1., 0.], 0., sigma)
+                {
+                    draws.push(draw);
+                }
+                continue;
+            }
+            input[8] += plan.feather;
+            input[9] = plan.feather;
+            let wipe = WipePath::new(&input, 0)?;
+            for (waiting, brush) in [(true, before), (false, after)] {
+                if brush.opacity == 0. {
+                    continue;
+                }
+                let mut draw = draw_at(brush);
+                draw.clip = Some(wipe.clip(waiting, None).into());
+                if !waiting && plan.feather > 0. && before.opacity > 0. {
+                    draw.sweep = Some(super::wipe::feathered(plan.feather, before, None, None));
+                }
+                draws.push(draw);
+            }
+        }
+        return Ok(());
+    }
     for part in &cue.parts {
         let [px, py, w, h] = part.rect;
         let sung = part.after && role.after.is_some();
@@ -64,16 +178,7 @@ pub(super) fn append(
                 )
             });
         }
-        let mut layers = Vec::new();
-        if cue.attached {
-            layers.extend(Layer::transitions(
-                line.transitions.line.iter(),
-                [0.; 2],
-                [1.; 2],
-                0.,
-            ));
-        }
-        layers.extend(motion.iter().cloned());
+        let mut layers = layers.clone();
         if let Some(fade) = part.fade {
             layers.push(Layer::lamp_exit(part.lifetime[1], fade));
         }
@@ -120,43 +225,19 @@ pub(super) fn append(
                 Source::Disk { disk: *disk }
             }
         };
-        let draw = Draw {
-            _nested: (),
-            lyric_cell: None,
-            fragment_clip: None,
-            local_paint_keys: None,
-            ancestry: Default::default(),
-            layer_refs: None,
-            layer_stack: None,
-            material_refs: None,
-            clip_ref: None,
-            shape_ref: None,
-            clock_start: None,
-            band: None,
-            sweep: None,
-            paint: None,
-            first: part.lifetime[0],
-            stop: part.lifetime[1],
-            transform: [1., 0., 0., 1., x + px, y + py],
-            opacity: brush.opacity,
-            motion: (!layers.is_empty()).then_some(Motion::Layers { layers }),
-            clip: part
-                .clip
-                .clone()
-                .map(crate::clips::Clip::local_keys)
-                .transpose()?
-                .map(Into::into),
-            gradient,
-            materials: Vec::new(),
-            planes: Vec::new(),
-            shape: Some(
-                Shape {
-                    source,
-                    paint: brush.appearance(line.transitions.scale_border).into(),
-                }
-                .into(),
-            ),
+        let shape = Shape {
+            source,
+            paint: brush.appearance(line.transitions.scale_border).into(),
         };
+        let mut draw = shape_draw(shape, part.lifetime, [x + px, y + py], brush.opacity);
+        draw.motion = (!layers.is_empty()).then_some(Motion::Layers { layers });
+        draw.clip = part
+            .clip
+            .clone()
+            .map(crate::clips::Clip::local_keys)
+            .transpose()?
+            .map(Into::into);
+        draw.gradient = gradient;
         draws.push(draw);
     }
     Ok(())

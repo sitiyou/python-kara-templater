@@ -415,7 +415,7 @@ impl Layout {
         let Some(first) = self.body.cells.first() else {
             return [bounds[1], 0., bounds[3], 0.];
         };
-        crate::pages::metrics::horizontal(
+        crate::row_layout::metrics::horizontal(
             [self.body.bounds[1], self.body.bounds[3]],
             [bounds[1], bounds[3]],
             first.baseline,

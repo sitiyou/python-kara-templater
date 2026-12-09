@@ -1,7 +1,6 @@
 //! Interpret timed ASS event markup while retaining the original tokens.
 //! All source and body offsets are Unicode scalar indices.
 use serde_json::{json, Value};
-use std::collections::HashSet;
 
 fn overrides(block: &str) -> Vec<&str> {
     let mut tags = Vec::new();
@@ -24,79 +23,6 @@ fn overrides(block: &str) -> Vec<&str> {
         tags.push(&block[s..]);
     }
     tags
-}
-
-// Cue declarations use POSIX shell word quoting without comments, expansion
-// or execution. Whitespace in a quoted value is part of the identifier.
-fn words(source: &str) -> Result<Vec<String>, String> {
-    let mut fields = Vec::new();
-    let mut word = String::new();
-    let mut started = false;
-    let mut quote = None;
-    let mut chars = source.chars();
-    while let Some(ch) = chars.next() {
-        if quote == Some(ch) {
-            quote = None;
-        } else if ch == '\\' && quote != Some('\'') {
-            let next = chars.next().ok_or("No escaped character")?;
-            if quote == Some('"') && !matches!(next, '"' | '\\') {
-                word.push('\\');
-            }
-            word.push(next);
-        } else if quote.is_none() && matches!(ch, '\'' | '"') {
-            quote = Some(ch);
-        } else if quote.is_none() && matches!(ch, ' ' | '\t' | '\r' | '\n') {
-            if started {
-                fields.push(std::mem::take(&mut word));
-            }
-            started = false;
-            continue;
-        } else {
-            word.push(ch);
-        }
-        started = true;
-    }
-    if quote.is_some() {
-        return Err("No closing quotation".into());
-    }
-    if started {
-        fields.push(word);
-    }
-    Ok(fields)
-}
-
-fn cue(block: &str) -> Result<(String, String, String), String> {
-    let args = words(block)?;
-    if args.len() < 2 || args[0] != "kara:v1" || args[1] != "cue" {
-        return Err("unsupported kara annotation version or kind".into());
-    }
-    let (mut id, mut preset, mut placement) = (None, None, None);
-    for arg in &args[2..] {
-        let slot = arg.split_once('=').and_then(|(k, v)| match k {
-            "id" => id.replace(v),
-            "preset" => preset.replace(v),
-            "placement" => placement.replace(v),
-            _ => Some(""),
-        });
-        if slot.is_some() || !arg.contains('=') {
-            return Err(format!("invalid or duplicate cue parameter: '{arg}'"));
-        }
-    }
-    let placement = placement.unwrap_or("inline");
-    if !matches!(placement, "inline" | "independent") {
-        return Err("cue placement must be inline or independent".into());
-    }
-    let (id, preset) = (id.unwrap_or(""), preset.unwrap_or(""));
-    if id.is_empty() || preset.is_empty() {
-        return Err("cue needs a nonempty id/preset and nonnegative offset".into());
-    }
-    if [id, preset]
-        .iter()
-        .any(|s| s.contains(['{', '}', '\r', '\n', '\\']))
-    {
-        return Err("cue identifiers cannot contain braces, slashes or newlines".into());
-    }
-    Ok((id.into(), preset.into(), placement.into()))
 }
 
 // ASS numeric tags accept Unicode decimal digits, like Python's Unicode
@@ -179,9 +105,7 @@ pub(super) fn read(
     let mut tokens = Vec::new();
     let mut runs = Vec::new();
     let mut timing_tags = Vec::new();
-    let mut cues = Vec::new();
     let mut issues = Vec::new();
-    let mut cue_ids = HashSet::new();
     let mut offset = 0;
     let mut drawing = false;
     for (start, raw, text) in super::ass::tokens(source, soft_break, record)? {
@@ -195,17 +119,6 @@ pub(super) fn read(
             continue;
         }
         let block = &raw[1..raw.len() - 1];
-        if block.starts_with("kara:") {
-            let (id, preset, placement) =
-                cue(block).map_err(|e| format!("record {record}, text offset {start}: {e}"))?;
-            if !cue_ids.insert(id.clone()) {
-                return Err(format!(
-                    "record {record}, text offset {start}: duplicate cue id '{id}'"
-                ));
-            }
-            cues.push((id, preset, offset, placement));
-            continue;
-        }
         for raw_tag in overrides(block) {
             let tag = &raw_tag[1..];
             if tag.starts_with("kt") {
@@ -237,7 +150,7 @@ pub(super) fn read(
         }
     }
     Ok(
-        json!({"tokens":tokens,"runs":runs,"timing":timing_tags,"cues":cues,"issues":issues,"resets":resets}),
+        json!({"tokens":tokens,"runs":runs,"timing":timing_tags,"issues":issues,"resets":resets}),
     )
 }
 

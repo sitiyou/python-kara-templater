@@ -17,6 +17,8 @@ ffmpeg -init_hw_device vulkan=vk -filter_hw_device vk -i video.mp4 \
 
 估算渲染开销较高时，导出会提示开销峰值的时间点，并继续生成 Hook。用目标分辨率和播放设备检查该片段的实际速度。
 
+`Scene(overlay=True)` 让支持透明叠加的合成端以原分辨率只渲染画布上有内容的区域。存在局部占用区域时，Hook 提供 `OVERLAY_*` 参数。使用该区域的合成端需要传入完整画布尺寸。用 `PreparedScene.export_hook(overlay=...)` 可单独设置一个导出窗口。这个导出选项与控制排版的[叠放轨道角色](../guides/tracks.md)相互独立。
+
 ## 在浏览器中编译
 
 先在桌面端保存场景和已解析的字体；字体集合中的字面索引也要保存。以下代码沿用[快速上手](../getting-started.md)中的场景。
@@ -62,6 +64,10 @@ Wasm 绑定会在控制台输出渲染开销警告。将 `{onWarning: displayMes
 
 ### 在 JavaScript 中调整轨道
 
+便携场景 JSON 使用 `schemaVersion: 1`，字段名采用小驼峰写法。用
+`Scene.export_portable()` 保存场景，并用配套的 Wasm 编译。如果在 JavaScript
+中直接构造场景对象，请在顶层写上 `schemaVersion: 1`。
+
 在调用 `exportDraws` 前，可以修改便携轨道的 `layout.track` 排版选项或 `output` 样式。下面用已加载的字面重新导出 Hook。
 
 ```js
@@ -76,7 +82,11 @@ const revised = core.exportDraws(scene, faces);
 
 #### 行位与换行
 
-整轨默认按页排版。使用 `layout.track.policy: "strict"` 可逐行轮换；`"available"` 会从下一行开始寻找空位。两种策略默认一行、使用字体原生宽度。可指定 `rows`、`gap`（行原点间距）、`position`、`offsets` 和 `alignment`。后者接受 `"left"`、`"center"`、`"right"`、`"alternating"` 或逐行对齐数组。
+轨道默认双行交错。用 `layout.track.rows`、`anchor`、`align` 或 `rowStep` 调整行位。设 `resetOnChapter: false` 可跨章节继续交错，设 `centerUnpairedLastLine: false` 可让章尾落单的一句沿用普通对齐。在 `linePlacements` 中，以源唱句 ID 为键，用 `{kind: "row", row, align}` 指定轨内行位，或用 `{kind: "solo", anchor, align, region}` 独立摆放。独立摆放的唱句跳过轨道行位计数。
+
+用 `{kind: "row", startSection: true}` 在指定唱句重启行位交错。`rowContinuity` 仅在段内生效；设 `rowContinuity: {holdUnpairedRows: false}` 可让上一组没有被替换的行在段尾按原定时间退场。
+
+要设置独立扫色，给 `output.wipes` 添加歌词选区 `span`、场景秒起止 `time`、打包颜色 `color` 和 `target`，后者可选 `"fill"` 或 `"outline"`。 [独立扫色](../guides/effects.md#在同一行设置独立扫色)
 
 #### 入场、退场与起音装饰
 
@@ -101,11 +111,16 @@ const revised = core.exportDraws(scene, faces);
 
 用 `layout.track.particles` 在音符开始时生成粒子。例如，`{particles: {kind: "twinkle", size: 0.3, colors: [0xFFCC5500]}}` 在正文字形处绘制星星。`kind` 支持 `ripple`、`note`、`petal`、`snow`、`snow_solid`、`twinkle` 和 `twinkle_classic`。`size` 以字形 em 为单位，默认 0.4。省略 `colors` 使用扫过后的文字颜色。`rate` 可按每秒粒子数覆盖各音符的默认发射数量，涟漪保持固定间隔。入退场也支持 `sparkle`、`ripple`、`note`、`petal`、`snow` 和 `snow_solid`。碎片入场使用 `assemble_in`，退场使用 `dissolve_out`。`layout.track.particles.maxParticles` 限制一行歌词的粒子总数，默认 512。
 
+设 `layout.track.transitions.fit: "preserve"` 可要求完整进退场时长，默认允许缩短。`layout.track.tail` 指定希望延长的留屏时间。`layout.track.particles.reserveLifetime` 会保留音头触发的完整粒子动画时段。
+
 #### 提示图形与计时
 
-在 `layout.track.cues` 中按预设名绑定歌词提示标记。例如，名为 `intro` 的标记可以使用 `{size: 100, track: {bpm: 120, cues: {intro: {type: "bars"}}}}`。`bars`、`volume` 和 `signal` 根据正文字号和速度计算提示的尺寸和时长。结构化歌曲可直接携带 `bpm`，Python 会保留 `Document.bpm`。五种预设统一用 `steps`（默认 3）和 `step_duration_hint`（默认 1 秒）。无 BPM 时直接使用期望秒数，有 BPM 时取最近的二次幂拍长。[导唱计时](../guides/text-and-cues.md)。行内提示会为正文与注音预留空间，设置 `keepSpace: false` 可在提示结束时收回占位。独立提示可用 `position: [x, y]` 指定画布坐标，或用 `lineEdge: "above"`、`"below"` 跟随歌词行。灯号提示 `signal` 可通过 `shape: "star"` 选择形状、`slide: [x, y]` 指定灭灯时的位移。要在每章的第一行自动插入提示，可将 `layout.track.chapterCue` 设为预设名。已有提示或起始前时间不足的行会跳过。设置 `reverseTiming: true` 可按逆序把时间分配给正文，并隐藏该行注音。可通过 `before`、`after` 和 `outlineColor` 指定 0xRRGGBBAA 颜色，其中 AA 为 ASS 透明度。
+在 `layout.track.cues` 中定义预设，再在 `layout.track.lineCues` 中按唱句 ID 绑定。例如 `cues: {bars: {type: "bars"}}` 和 `lineCues: {"verse-1": [{id: "intro", preset: "bars", placement: "inline"}]}`。用 `layout.track.chapterCue: {preset: {type: "wipe"}, placement: "inline"}` 添加章节倒数。章首两种提示并用时，章节倒数接到逐句倒数；只放得下一段时，省略章节倒数。步长、速度、摆位与 `endOffset` 见[导唱计时](../guides/text-and-cues.md)。在预设设置 `keepSpace: false` 可在提示结束时收回行内占位。`signal` 与 `wipe` 都可用 `shape: "custom"` 指定自绘图形，在 `path` 中填写已注册的路径名。可通过 `before`、`after` 和 `outlineColor` 指定 0xRRGGBBAA 颜色，其中 AA 为 ASS 透明度。设置 `reverseTiming: true` 可按逆序把时间分配给正文，并隐藏该行注音。
 
 `type: "text"` 会测量每步的文字，在同一个占位框内居中显示。默认按顺序显示 3、2、1，可通过 `labels` 为每步设置文字。`fontSize` 使用脚本像素，`fonts` 使用轨道正文字体栈的索引。`type: "wipe"` 可对一个或多个图标连续扫色。设置 `progress: "stepped"` 可在每一步的起点切换，或用 `front: [[0, 0], [0.5, 1], [1, 0]]` 指定局部秒数和进度。在相同时间写入两个关键帧可产生跳变。
+
+用 `stepDurationHint` 指定期望的单步时长，单位是秒。用 `type: "stepWipe"` 让已注册的
+`path` 每步画出一笔。
 
 #### 自定义节奏符号
 

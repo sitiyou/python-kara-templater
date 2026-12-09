@@ -1,4 +1,4 @@
-//! Bind measured source markers before track pagination. Positions stay in script pixels.
+//! Schedule and place track count-ins before track pagination.
 use super::{
     columns, reservation, signal, text, wipe, Clock, ClockPlan, Host, Layout, Point, Rect, Slot,
 };
@@ -8,12 +8,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
 #[derive(Clone, Deserialize)]
-#[serde(tag = "type", rename_all = "lowercase")]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 enum Factory {
+    Clock {},
     Bars(columns::Bars),
     Volume(columns::Volume),
     Signal(signal::Signal),
     Wipe(wipe::Wipe),
+    StepWipe(wipe::StepWipe),
     Text(text::Text),
 }
 
@@ -35,12 +37,76 @@ pub(crate) struct Preset {
     #[serde(default = "yes")]
     keep_space: bool,
     before: Option<u32>,
-    #[serde(alias = "color")]
     after: Option<u32>,
     outline_color: Option<u32>,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChapterCue {
+    pub(crate) preset: Preset,
+    placement: CuePlacement,
+    chapters: Option<HashSet<String>>,
+    #[serde(default, rename = "startWithCue")]
+    start_with_cue: bool,
+}
+
+impl ChapterCue {
+    pub(crate) fn applies(&self, chapter: Option<&str>) -> bool {
+        self.chapters
+            .as_ref()
+            .is_none_or(|ids| chapter.is_some_and(|id| ids.contains(id)))
+    }
+
+    pub(crate) fn validate<'a>(
+        &self,
+        chapters: impl Iterator<Item = &'a str>,
+    ) -> Result<(), String> {
+        if let Some(ids) = &self.chapters {
+            let known: HashSet<_> = chapters.collect();
+            if let Some(id) = ids.iter().filter(|id| !known.contains(id.as_str())).min() {
+                return Err(format!("unknown count-in chapter: {id}"));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum CuePlacement {
+    #[default]
+    Inline,
+    Independent,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Marker {
+    pub(crate) id: String,
+    pub(crate) preset: String,
+    #[serde(default)]
+    pub(crate) offset: usize,
+    #[serde(default)]
+    pub(crate) placement: CuePlacement,
+}
+
+impl Marker {
+    pub(crate) fn validate(&self, length: usize) -> Result<(), String> {
+        if self.offset > length {
+            return Err(format!("cue {}: offset outside the lyric body", self.id));
+        }
+        if [&self.id, &self.preset]
+            .iter()
+            .any(|field| field.is_empty() || field.contains(['{', '}', '\\', '\r', '\n']))
+        {
+            return Err("cue ID and preset must be nonempty marker names".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Symbol {
     #[default]
@@ -50,6 +116,22 @@ pub(crate) enum Symbol {
     Label(String, f64, Option<Vec<usize>>),
     Shine([f64; 3], f64),
 }
+
+fn icon_symbol(
+    shape: Option<&str>,
+    path: Option<&str>,
+    paths: &BTreeMap<String, Vec<crate::path::Contour>>,
+) -> Result<Symbol, String> {
+    match (shape.unwrap_or("circle"), path) {
+        ("custom", Some(name)) if paths.contains_key(name) => Ok(Symbol::Path(name.into())),
+        ("custom", Some(name)) => Err(format!("unknown cue path: {name}")),
+        ("custom", None) | (_, Some(_)) => {
+            Err("a custom cue requires its registered path name".into())
+        }
+        (icon, None) => Ok(Symbol::Icon(icon.into())),
+    }
+}
+
 #[derive(Serialize)]
 pub(crate) struct Part {
     pub rect: Rect,
@@ -68,6 +150,10 @@ pub(crate) struct Cue {
     pub position: Point,
     pub size: Point,
     pub attached: bool,
+    #[serde(skip)]
+    pub chapter_lead_in: bool,
+    #[serde(skip)]
+    preview: bool,
     pub inline: bool,
     pub lifetime: Point,
     pub countdown_start: f64,
@@ -83,20 +169,32 @@ pub(crate) struct Cue {
     pub releases: Vec<[f64; 3]>,
     pub shadow_scale: f64,
     ink_center_y: Option<f64>,
+    #[serde(skip)]
+    pub step_wipes: Option<wipe::StepPlan>,
 }
 
-#[derive(Default, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default)]
 pub(crate) struct Binding {
     pub cues: Vec<Cue>,
+    pub clocks: Vec<CountIn>,
     pub glyph_releases: Vec<Vec<[f64; 3]>>,
     pub lyric_width: Option<f64>,
+    pub lyric_entrance: Option<f64>,
 }
+
+#[derive(Serialize)]
+pub(crate) struct CountIn {
+    id: String,
+    boundaries: Vec<f64>,
+}
+
 impl Binding {
     /// Hold each initially visible part at its first state until the countdown starts.
-    pub(crate) fn preview_from(&mut self, display_start: f64) -> bool {
-        let mut changed = false;
+    pub(crate) fn preview_from(&mut self, display_start: f64) {
         for cue in &mut self.cues {
+            if !cue.preview {
+                continue;
+            }
             let previous = cue.lifetime[0];
             let start = display_start.min(cue.countdown_start).max(0.);
             if previous == start {
@@ -111,12 +209,7 @@ impl Binding {
                 }
             }
             cue.lifetime[0] = start;
-            changed = true;
         }
-        changed
-    }
-    pub fn empty(&self) -> bool {
-        self.cues.is_empty()
     }
 }
 
@@ -135,6 +228,7 @@ impl Preset {
         style: &Style,
         fonts: &[&crate::font::Font],
         clock: ClockPlan,
+        paths: &BTreeMap<String, Vec<crate::path::Contour>>,
     ) -> Result<Cue, String> {
         let lifetime = clock.lifetime;
         let mut cue = Cue {
@@ -144,6 +238,8 @@ impl Preset {
             position: self.position,
             size: [0.; 2],
             attached: false,
+            chapter_lead_in: false,
+            preview: true,
             inline: false,
             parts: Vec::new(),
             border: 0.,
@@ -156,8 +252,10 @@ impl Preset {
             outline_color: self.outline_color,
             shadow_scale: 0.,
             ink_center_y: None,
+            step_wipes: None,
         };
         match self.factory.clone() {
+            Factory::Clock {} => unreachable!("timing-only count-in has no drawing"),
             Factory::Bars(mut bars) => {
                 bars.host_size = Some(style.size);
                 bars.steps = clock.steps;
@@ -229,10 +327,7 @@ impl Preset {
                 cue.size = plan.size;
                 cue.border = plan.border;
                 cue.shadow_scale = size / style.size;
-                let icon = signal.shape.as_deref().unwrap_or("circle");
-                if (icon == "custom") != signal.path.is_some() {
-                    return Err("a custom signal requires its registered path name".into());
-                }
+                let symbol = icon_symbol(signal.shape.as_deref(), signal.path.as_deref(), paths)?;
                 for [x, _, end, duration] in plan.lamps {
                     let mut part = |symbol| {
                         cue.parts.push(Part {
@@ -248,10 +343,7 @@ impl Preset {
                             after: true,
                         })
                     };
-                    part(match &signal.path {
-                        Some(name) => Symbol::Path(name.clone()),
-                        None => Symbol::Icon(icon.into()),
-                    });
+                    part(symbol.clone());
                     if let Some(disk) = plan.shine {
                         part(Symbol::Shine(disk, 0.55 * signal.edge_brightness));
                     }
@@ -262,9 +354,10 @@ impl Preset {
                 wipe.host_border = Some(style.border);
                 wipe.steps = clock.steps;
                 wipe.lifetime = lifetime;
-                let plan = wipe.plan(wipe.steps.len() - 1)?;
+                let symbol = icon_symbol(wipe.shape.as_deref(), wipe.path.as_deref(), paths)?;
+                let contours = wipe.path.as_ref().and_then(|name| paths.get(name));
+                let plan = wipe.plan(wipe.steps.len() - 1, contours.map(Vec::as_slice))?;
                 let size = plan.size[1];
-                let icon = wipe.shape.as_deref().unwrap_or("circle");
                 cue.size = plan.size;
                 cue.ink_center_y = Some(plan.ink_center_y);
                 cue.border = plan.borders[0];
@@ -275,13 +368,17 @@ impl Preset {
                         cue.parts.push(Part {
                             rect: [item.x, 0., size, size],
                             lifetime,
-                            symbol: Symbol::Icon(icon.into()),
+                            symbol: symbol.clone(),
                             after: role != 0,
                             fade: None,
                             clip: Some(clip),
                         });
                     }
                 }
+            }
+            Factory::StepWipe(spec) => {
+                cue.size = spec.reserve;
+                cue.step_wipes = Some(spec.plan(clock, paths)?);
             }
             Factory::Volume(mut volume) => {
                 volume.host_size = Some(style.size);
@@ -332,51 +429,128 @@ fn measure(row: &mut PlacedRow) {
     }
 }
 
+pub(crate) struct CueSources<'a> {
+    pub presets: &'a BTreeMap<String, Preset>,
+    pub chapter: Option<&'a ChapterCue>,
+    pub line: &'a [Marker],
+    pub paths: &'a BTreeMap<String, Vec<crate::path::Contour>>,
+}
+
+struct Scheduled<'a> {
+    id: &'a str,
+    preset: &'a Preset,
+    offset: usize,
+    inline: bool,
+    clock: ClockPlan,
+}
+
 pub(crate) fn bind(
     layout: &mut EventLayout,
-    presets: &BTreeMap<String, Preset>,
+    CueSources {
+        presets,
+        chapter,
+        line,
+        paths,
+    }: CueSources<'_>,
     style: &Style,
     [available_from, trigger]: Point,
     bpm: Option<f64>,
     fonts: &[&crate::font::Font],
     [vertical, rtl]: [bool; 2],
 ) -> Result<Binding, String> {
-    if presets.is_empty() {
-        return Ok(Binding::default());
-    }
-    let markers = layout.cues.as_array().ok_or("invalid cue markers")?;
-    if markers.is_empty() {
-        return Ok(Binding::default());
-    }
-    let mut order: Vec<_> = markers.iter().zip(&layout.projection.cues).collect();
-    order.sort_by_key(|(_, offset)| **offset);
+    let plan = |id, preset: &Preset, inline, trigger| {
+        if inline && matches!(preset.factory, Factory::Clock {}) {
+            return Err(format!(
+                "cue {id}: a timing-only count-in has no inline placement"
+            ));
+        }
+        preset
+            .clock
+            .plan(bpm, trigger, available_from)
+            .map_err(|e| format!("cue {id}: {e}"))
+    };
+    let mut sources = Vec::new();
     let mut ids = HashSet::new();
+    for marker in line {
+        marker.validate(layout.projection.size)?;
+        let id = marker.id.as_str();
+        if !ids.insert(id) {
+            return Err(format!("duplicate cue identity {id}"));
+        }
+        let name = &marker.preset;
+        let preset = presets
+            .get(name)
+            .ok_or_else(|| format!("cue {id}: unknown preset {name:?}"))?;
+        let inline = matches!(marker.placement, CuePlacement::Inline);
+        if let Some(clock) = plan(id, preset, inline, trigger)? {
+            sources.push(Scheduled {
+                id,
+                preset,
+                offset: marker.offset,
+                inline,
+                clock,
+            });
+        }
+    }
+    let line_start = sources
+        .iter()
+        .map(|cue| cue.clock.lifetime[0])
+        .min_by(f64::total_cmp);
+    let mut sequential = false;
+    let mut lyric_entrance = None;
+    if let Some(chapter) = chapter {
+        let inline = matches!(chapter.placement, CuePlacement::Inline);
+        let preset = &chapter.preset;
+        if line_start.is_some() && preset.clock.end_offset > 0. {
+            return Err("chapter count-in ends after the line count-in starts".into());
+        }
+        if let Some(clock) = plan("chapter", preset, inline, line_start.unwrap_or(trigger))? {
+            if ids.contains("chapter") {
+                return Err("duplicate cue identity chapter".into());
+            }
+            sequential = line_start.is_some();
+            lyric_entrance = chapter.start_with_cue.then_some(clock.lifetime[0]);
+            sources.insert(
+                0,
+                Scheduled {
+                    id: "chapter",
+                    preset,
+                    offset: 0,
+                    inline,
+                    clock,
+                },
+            );
+        }
+    }
+    if sources.is_empty() {
+        return Ok(Binding::default());
+    }
+    sources.sort_by_key(|cue| cue.offset);
     let mut cues = Vec::new();
+    let mut clocks = Vec::new();
     let mut slots = Vec::new();
     let mut edges = Vec::new();
     let mut inline = Vec::new();
     let mut changes = Vec::new();
-    for (marker, &offset) in order {
-        let id = marker[0].as_str().ok_or("missing cue ID")?;
-        if !ids.insert(id) {
-            return Err(format!("duplicate cue identity {id}"));
-        }
-        let name = marker[1].as_str().ok_or("missing cue preset")?;
-        let preset = presets
-            .get(name)
-            .ok_or_else(|| format!("cue {id}: unknown preset {name:?}"))?;
-        let Some(clock) = preset
-            .clock
-            .plan(bpm, trigger, available_from)
-            .map_err(|e| format!("cue {id}: {e}"))?
-        else {
+    for Scheduled {
+        id,
+        preset,
+        offset,
+        inline: in_flow,
+        clock,
+    } in sources
+    {
+        clocks.push(CountIn {
+            id: id.into(),
+            boundaries: clock.steps.clone(),
+        });
+        if matches!(preset.factory, Factory::Clock {}) {
             continue;
-        };
+        }
         let mut cue = preset
-            .create(id, style, fonts, clock)
+            .create(id, style, fonts, clock, paths)
             .map_err(|e| format!("cue {id}: {e}"))?;
         let gap = preset.gap.unwrap_or(style.size / 8.);
-        let in_flow = marker[3] == "inline";
         let index = cues.len();
         if in_flow {
             inline.push(index);
@@ -385,6 +559,8 @@ pub(crate) fn bind(
         }
         cue.inline = in_flow;
         cue.attached = in_flow || preset.line_edge.is_some();
+        cue.chapter_lead_in = sequential && id == "chapter" && lyric_entrance.is_none();
+        cue.preview = !sequential;
         slots.push(Slot {
             offset,
             size: cue.size,
@@ -407,7 +583,11 @@ pub(crate) fn bind(
         cues.push(cue);
     }
     if cues.is_empty() {
-        return Ok(Binding::default());
+        return Ok(Binding {
+            clocks,
+            lyric_entrance,
+            ..Binding::default()
+        });
     }
     let plan = Layout {
         length: layout.projection.size,
@@ -494,11 +674,16 @@ pub(crate) fn bind(
     layout.row_metrics = if vertical {
         [layout.bounds[1], 0., layout.bounds[3], 0.]
     } else {
-        crate::pages::metrics::reserve(layout.row_metrics, [layout.bounds[1], layout.bounds[3]])
+        crate::row_layout::metrics::reserve(
+            layout.row_metrics,
+            [layout.bounds[1], layout.bounds[3]],
+        )
     };
     Ok(Binding {
         cues,
+        clocks,
         glyph_releases,
         lyric_width,
+        lyric_entrance,
     })
 }

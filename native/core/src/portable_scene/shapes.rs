@@ -301,7 +301,7 @@ impl Shape {
                         &shaped
                     }
                     Source::CuePath { name, size } => {
-                        let unit = paths.get(name).ok_or_else(|| format!("unknown signal path: {name}"))?;
+                        let unit = paths.get(name).ok_or_else(|| format!("unknown cue path: {name}"))?;
                         shaped = crate::path::icon::scale_unit(unit, *size);
                         &shaped
                     }

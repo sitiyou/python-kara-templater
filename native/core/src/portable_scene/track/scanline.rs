@@ -1,5 +1,6 @@
 //! Paint a traveling band across body and reading glyphs in script pixels.
 use super::{
+    local_wipes,
     wipe::{Geometry, Wipe},
     Draw, Error, Rim, TrackLayout, TrackLine,
 };
@@ -13,7 +14,7 @@ use crate::{
 use serde::Deserialize;
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Settings {
     color: u32,
     width: Option<Parameter>,
@@ -115,6 +116,8 @@ impl Bands {
                 brush.shadow = [0.; 2];
                 if strength != 1. {
                     let mut draw = role.draw(c, line, display, brush);
+                    // This overlay uses the waiting brush and has no wipe clip of its own.
+                    draw.wipe_waiting = true;
                     draw.materials.push(
                         Clip::scanline(keys, display[0], g.axis, g.rows, g.style, self.color, true)
                             .into(),
@@ -198,6 +201,7 @@ pub(super) fn prepare(
     plan: &TrackLayout,
     rims: [Option<Rim>; 2],
     feathers: [f64; 2],
+    bindings: &local_wipes::Bindings,
 ) -> Result<Bands, Error> {
     let ratio = f64::from(plan.height) / 1080.;
     let brush = |style: &Style| -> Result<[f64; 3], Error> {
@@ -239,6 +243,12 @@ pub(super) fn prepare(
     });
     let layout = &line.layout;
     let geometry = Geometry::new(&layout.body, plan);
+    let local = |c: &PlacedCell| bindings.get(line.record, c.slot);
+    let fill = |c: &PlacedCell| local(c).and_then(|s| s.fill.as_ref());
+    let fill_axis = |s: &local_wipes::Sweep| {
+        let [x, _, width, _] = geometry.bounds(s.range, None);
+        [x, width]
+    };
     let mut units = Vec::with_capacity(layout.clocks.len());
     let mut glyphs = Vec::new();
     let mut spatial = Vec::new();
@@ -251,14 +261,19 @@ pub(super) fn prepare(
         while let Some((i, c)) = body.next_if(|(_, c)| c.unit == Some(u)) {
             let axis = Axis::new(wipe, c, &plan.style);
             let rect = geometry.bounds(range, Some(&geometry.cells[i]));
+            let independent = fill(c);
             glyphs.push(Glyph {
                 unit: u,
                 reading: false,
-                axis: c
-                    .guide_sweep(range, axis.slope, axis.pivot_y, &plan.style)
-                    .unwrap_or_else(|| axis.bounds(rect)),
+                axis: independent.map_or_else(
+                    || {
+                        c.guide_sweep(range, axis.slope, axis.pivot_y, &plan.style)
+                            .unwrap_or_else(|| axis.bounds(rect))
+                    },
+                    fill_axis,
+                ),
                 delay: 0.,
-                parts: parts.to_vec(),
+                parts: independent.map_or(parts, |s| &s.parts).to_vec(),
             });
             spatial.push((c, &plan.style, axis));
         }
@@ -280,12 +295,13 @@ pub(super) fn prepare(
                 rect[2] = c.font_advance.unwrap_or(c.bounds[2]);
             }
             let [a, b] = c.timing.unwrap();
+            let independent = fill(c);
             glyphs.push(Glyph {
                 unit: reading.unit,
                 reading: true,
-                axis: axis.bounds(rect),
+                axis: independent.map_or_else(|| axis.bounds(rect), fill_axis),
                 delay: 0.,
-                parts: vec![[a, b, 0., 1.]],
+                parts: independent.map_or_else(|| vec![[a, b, 0., 1.]], |s| s.parts.to_vec()),
             });
             spatial.push((c, &plan.ruby_style, axis));
         }
@@ -327,7 +343,11 @@ pub(super) fn prepare(
             let start = pulse.start - pulse.progress[0] * duration;
             let peak = pulse.parameters[3];
             pulses.extend([
-                0.,
+                if matches!(pulse.rate, crate::timeline::Rate::Smooth) {
+                    2.
+                } else {
+                    0.
+                },
                 start,
                 duration,
                 duration * peak,
@@ -344,7 +364,8 @@ pub(super) fn prepare(
         )?;
         let layers = paint.layers(*pen, transformed, keys_disjoint);
         let face = layers.last().unwrap();
-        let overlay = !face.paired;
+        let independent = local(c).is_some();
+        let overlay = independent || !face.paired;
         let rows = if !transformed && face.paired {
             [-65536., 65536.]
         } else {
@@ -356,7 +377,7 @@ pub(super) fn prepare(
             axis: [axis.slope, axis.slope * axis.pivot_y],
             rows,
             overlay,
-            hard_rim: softness == 0. && layers[0].rim,
+            hard_rim: !independent && softness == 0. && layers[0].rim,
             pen: pen.replacement.unwrap_or(style.border),
             pivot_y: axis.pivot_y,
         });

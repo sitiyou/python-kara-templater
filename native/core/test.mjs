@@ -27,34 +27,65 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\k50}Hel{\\k50}lo {\\k100}World
 `;
   const doc = core.parseAssDocument(ass);
-  assert.ok(doc && typeof doc === "object");
+  assert.equal(doc.meta.res_x, 1280);
+  const columns = core.parseAssDocument(
+    "[Events]\nFormat: Start, End, 2, 1, Text\nDialogue: 0:00:01.00,0:00:02.00,A,B,Hello\n"
+  ).records.find(record => Array.isArray(record));
+  assert.deepEqual(columns[1].map(([name]) => name), ["Start", "End", "2", "1", "Text"]);
 
-  // 2. Track layout
-  const layout = core.layoutTracks(
-    [{ source: ass, layout: { size: 48, border: 2 }, fonts: [0] }],
-    [face]
-  );
+  // 2. Inspect and compile the same scene, with its end inferred from the lyrics.
+  const grouped = {
+    schemaVersion: 1,
+    width: 1280,
+    height: 720,
+    draws: [{ group: { draws: [{ track: { id: "vocals", source: ass, layout: { size: 48, border: 2 }, fonts: [0] } }] } }],
+  };
+  const layout = core.layoutScene(grouped, [face]);
+  assert.deepEqual(layout.tracks[0].path, [0, 0]);
+  assert.equal(layout.tracks[0].id, "vocals");
+  assert.ok(layout.tracks[0].bodySizeHint > 0);
   assert.equal(layout.tracks.length, 1);
   assert.equal(layout.tracks[0].lines.length, 1);
   assert.equal(layout.conflicts.length, 0);
-
-  // 3. Direct exportTrack -> Hook bytes
-  const trackHook = core.exportTrack(
-    {
-      source: ass,
-      layout: { size: 48, border: 2 },
-      output: {
-        color: 0xffffff00,
-        outlineColor: 0x00000000,
-        highlight: { type: "wipe", color: 0xffcc0000, reverse: true },
-      },
-    },
-    [face]
+  assert.equal(layout.tracks[0].lines[0].syllables, undefined);
+  const [measured] = core.layoutScene(grouped, [face], { includeSyllables: true }).tracks[0].lines;
+  assert.deepEqual(measured.syllables.map(syllable => syllable.segments), [
+    [[1, 1.5]], [[1.5, 2]], [[2, 3]],
+  ]);
+  const duplicate = { ...grouped, draws: [...grouped.draws, ...grouped.draws] };
+  assert.throws(() => core.layoutScene(duplicate, [face]), /duplicate track ID: "vocals"/);
+  assert.throws(() => core.exportDraws(duplicate, [face]), /duplicate track ID: "vocals"/);
+  const echo = { ...grouped.draws[0].group.draws[0].track, id: "echo" };
+  const crossGroup = {
+    ...grouped,
+    draws: [
+      { group: { stop: 2.25, draws: grouped.draws[0].group.draws } },
+      { group: { first: 1.5, draws: [{ group: { draws: [{ track: echo }] } }] } },
+    ],
+  };
+  const [conflict] = core.layoutScene(crossGroup, [face]).conflicts;
+  assert.deepEqual(conflict.window, [1.5, 2.25]);
+  assert.deepEqual(conflict.previous.trackPath, [0, 0]);
+  assert.deepEqual(conflict.next.trackPath, [1, 0, 0]);
+  assert.throws(() => core.exportDraws(crossGroup, [face]), /mandatory lyrics overlap/);
+  echo.layoutRole = "overlay";
+  assert.deepEqual(core.layoutScene(crossGroup, [face]).conflicts, []);
+  assert.ok(core.exportDraws(crossGroup, [face]).length > 0);
+  assert.throws(
+    () => core.layoutScene({ ...grouped, reconcileTracks: false }, [face]),
+    /unknown field `reconcileTracks`/,
   );
-  assert.ok(new TextDecoder().decode(trackHook).includes("//!HOOK MAIN"));
+  assert.throws(
+    () => core.layoutScene({ ...grouped, schemaVersion: undefined }, [face]),
+    /missing field `schemaVersion`/,
+  );
+  assert.throws(
+    () => core.exportDraws({ ...grouped, schemaVersion: 2 }, [face]),
+    /unsupported scene schemaVersion 2; expected 1/,
+  );
 
-  // 4. Unified exportDraws with omitted end (auto-inferred from expanded tracks!)
   const scene = {
+    schemaVersion: 1,
     width: 1280,
     height: 720,
     start: 0.0,
@@ -91,6 +122,7 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\k50}Hel{\\k50}lo {\\k100}Wo
   assert.ok(new TextDecoder().decode(sceneHook).includes("//!HOOK MAIN"));
 
   const costly = {
+    schemaVersion: 1,
     width: 64, height: 64, end: 2,
     paths: { square: [{start: [0, 0], segments: [[64, 0], [64, 64], [0, 64]], closed: true}] },
     draws: Array.from({length: 129}, () => ({
@@ -103,6 +135,60 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\k50}Hel{\\k50}lo {\\k100}Wo
   assert.equal(costlyHook.byteLength, costlyHook.buffer.byteLength);
   assert.equal(advisories.length, 1);
   assert.match(advisories[0], /Estimated frame work peaks at 1\.000s/);
+
+  const duet = structuredClone(scene);
+  const duetTrack = duet.draws[0].track;
+  const id = layout.tracks[0].lines[0].id;
+  duetTrack.layout.track = {linePlacements: {[id]: {kind: "solo", align: "center", anchor: "center"}}};
+  duetTrack.output.highlight = {type: "wipe", color: 0xffcc0000};
+  duetTrack.output.wipes = [
+    {span: {line: id, phrase: "Hello"}, time: [1.2, 2.2], color: 0x00ffcc00, target: "outline"},
+  ];
+  const [centered] = core.layoutScene(duet, [face]).tracks[0].lines;
+  assert.equal(centered.row, null);
+  const [x, y, w, h] = centered.bounds;
+  assert.equal(x + w / 2, 640);
+  assert.equal(y + h / 2, 360);
+  assert.ok(new TextDecoder().decode(core.exportDraws(duet, [face])).includes("//!HOOK MAIN"));
+
+  const chapter = structuredClone(scene);
+  chapter.draws[0].track.layout.track = {
+    chapterCue: {preset: {type: "wipe", steps: 3, stepDurationHint: 0.2}, placement: "inline"},
+  };
+  const [chapterCue] = core.layoutScene(chapter, [face]).tracks[0].lines[0].cues;
+  assert.equal(chapterCue.id, "chapter");
+  assert.equal(chapterCue.inline, true);
+  assert.equal(chapterCue.lifetime[1], 1);
+  assert.ok(new TextDecoder().decode(core.exportDraws(chapter, [face])).includes("//!HOOK MAIN"));
+
+  const clockScene = structuredClone(chapter);
+  clockScene.draws[0].track.layout.track.chapterCue = {
+    preset: {type: "clock", steps: 3, stepDurationHint: 0.25}, placement: "independent",
+  };
+  const [clock] = core.layoutScene(clockScene, [face]).tracks[0].lines[0].countIns;
+  assert.deepEqual(clock, {id: "chapter", boundaries: [0.25, 0.5, 0.75, 1]});
+  assert.deepEqual(core.exportDraws(clockScene, [face]), sceneHook);
+  clockScene.draws[0].track.layout.track.chapterCue.preset.step_duration_hint = 0.25;
+  assert.throws(() => core.layoutScene(clockScene, [face]), /unknown field `step_duration_hint`/);
+
+  chapter.paths.stamp = [{start: [0.2, 0.1], segments: [[0.8, 0.1], [0.5, 0.9]], closed: true}];
+  Object.assign(chapter.draws[0].track.layout.track.chapterCue.preset, {
+    shape: "custom", path: "stamp", endOffset: 0.125,
+  });
+  const [custom] = core.layoutScene(chapter, [face]).tracks[0].lines[0].cues;
+  assert.equal(custom.lifetime[1], 1.125);
+  assert.equal(custom.parts.length, 6);
+  assert.ok(custom.parts.every(part => part.symbol.path === "stamp" && part.clip.length === 2));
+  assert.ok(new TextDecoder().decode(core.exportDraws(chapter, [face])).includes("//!HOOK MAIN"));
+
+  const misspelledScanline = structuredClone(scene);
+  misspelledScanline.draws[0].track.output.highlight = {
+    type: "wipe", color: 0xffcc0000, scanline: {color: 0xffffff00, reading_only: true},
+  };
+  assert.throws(() => core.exportDraws(misspelledScanline, [face]), /unknown field `reading_only`/);
+  assert.throws(() => core.exportDraws({
+    ...scene, draws: [{lyricTransform: {source: {line: "a"}, target: {line: "b"}, duraton: 1}}],
+  }, [face]), /unknown field `duraton`/);
 
   // Prepared portable tracks resolve the same phrase and registered shader as desktop.
   const selected = structuredClone(scene);
@@ -119,6 +205,8 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\k50}Hel{\\k50}lo {\\k100}Wo
   } finally {
     painted.close();
   }
+  selected.draws[0].track.output.effects[0].material.wipe_mix = 0.5;
+  assert.throws(() => new core.PreparedScene(selected, [face]), /unknown field `wipe_mix`/);
 
   // 5. PreparedScene multi-window compilation
   const prepared = new core.PreparedScene(scene, [face]);
@@ -138,9 +226,14 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\k50}Hel{\\k50}lo {\\k100}Wo
   } finally {
     prepared.close();
   }
+  assert.throws(() => prepared.compile(), /prepared scene is closed/);
+  const closedFace = new core.FontFace(fontBytes, 0);
+  closedFace.close();
+  assert.throws(() => core.layoutScene(scene, [closedFace]), /expected an open FontFace/);
 
   // 6. Custom WGSL ShaderPaint (with arguments) + WGSL ShaderMotion end-to-end in Wasm!
   const wgslScene = {
+    schemaVersion: 1,
     width: 1280,
     height: 720,
     start: 0.0,

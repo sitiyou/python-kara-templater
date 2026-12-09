@@ -1,10 +1,14 @@
 //! Project a lyric unit's note intervals onto each body or reading glyph.
-use super::{Draw, Error, Role, TrackLayout, TrackLine};
+use super::{local_wipes, paint::Brush, Draw, Error, Role, TrackLayout, TrackLine};
 use crate::parameters::Parameter;
 use crate::{
     clips::WipePath,
     ruby_layout::source::{Clock, EventLayout, PlacedCell, PlacedRow},
-    text_bounds::{self, Cell},
+    text_bounds::{
+        self,
+        arrival::{crossings, Arrival},
+        Cell,
+    },
 };
 use serde::Deserialize;
 
@@ -14,8 +18,16 @@ fn shoulder() -> f64 {
 fn one_level() -> u32 {
     1
 }
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Pacing {
+    #[default]
+    Continuous,
+    Notes,
+    Readings,
+}
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Wipe {
     pub color: u32,
     pub ruby_color: Option<u32>,
@@ -30,7 +42,7 @@ pub(super) struct Wipe {
     #[serde(skip)]
     pub reverse: bool,
     #[serde(default)]
-    pub reading_units: bool,
+    pub pacing: Pacing,
     #[serde(default = "shoulder")]
     pub edge_duration: f64,
     pub angle: Option<f64>,
@@ -57,7 +69,7 @@ impl Wipe {
         Ok(widths)
     }
     pub(super) fn parts<'a>(&self, c: &'a Clock) -> &'a [[f64; 4]] {
-        c.parts(self.reading_units)
+        c.parts(matches!(self.pacing, Pacing::Readings))
     }
     pub fn reserve(&self, layout: &EventLayout, timing: [f64; 2]) -> [f64; 2] {
         let mut targets = Vec::new();
@@ -113,11 +125,157 @@ impl Geometry {
         [x, y, w, h]
     }
 }
+
+pub(super) struct BodySweep<'a> {
+    wipe: &'a Wipe,
+    line: &'a TrackLine,
+    geometry: Geometry,
+    bindings: &'a local_wipes::Bindings,
+    target: local_wipes::Target,
+    last_range: Option<SweepRange>,
+}
+
+struct SweepRange {
+    characters: [usize; 2],
+    siblings: std::ops::Range<usize>,
+    axis: [f64; 2],
+}
+
+impl<'a> BodySweep<'a> {
+    pub(super) fn new(
+        wipe: &'a Wipe,
+        plan: &TrackLayout,
+        line: &'a TrackLine,
+        bindings: &'a local_wipes::Bindings,
+        target: local_wipes::Target,
+    ) -> Result<Self, Error> {
+        if plan.vertical {
+            return Err("sweep measurement requires horizontal lyrics".into());
+        }
+        Ok(Self {
+            wipe,
+            line,
+            geometry: Geometry::new(&line.layout.body, plan),
+            bindings,
+            target,
+            last_range: None,
+        })
+    }
+
+    pub(super) fn crossings(
+        &mut self,
+        cell: &PlacedCell,
+        unit: usize,
+    ) -> Result<Vec<[f64; 3]>, Error> {
+        let layout = &self.line.layout;
+        let local = self
+            .bindings
+            .get(self.line.record, cell.slot)
+            .and_then(|glyph| match self.target {
+                local_wipes::Target::Fill => glyph.fill.as_ref(),
+                local_wipes::Target::Outline => glyph.outline.as_ref(),
+            });
+        let clock = &layout.clocks[unit];
+        let (range, parts) = local.map_or_else(
+            || (layout.range(unit), self.wipe.parts(clock)),
+            |s| (s.range, s.parts.as_slice()),
+        );
+        let geometry = &self.geometry;
+        if self
+            .last_range
+            .as_ref()
+            .is_none_or(|last| last.characters != range)
+        {
+            let [start, stop] = range.map(|index| index as f64);
+            let siblings = if geometry.ordered {
+                let first = geometry.cells.partition_point(|c| c.stop <= start);
+                let end = geometry.cells.partition_point(|c| c.first < stop);
+                first..end
+            } else {
+                let mut hits = geometry
+                    .cells
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, c)| (c.first < stop && c.stop > start).then_some(i));
+                let first = hits.next().ok_or("sweep range contains no body glyphs")?;
+                first..hits.next_back().unwrap_or(first) + 1
+            };
+            let [x, _, w, _] = geometry.bounds(range, None);
+            self.last_range = Some(SweepRange {
+                characters: range,
+                siblings,
+                axis: [x, w],
+            });
+        }
+        let measured = self.last_range.as_ref().unwrap();
+        let [x, w] = measured.axis;
+        let arrival = Arrival {
+            cells: &geometry.cells,
+            ordered: geometry.ordered,
+            length: geometry.length,
+            siblings: measured.siblings.clone(),
+            host: [x, w],
+            drawing: [x, w],
+            automatic: true,
+            rtl: geometry.rtl,
+            studio: geometry.studio,
+        };
+        let Some(region) = arrival.region(cell.slot)? else {
+            return Ok(Vec::new());
+        };
+        let round_size = if local.is_none() && clock.timing.len() > 1 {
+            1
+        } else {
+            parts.len().max(1)
+        };
+        Ok(parts
+            .chunks(round_size)
+            .filter_map(|group| {
+                let passes = group.iter().map(|&[start, end, a, b]| {
+                    let [a, b] = if self.wipe.reverse {
+                        [1. - a, 1. - b]
+                    } else {
+                        [a, b]
+                    };
+                    [start, end, x + w * a, x + w * b]
+                });
+                match crossings(region, passes) {
+                    [Some(enter), Some(center), Some(complete)] => Some([enter, center, complete]),
+                    _ => None,
+                }
+            })
+            .collect())
+    }
+}
 struct Passes<'a> {
     parts: &'a [[f64; 4]],
     axis: [f64; 2],
     repeated: bool,
     range: [usize; 2],
+}
+
+impl<'a> Passes<'a> {
+    fn local(sweep: &'a local_wipes::Sweep, geometry: &Geometry, vertical: bool) -> Self {
+        Self {
+            parts: &sweep.parts,
+            axis: axis(geometry.bounds(sweep.range, None), vertical),
+            repeated: false,
+            range: sweep.range,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Layer {
+    Face,
+    Glow,
+    SecondaryOutline,
+}
+
+#[derive(Clone, Copy)]
+struct Channel {
+    target: local_wipes::Target,
+    color: Option<u32>,
 }
 fn axis([x, y, w, h]: [f64; 4], vertical: bool) -> [f64; 2] {
     if vertical {
@@ -127,13 +285,67 @@ fn axis([x, y, w, h]: [f64; 4], vertical: bool) -> [f64; 2] {
     }
 }
 
+pub(super) fn glow_mix(
+    draw_at: impl FnOnce(Brush) -> Draw,
+    before: Brush,
+    after: Brush,
+    front: Vec<[f64; 2]>,
+    axis: [f64; 2],
+    origin: f64,
+    sigma: f64,
+) -> Option<Draw> {
+    let alphas =
+        [before, after].map(|brush| brush.opacity * (1. - f64::from(brush.color & 255) / 255.));
+    let opacity = alphas[0].max(alphas[1]);
+    if opacity <= 0. {
+        return None;
+    }
+    let color = before.color & !255;
+    let mut draw = draw_at(Brush {
+        color,
+        outline_color: color,
+        opacity,
+        ..before
+    });
+    let shape = std::rc::Rc::make_mut(draw.shape.as_mut().unwrap());
+    std::rc::Rc::make_mut(&mut shape.paint).solid_backing = true;
+    draw.materials.push(
+        crate::material::Clip::glow_mix(
+            front,
+            axis,
+            origin,
+            sigma,
+            [before.color, after.color],
+            alphas.map(|alpha| alpha / opacity),
+        )
+        .into(),
+    );
+    Some(draw)
+}
+
+pub(super) fn feathered(
+    width: f64,
+    before: Brush,
+    before_gradient: Option<crate::gradient::Gradient>,
+    front_color: Option<u32>,
+) -> crate::portable_scene::Sweep {
+    crate::portable_scene::Sweep {
+        width,
+        edge: None,
+        before_color: before.color,
+        before_outline_color: before.outline_color,
+        before_gradient,
+        front_color,
+    }
+}
+
 impl Wipe {
     pub fn line(
         &self,
         plan: &TrackLayout,
         line: &TrackLine,
-        [body, reading]: [&Role; 2],
-        bands: Option<&super::scanline::Bands>,
+        ([body, reading], layer): ([&Role; 2], Layer),
+        (bands, bindings): (Option<&super::scanline::Bands>, &local_wipes::Bindings),
         copies: &mut [Vec<Draw>],
         draws: &mut Vec<Draw>,
     ) -> Result<(), Error> {
@@ -159,7 +371,19 @@ impl Wipe {
                 if let Some(ink) = copies.get_mut(c.slot) {
                     draws.append(ink);
                 }
-                self.glyph(body, c, line, &passes, rect, plan.vertical, bands, draws)?;
+                self.paint_glyph(
+                    body,
+                    c,
+                    line,
+                    &passes,
+                    rect,
+                    &geometry,
+                    plan.vertical,
+                    bands,
+                    bindings,
+                    layer,
+                    draws,
+                )?;
             }
             while let Some(row) = readings.next_if(|r| r.unit == unit) {
                 let g = Geometry::new(&row.row, plan);
@@ -177,12 +401,90 @@ impl Wipe {
                     } else {
                         g.bounds([c.start, c.end], Some(&g.cells[i]))
                     };
-                    self.glyph(reading, c, line, &own, rect, plan.vertical, bands, draws)?;
+                    self.paint_glyph(
+                        reading,
+                        c,
+                        line,
+                        &own,
+                        rect,
+                        &geometry,
+                        plan.vertical,
+                        bands,
+                        bindings,
+                        layer,
+                        draws,
+                    )?;
                 }
             }
         }
         Ok(())
     }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_glyph(
+        &self,
+        role: &Role,
+        cell: &PlacedCell,
+        line: &TrackLine,
+        passes: &Passes,
+        rect: [f64; 4],
+        geometry: &Geometry,
+        vertical: bool,
+        bands: Option<&super::scanline::Bands>,
+        bindings: &local_wipes::Bindings,
+        layer: Layer,
+        draws: &mut Vec<Draw>,
+    ) -> Result<(), Error> {
+        let Some(local) = bindings.get(line.record, cell.slot) else {
+            return self.glyph(role, cell, line, passes, rect, vertical, bands, None, draws);
+        };
+        let local_passes = |s| Passes::local(s, geometry, vertical);
+        if !matches!(layer, Layer::Face) {
+            let sweep = match layer {
+                Layer::Glow => local.fill.as_ref(),
+                Layer::SecondaryOutline => local.outline.as_ref(),
+                Layer::Face => unreachable!(),
+            };
+            let own = sweep.map(local_passes);
+            return self.glyph(
+                role,
+                cell,
+                line,
+                own.as_ref().unwrap_or(passes),
+                rect,
+                vertical,
+                bands,
+                None,
+                draws,
+            );
+        }
+        for (target, sweep) in [
+            (local_wipes::Target::Outline, local.outline.as_ref()),
+            (local_wipes::Target::Fill, local.fill.as_ref()),
+        ] {
+            if matches!(target, local_wipes::Target::Outline) && role.base.border == 0. {
+                continue;
+            }
+            let channel = Channel {
+                target,
+                color: sweep.map(|s| s.color),
+            };
+            let own = sweep.map(local_passes);
+            self.glyph(
+                role,
+                cell,
+                line,
+                own.as_ref().unwrap_or(passes),
+                rect,
+                vertical,
+                None,
+                Some(channel),
+                draws,
+            )?;
+        }
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn glyph(
         &self,
@@ -193,10 +495,46 @@ impl Wipe {
         rect: [f64; 4],
         vertical: bool,
         bands: Option<&super::scanline::Bands>,
+        channel: Option<Channel>,
         draws: &mut Vec<Draw>,
     ) -> Result<(), Error> {
+        let paint = |waiting| {
+            let (mut brush, mut gradient) = role.face_paint(cell, line, waiting);
+            if let Some(channel) = channel {
+                match channel.target {
+                    local_wipes::Target::Fill => {
+                        if brush.border > 0. {
+                            brush.shadow = [0.; 2];
+                        }
+                        brush.border = 0.;
+                        if let Some(g) = &mut gradient {
+                            g.outline = None;
+                        }
+                        if let Some(color) = channel.color.filter(|_| !waiting) {
+                            brush.color = color;
+                            gradient = None;
+                        }
+                    }
+                    local_wipes::Target::Outline => {
+                        brush.filled = false;
+                        if let Some(g) = &mut gradient {
+                            g.fill = None;
+                        }
+                        if let Some(color) = channel.color.filter(|_| !waiting) {
+                            brush.outline_color = color;
+                            gradient = None;
+                        }
+                    }
+                }
+                gradient = gradient.filter(|g| g.fill.is_some() || g.outline.is_some());
+            }
+            (brush, gradient)
+        };
         let painted = |display, waiting| {
-            let mut draw = role.face_draw(cell, line, display, waiting);
+            let (brush, gradient) = paint(waiting);
+            let mut draw = role.draw(cell, line, display, brush);
+            draw.wipe_waiting = waiting;
+            draw.gradient = gradient;
             if let Some(bands) = bands.filter(|_| role.scanline) {
                 bands.paint(cell.slot, !role.base.filled, &mut draw);
             }
@@ -268,8 +606,16 @@ impl Wipe {
                     let q = if self.reverse { 1. - release } else { release };
                     input.extend([a, b, origin + width * q]);
                 }
-                let after = role.after.unwrap();
-                let before = role.base;
+                let before = if channel.is_some() {
+                    paint(true).0
+                } else {
+                    role.base
+                };
+                let after = if channel.is_some() {
+                    paint(false).0
+                } else {
+                    role.after.unwrap()
+                };
                 if role.blend
                     && !passes.repeated
                     && before.blur > 0.
@@ -288,29 +634,15 @@ impl Wipe {
                         [sign, sign * slope]
                     };
                     let origin = if local_y { 0. } else { sign * slope * pivot_y };
-                    let alphas =
-                        [before, after].map(|b| b.opacity * (1. - f64::from(b.color & 255) / 255.));
-                    let opacity = alphas[0].max(alphas[1]);
-                    if opacity > 0. {
-                        let mut brush = before;
-                        brush.color &= !255;
-                        brush.outline_color = brush.color;
-                        brush.opacity = opacity;
-                        let mut draw = role.draw(cell, line, display, brush);
-                        // This glyph was just constructed for its halo.
-                        let shape = std::rc::Rc::make_mut(draw.shape.as_mut().unwrap());
-                        std::rc::Rc::make_mut(&mut shape.paint).solid_backing = true;
-                        draw.materials.push(
-                            crate::material::Clip::glow_mix(
-                                front,
-                                axis,
-                                origin,
-                                sigma,
-                                [before.color, after.color],
-                                alphas.map(|a| a / opacity),
-                            )
-                            .into(),
-                        );
+                    if let Some(draw) = glow_mix(
+                        |brush| role.draw(cell, line, display, brush),
+                        before,
+                        after,
+                        front,
+                        axis,
+                        origin,
+                        sigma,
+                    ) {
                         draws.push(draw);
                     }
                     display[0] = display[1];
@@ -331,18 +663,9 @@ impl Wipe {
                             .into(),
                     );
                     if !waiting && width > 0. && before.opacity > 0. {
-                        draw.sweep = Some(crate::portable_scene::Sweep {
-                            width,
-                            edge: None,
-                            before_color: before.color,
-                            before_outline_color: before.outline_color,
-                            before_gradient: role.gradients.get(line, cell, true),
-                            front_color: if role.scanline && before.filled {
-                                self.front_color
-                            } else {
-                                None
-                            },
-                        });
+                        let front_color =
+                            self.front_color.filter(|_| role.scanline && before.filled);
+                        draw.sweep = Some(feathered(width, before, paint(true).1, front_color));
                     }
                     if let Some(at) = line.underpaint(cell).filter(|&t| waiting && t < display[1]) {
                         if at > display[0] {

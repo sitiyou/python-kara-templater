@@ -1,4 +1,4 @@
-//! Project timed Unicode text into body units, reading segments and cue anchors.
+//! Project timed Unicode text into body units and reading segments.
 
 pub(super) type Span = (usize, usize, usize, f64, f64); // tag index, source bounds, absolute seconds
 pub(super) type Reading = (usize, usize, &'static str);
@@ -34,7 +34,6 @@ pub(super) struct Body {
     pub(super) size: usize,
     pub(super) slices: Vec<[usize; 4]>,
     pub(super) units: Vec<(usize, usize, Vec<Segment>)>,
-    pub(super) cues: Vec<usize>,
 }
 
 impl Body {
@@ -66,7 +65,6 @@ impl Body {
 pub(super) fn project(
     text: &[char],
     spans: &[Span],
-    cues: &[(String, usize)],
     record: &str,
     layout: bool,
 ) -> Result<Body, String> {
@@ -147,27 +145,5 @@ pub(super) fn project(
     if previous < text.len() {
         body.untimed(text, previous, text.len(), "")?;
     }
-    let mut anchors = Vec::new();
-    for (id, offset) in cues {
-        let anchor = if *offset == text.len() {
-            body.size
-        } else if *offset == 0 {
-            0
-        } else {
-            let &[a, _, first, _] = body
-                .slices
-                .iter()
-                .rev()
-                .find(|[a, b, _, _]| a < b && a <= offset && offset <= b)
-                .ok_or_else(|| {
-                    format!(
-                        "record {record}, cue {id}: anchor lies inside ruby or continuation syntax"
-                    )
-                })?;
-            first + (offset - a)
-        };
-        anchors.push(anchor);
-    }
-    body.cues = anchors;
     Ok(body)
 }

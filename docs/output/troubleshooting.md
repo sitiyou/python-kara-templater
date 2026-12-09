@@ -16,7 +16,7 @@ If a track is empty, check the selected style or actor in `document.events` and 
 
 ## Layout and fonts
 
-Check `scene.layout()["conflicts"]` when two singers cover each other. Match the scene to the document dimensions and give simultaneous voices separate regions. If one reading is missing, resolve its character with [the font tools](../guides/fonts.md) and pass the right collection index to the Wasm host.
+Check `scene.layout().conflicts` when two singers cover each other. Match the scene to the document dimensions and give simultaneous voices separate regions. If one reading is missing, resolve its character with [the font tools](../guides/fonts.md) and pass the right collection index to the Wasm host.
 
 ## Animation and timing
 

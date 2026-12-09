@@ -5,14 +5,16 @@ Choose between an ornament triggered by the singer and a separate drawing with i
 ## Emit particles along the lyrics
 
 ```python
-from kara_templater import Color, Document, Scene, Track, WipeHighlight
+from kara_templater import Color, Document, ParticlePreset, Scene, Track, WipeHighlight
 song = Document.load("examples/karaoke.ass")
 lead = Track(source=song, highlight=WipeHighlight(color=Color.hex("#68d8ff")),
-             particles={"kind": "twinkle", "size": 0.4, "seed": 4, "maxParticles": 512})
+             particles=ParticlePreset("twinkle", seed=4))
 scene = Scene(width=song.width, height=song.height).add(lead)
 ```
 
 Try `ripple` for rings, `petal` for falling petals or `snow` for flakes. The default size is 0.4 of the glyph em. For stars and petals, `rate` scales the number emitted at onset by the note duration. Rings use a fixed stagger. Compare the burst on a short syllable with one on a held vowel.
+
+Set `reserve_lifetime=True` on `ParticlePreset` to reserve the row for each note-triggered flight.
 
 ## Build a separate ornament
 

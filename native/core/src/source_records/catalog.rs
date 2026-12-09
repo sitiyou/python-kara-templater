@@ -66,15 +66,10 @@ impl Identities {
     }
 }
 
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
 pub(crate) struct Bound {
     pub record: usize,
     pub id: String,
     pub display: [f64; 2],
-    style: String,
-    actor: String,
-    effect: String,
     pub text_data: Value,
 }
 
@@ -136,13 +131,14 @@ pub(crate) fn scan(
         let text = fields["text"].as_str().unwrap();
         let skipped = indices.is_some_and(|ids| !ids.contains(&index))
             || selection.is_some_and(|query| {
-                !query.matches(
-                    id.unwrap_or(""),
-                    fields["style"].as_str().unwrap_or("Default"),
-                    fields["actor"].as_str().unwrap_or(""),
-                    original_effect,
-                    None,
-                )
+                !query.matches(super::select::Metadata {
+                    id: id.unwrap_or(""),
+                    style: fields["style"].as_str().unwrap_or("Default"),
+                    actor: fields["actor"].as_str().unwrap_or(""),
+                    effect: original_effect,
+                    chapter: None,
+                    midi_channel: None,
+                })
             });
         if skipped {
             if let Some((id, _)) = mark.filter(|m| m.0.starts_with("ass:")) {
@@ -166,7 +162,6 @@ pub(crate) fn scan(
         if !eligible(&event, true) {
             continue;
         }
-        let effect = original_effect.to_owned();
         let id = match mark {
             Some((id, _)) => {
                 identities.reserve(id.clone());
@@ -183,12 +178,8 @@ pub(crate) fn scan(
             record: index,
             id,
             display: times,
-            style: fields["style"].as_str().unwrap_or("Default").into(),
-            actor: fields["actor"].as_str().unwrap_or("").into(),
-            effect,
             text_data: event,
         })?;
     }
     Ok(marked_ids)
 }
-

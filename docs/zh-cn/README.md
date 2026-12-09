@@ -1,6 +1,6 @@
 # 概览
 
-`kara-templater` 读取带时间轴的歌词——通常是包含 `\k` 音节时长、可选注音（振假名）和倒数提示标记的 ASS 文件——让你用 Python 编写可复用的卡拉 OK 模板。原生渲染器和 WebAssembly 共用 OpenType 字形塑形、字形轮廓、歌词排版与 Hook 编译。JavaScript 包装器可接收带时间轴的歌词与字体字节，也可读取 Python 保存的可移植场景。[在浏览器中编译](output/hook.md#在浏览器中编译)
+`kara-templater` 用 Python 把带时间轴的歌词编排成卡拉 OK 字幕。导入含 `\k` 音节时长和可选注音的 ASS 文件，再在轨道上设置排版、动画和倒数。原生渲染器和 WebAssembly 共用 OpenType 字形塑形、字形轮廓、歌词排版与 Hook 编译。JavaScript 包装器可接收带时间轴的歌词与字体字节，也可读取 Python 保存的可移植场景。[在浏览器中编译](output/hook.md#在浏览器中编译)
 
 ## 模板的基本结构
 

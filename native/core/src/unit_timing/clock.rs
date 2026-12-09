@@ -13,7 +13,7 @@ pub(crate) struct Clock {
 }
 
 impl Clock {
-    pub(crate) fn new(notes: &[Note], repeat: bool) -> Self {
+    pub(crate) fn new(notes: &[Note], repeat: bool, note_wipes: bool) -> Self {
         let timing = body(notes, repeat);
         let parts = |items: Vec<Part>| {
             items
@@ -21,13 +21,29 @@ impl Clock {
                 .map(|(i, end, a, b)| [notes[i].0, end, a, b])
                 .collect()
         };
+        let mut checkpoints = parts(timing.checkpoints);
+        if note_wipes && timing.spans.len() == 1 && notes.len() > 1 {
+            let first = notes[0].0;
+            let step = (notes.last().unwrap().1 - first) / notes.len() as f64;
+            if notes
+                .iter()
+                .any(|note| (note.1 - note.0 - step).abs() > 1e-9)
+            {
+                let n = notes.len() as f64;
+                checkpoints = notes
+                    .iter()
+                    .enumerate()
+                    .map(|(i, note)| [note.0, note.1, i as f64 / n, (i + 1) as f64 / n])
+                    .collect();
+            }
+        }
         Self {
             timing: timing
                 .spans
                 .into_iter()
                 .map(|(i, end)| [notes[i].0, end])
                 .collect(),
-            checkpoints: parts(timing.checkpoints),
+            checkpoints,
             readings: parts(timing.readings),
             reading_wipe: None,
         }
@@ -97,6 +113,7 @@ mod tests {
                     (second_start, end, Some("い".into())),
                 ],
                 false,
+                false,
             );
             Projection::new(&[], 1, 0, false)
                 .apply(&mut clock, [0, 1], true)
@@ -107,5 +124,28 @@ mod tests {
                 &[[0., 0.4, 0., 0.5], [second_start, end, 0.5, 1.]]
             );
         }
+    }
+
+    #[test]
+    fn note_pacing_uses_equal_distance_even_when_readings_differ() {
+        let mut clock = Clock::new(
+            &[
+                (0., 0.4, Some("さ".into())),
+                (0.5, 0.7, Some("くら".into())),
+            ],
+            false,
+            true,
+        );
+        Projection::new(&[], 1, 0, false)
+            .apply(&mut clock, [0, 1], true)
+            .unwrap();
+        assert_eq!(
+            clock.parts(false),
+            &[[0., 0.4, 0., 0.5], [0.5, 0.7, 0.5, 1.]]
+        );
+        assert_eq!(
+            clock.parts(true),
+            &[[0., 0.4, 0., 1. / 3.], [0.5, 0.7, 1. / 3., 1.]]
+        );
     }
 }

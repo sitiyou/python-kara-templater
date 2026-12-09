@@ -17,7 +17,9 @@ const CONTEXT: &str = r#"struct KaraPaintContext {
     component: i32,
 }
 "#;
-const APPLY: &str = r#"bool applyMaterials(int list,vec2 local,vec2 screen,float coverage,float time,int component,
+const APPLY_SIGNATURE: &str =
+    "bool applyMaterials(int list,vec2 local,vec2 screen,float coverage,float time,int component,";
+const APPLY: &str = r#"
                     inout vec3 ink,inout float alpha) {
     bool applied=false;
     vec4 material=vec4(ink,alpha);
@@ -94,7 +96,7 @@ pub(super) fn compile(
     Ok(translated)
 }
 
-pub(super) fn dispatch(functions: &[&str], cases: &[&str], tracks: bool) -> String {
+pub(super) fn dispatch(functions: &[&str], cases: &[&str], tracks: bool, feathered: bool) -> String {
     if cases.is_empty() {
         return String::new();
     }
@@ -104,7 +106,8 @@ pub(super) fn dispatch(functions: &[&str], cases: &[&str], tracks: bool) -> Stri
         .map(|(i, s)| format!("            case {i}: {s} break;"))
         .collect::<Vec<_>>()
         .join("\n");
-    let dispatch = APPLY.replace("MATERIAL_CASES", &cases);
+    let weight = if feathered { "float wipeWeight," } else { "" };
+    let dispatch = format!("{APPLY_SIGNATURE}{weight}{}", APPLY.replace("MATERIAL_CASES", &cases));
     functions
         .iter()
         .copied()
@@ -262,6 +265,7 @@ pub(super) struct Clip {
     start: f64,
     duration: Option<f64>,
     target: Target,
+    wipe_mix: Option<f32>,
 }
 
 pub(super) const SCANLINE: &str = "scanline";
@@ -308,7 +312,10 @@ impl Clip {
         matches!(self.target, Target::Fill)
     }
     pub fn is_fragment_mask(&self) -> bool {
-        matches!(self.target, Target::All) && self.start == 0. && self.duration.is_none()
+        matches!(self.target, Target::All)
+            && self.start == 0.
+            && self.duration.is_none()
+            && self.wipe_mix.is_none()
     }
     pub fn program(&self) -> &str {
         &self.program
@@ -378,9 +385,10 @@ pub(super) struct Library<'a> {
     inputs: BTreeMap<String, NamedInput>,
     functions: BTreeMap<String, (Vec<&'static str>, String)>,
     cases: BTreeMap<String, usize>,
-    signatures: HashMap<String, HashMap<Vec<Slot>, usize>>,
-    bound: HashMap<(*const Clip, u64, u64), BoundCall>,
+    signatures: HashMap<String, HashMap<Signature, usize>>,
+    bound: HashMap<(*const Clip, u64, u64, Mix), BoundCall>,
     tracks: bool,
+    pub feathered: bool,
 }
 
 // Values and clocks vary between glyphs. The GLSL reads depend only on these slots.
@@ -389,6 +397,40 @@ enum Slot {
     Track,
     Values(usize),
     Input(String, usize),
+}
+
+#[derive(Hash, PartialEq, Eq)]
+struct Signature {
+    slots: Vec<Slot>,
+    mix: Mix,
+}
+
+#[derive(Clone, Copy, Hash, PartialEq, Eq)]
+enum Mix {
+    Full,
+    Fixed(u32),
+    Feathered(u32),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum WipeSide {
+    Waiting,
+    Feathered,
+    Full,
+}
+
+impl WipeSide {
+    fn mix(self, strength: Option<f32>) -> Option<Mix> {
+        let Some(strength) = strength.filter(|strength| *strength < 1.) else {
+            return Some(Mix::Full);
+        };
+        match self {
+            Self::Waiting if strength == 0. => None,
+            Self::Waiting => Some(Mix::Fixed(strength.to_bits())),
+            Self::Feathered => Some(Mix::Feathered(strength.to_bits())),
+            Self::Full => Some(Mix::Full),
+        }
+    }
 }
 
 struct Arguments {
@@ -486,13 +528,19 @@ fn push_float(out: &mut Vec<u8>, value: f64) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn call_expression(ns: &str, args: &[String]) -> String {
+fn call_expression(ns: &str, args: &[String], mix: Mix) -> String {
     let mut params = vec![
         "material".to_string(),
         format!("{ns}_KaraPaintContext(local,screen,coverage,t,progress,component)"),
     ];
     params.extend_from_slice(args);
-    format!("material={ns}_kara_compile_paint({});", params.join(","))
+    let result = format!("{ns}_kara_compile_paint({})", params.join(","));
+    let weight = match mix {
+        Mix::Full => return format!("material={result};"),
+        Mix::Fixed(bits) => format!("{:.9e}", f32::from_bits(bits)),
+        Mix::Feathered(bits) => format!("mix({:.9e},1.,wipeWeight)", f32::from_bits(bits)),
+    };
+    format!("material=mix(material,{result},{weight});")
 }
 
 impl<'a> Library<'a> {
@@ -505,13 +553,14 @@ impl<'a> Library<'a> {
             signatures: HashMap::new(),
             bound: HashMap::new(),
             tracks: false,
+            feathered: false,
         }
     }
 
     pub fn calls(
         &mut self,
         clips: &[Rc<Clip>],
-        plane: u32,
+        (plane, side): (u32, WipeSide),
         life: [f64; 2],
         clock: [f64; 2],
         paint_keys: &[[f64; 2]],
@@ -525,6 +574,9 @@ impl<'a> Library<'a> {
             ) {
                 continue;
             }
+            let Some(mix) = side.mix(clip.wipe_mix) else {
+                continue;
+            };
             let origin = clip.lyric_clock.map_or(life[0], |span| span[0]);
             let start = origin + clip.start;
             if clip.duration.is_some_and(|v| v <= 0.) {
@@ -536,14 +588,14 @@ impl<'a> Library<'a> {
             if lo.max(clock[0]) >= hi.min(clock[1]) || (lo as f32) == hi as f32 {
                 continue;
             }
-            let key = (Rc::as_ptr(clip), origin.to_bits(), end.to_bits());
+            let key = (Rc::as_ptr(clip), origin.to_bits(), end.to_bits(), mix);
             if let Some(call) = self.bound.get(&key) {
                 out.extend_from_slice(&call.bytes);
             } else {
                 let duration = clip.duration.unwrap_or_else(|| {
                     clip.lyric_clock.map_or(end - start, |span| span[1] - span[0])
                 });
-                let bytes = self.bind(clip, origin, [lo, hi, start, duration], paint_keys)?;
+                let bytes = self.bind(clip, origin, [lo, hi, start, duration], paint_keys, mix)?;
                 out.extend_from_slice(&bytes);
                 self.bound.insert(
                     key,
@@ -566,9 +618,16 @@ impl<'a> Library<'a> {
         origin: f64,
         times: [f64; 4],
         paint_keys: &[[f64; 2]],
+        mix: Mix,
     ) -> Result<Vec<u8>, String> {
         let args = Arguments::bind(&clip.arguments, paint_keys, origin, &mut self.inputs)?;
-        let id = self.case(&clip.program, args.slots)?;
+        let id = self.case(
+            &clip.program,
+            Signature {
+                slots: args.slots,
+                mix,
+            },
+        )?;
         let mut out = (id as u32).to_le_bytes().to_vec();
         for v in times {
             push_float(&mut out, v)?;
@@ -578,19 +637,19 @@ impl<'a> Library<'a> {
         Ok(out)
     }
 
-    fn case(&mut self, program: &str, slots: Vec<Slot>) -> Result<usize, String> {
+    fn case(&mut self, program: &str, signature: Signature) -> Result<usize, String> {
         if let Some(id) = self
             .signatures
             .get(program)
-            .and_then(|known| known.get(&slots))
+            .and_then(|known| known.get(&signature))
         {
             return Ok(*id);
         }
         let ns = format!("kara_effect_{program}");
-        let mut types = Vec::with_capacity(slots.len());
-        let mut expressions = Vec::with_capacity(slots.len());
+        let mut types = Vec::with_capacity(signature.slots.len());
+        let mut expressions = Vec::with_capacity(signature.slots.len());
         let mut offset = 0;
-        for slot in &slots {
+        for slot in &signature.slots {
             let (size, expression) = match slot {
                 Slot::Track => {
                     let expr = format!("paintTrack(refAt(data+{offset}),time)");
@@ -653,13 +712,14 @@ impl<'a> Library<'a> {
             let glsl = compile(source, &ns, entry, &types)?;
             self.functions.insert(ns.clone(), (types, glsl));
         }
-        let code = call_expression(&ns, &expressions);
+        self.feathered |= matches!(signature.mix, Mix::Feathered(_));
+        let code = call_expression(&ns, &expressions, signature.mix);
         let next = self.cases.len();
         let id = *self.cases.entry(code).or_insert(next);
         self.signatures
             .entry(program.into())
             .or_default()
-            .insert(slots, id);
+            .insert(signature, id);
         Ok(id)
     }
 
@@ -718,6 +778,6 @@ impl<'a> Library<'a> {
             .map(|(_, s)| s.as_str())
             .collect::<Vec<_>>();
         let cases = self.cases.keys().map(String::as_str).collect::<Vec<_>>();
-        dispatch(&functions, &cases, self.tracks)
+        dispatch(&functions, &cases, self.tracks, self.feathered)
     }
 }

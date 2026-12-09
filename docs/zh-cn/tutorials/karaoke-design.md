@@ -18,14 +18,13 @@ song = Document.from_lyrics([line], width=1920, height=1080)
 ## 添加注音读音
 
 ```python
-from dataclasses import replace
-from kara_templater import Color, LyricCue, Rect, Scene, Track, TransitionPreset, WipeHighlight
-lead_line = replace(line, cues=(LyricCue("pickup", "lamps", placement="inline"),))
-lead = Track(source=(lead_line,), font="Noto Sans CJK JP", rows=1,
+from kara_templater import Color, LyricCue, Rect, Scene, SignalCue, Track, TransitionPreset, WipeHighlight
+lead = Track(source=song, font="Noto Sans CJK JP", rows=1,
              region=Rect(96, 480, 1728, 540),
              highlight=WipeHighlight(color=Color.hex("#ffe09a")),
              transitions=TransitionPreset(enter="fade", exit="fade"),
-             cues={"lamps": {"type": "signal", "steps": 3, "step_duration_hint": 1 / 3}})
+             cues={"lamps": SignalCue(step_duration_hint=1 / 3)},
+             line_cues={line.id: (LyricCue("pickup", "lamps", placement="inline"),)})
 ```
 
 ## 将和声独立到另一条轨道
@@ -38,13 +37,13 @@ harmony = Track(source=(answer,), font="Noto Sans CJK JP", anchor="top", rows=1,
                 region=Rect(96, 96, 1728, 300),
                 highlight=WipeHighlight(color=Color.hex("#cbacff")))
 scene = Scene(width=song.width, height=song.height).add(lead, harmony)
-print(scene.layout()["conflicts"])
+print(scene.layout().conflicts)
 scene.export("build/song-layout.hook")
 ```
 
 ## 添加节拍倒数提示
 
-主唱从 1.0 秒开始，提示从零秒起，在首个音节起唱时结束。整曲 ASS 中只需在需要提示的歌词行放入标记，模板里沿用同名预设。[提示标记语法](../guides/text-and-cues.md)
+主唱从 1.0 秒开始，提示从零秒起，在首个音节起唱时结束。用 `Track.line_cues` 按唱句 ID 指定倒数，或用 `Track.chapter_cue` 为章首统一添加。[倒数提示](../guides/text-and-cues.md)
 
 ## 组装整曲脚本
 

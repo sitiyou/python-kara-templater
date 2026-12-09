@@ -1,9 +1,95 @@
 //! Face, outer stroke and halo paint for the waiting and sung states.
-use super::{Glow, PlacedCell, Rim, Role, TrackLine};
+use super::{Error, Glow, PlacedCell, Rim, Role, TrackLayout, TrackLine};
 use crate::gradient::Gradient;
-use std::{collections::HashMap, rc::Rc};
+use serde::Deserialize;
+use std::{
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
+};
 
 pub(super) type GlyphColors = HashMap<(usize, usize), (Option<u32>, Option<u32>)>;
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct ChannelStyle {
+    sung_fill: Option<u32>,
+    sung_outline: Option<u32>,
+    ruby_sung_fill: Option<u32>,
+    ruby_sung_outline: Option<u32>,
+}
+
+impl ChannelStyle {
+    fn body(self) -> (Option<u32>, Option<u32>) {
+        (self.sung_fill, self.sung_outline)
+    }
+
+    fn ruby(self) -> (Option<u32>, Option<u32>) {
+        (
+            self.ruby_sung_fill.or(self.sung_fill),
+            self.ruby_sung_outline.or(self.sung_outline),
+        )
+    }
+}
+
+pub(super) fn channel_colors(
+    plan: &TrackLayout,
+    palette: &BTreeMap<u8, ChannelStyle>,
+) -> Result<GlyphColors, Error> {
+    let mut colors = GlyphColors::new();
+    if palette.is_empty() {
+        return Ok(colors);
+    }
+    for line in &plan.lines {
+        let layout = &line.layout;
+        if layout.color_channels.is_empty() {
+            continue;
+        }
+        let style = |unit, segment: usize| {
+            let id = layout.segments(unit)[segment].0 .0;
+            layout
+                .color_channels
+                .get(&id)
+                .and_then(|channel| palette.get(channel))
+                .copied()
+                .unwrap_or_default()
+        };
+        let mut body_colors = Vec::with_capacity(layout.clocks.len());
+        for unit in 0..layout.clocks.len() {
+            let mut segments =
+                (0..layout.segments(unit).len()).map(|segment| style(unit, segment).body());
+            let first = segments.next().unwrap_or_default();
+            if segments.any(|paint| paint != first) {
+                return Err(Error::Message(format!(
+                    "line {}: body unit {} has multiple channel styles; use independent lyric wipes or separate units",
+                    line.id, unit
+                )));
+            }
+            body_colors.push(first);
+        }
+        for cell in &layout.body.cells {
+            if let Some(paint) = cell
+                .unit
+                .map(|unit| body_colors[unit])
+                .filter(|p| *p != (None, None))
+            {
+                colors.insert((line.record, cell.slot), paint);
+            }
+        }
+        for reading in &layout.readings {
+            let paint = style(reading.unit, reading.segment).ruby();
+            if paint != (None, None) {
+                colors.extend(
+                    reading
+                        .row
+                        .cells
+                        .iter()
+                        .map(|cell| ((line.record, cell.slot), paint)),
+                );
+            }
+        }
+    }
+    Ok(colors)
+}
 
 #[derive(Clone, Default)]
 pub(super) struct Accents(Option<Rc<GlyphColors>>);

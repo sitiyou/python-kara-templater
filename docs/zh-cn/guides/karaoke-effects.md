@@ -69,12 +69,12 @@ Python 的 `Track` 省略 `transitions` 时会在显示边界直接切换。传�
 | `tilt_pop` | — | 带倾斜过冲的逐字入场（仅入场） |
 | `tracking_in` | `converge_out` | 字距收拢入场；向歌词行中心汇聚退场 |
 | `wave_in` | `scatter_out` | 错开上浮的波浪入场；确定性径向散开退场 |
-| `stretch_in` | `stretch_out` | 字符横向拉伸并附带五层 `shine` 淡出描边残影 |
+| `stretch_in` | `stretch_out` | 字符横向拉伸并附带五层淡出描边残影 |
 | `glow_in` | `glow_out` | 同步辉光配水平残影与清晰正文层 |
 
 ## 计时装饰与粒子
 
-使用 `Track.particles` 在起音处添加星光或花瓣。按字形大小设置 `size`，用 `maxParticles` 限制每行粒子数。[粒子与残影](particles.md)
+使用 `Track.particles` 在起音处添加星光或花瓣。按字形大小设置 `size`，用 `ParticlePreset.max_particles` 限制每行粒子数。[粒子与残影](particles.md)
 
 ## 组合预设与输出
 

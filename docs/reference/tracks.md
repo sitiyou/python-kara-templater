@@ -2,11 +2,15 @@
 
 ## `Track`
 
-Vocal lyric track. The body em defaults to 72 canvas pixels and the ruby em to half the body size.
+Vocal lyric track with an optional scene-unique ID.
+
+The body em defaults to 72 canvas pixels and the ruby em to half the body size.
+Pass all options after the lyric source by keyword.
 
 ```python
 Track(
-    source: Document | Sequence[LyricSource] | str | Mapping[str, object],
+    source: Document | Sequence[LyricSource] | str,
+    *,
     size: float = 72.0,
     font: str | FontSpec | None = None,
     ruby_font: str | FontSpec | None = None,
@@ -21,8 +25,8 @@ Track(
     vertical: bool = False,
     right_to_left: bool = False,
     palt: bool = False,
-    rows: int | None = None,
-    anchor: Literal['top', 'center', 'bottom'] = 'bottom',
+    rows: int = 2,
+    anchor: Anchor = 'bottom',
     region: Rect | None = None,
     lane_gap: float = 0.3,
     preview: float = 5.0,
@@ -48,25 +52,101 @@ Track(
     bpm: float | None = None,
     fonts: tuple[int, ...] | None = None,
     ruby_fonts: tuple[int, ...] = (),
-    include_targets: bool = False,
-    cues: Mapping[str, Mapping[str, object]] | None = None,
-    particles: Mapping[str, object] | None = None,
-    section_gap: float = 4.0,
+    cues: Mapping[str, kara_templater.CuePreset] | None = None,
+    chapter_cue: kara_templater.ChapterCue | None = None,
+    particles: ParticlePreset | None = None,
     effects: tuple[LyricEffect, ...] = (),
     replacements: tuple[LyricReplacement, ...] = (),
-    row_policy: Literal['pages', 'strict', 'available'] = 'pages',
-    row_alignment: Literal['left', 'center', 'right', 'alternating'] | None = None,
-    row_gap: float | None = None,
+    wipes: tuple[LyricWipe, ...] = (),
+    channel_styles: Mapping[int, ChannelStyle] | None = None,
+    align: Alignment | None = None,
+    row_step: float | None = None,
+    row_reference: Literal['baseline', 'top'] = 'baseline',
+    row_offsets: Mapping[int, Vec2] | None = None,
+    reset_on_chapter: bool = True,
+    center_unpaired_last_line: bool = True,
+    line_placements: Mapping[str, TrackRow | SoloLine] | None = None,
+    row_continuity: RowContinuity | None = None,
+    row_fit: RowFit | None = None,
     ruby_gap: float | None = None,
     reserved_border: float | None = None,
-    row_offsets: tuple[Vec2, ...] = (),
-    bottom_align_rows: bool = False,
+    space_width_percent: int | None = None,
+    min_outline_gap: float | None = None,
+    symbols: Mapping[str, LyricSymbol] | None = None,
+    stroke_flash: bool = False,
+    id: str | None = None,
+    layout_role: Literal['vocal', 'overlay'] = 'vocal',
+    line_cues: Mapping[str, tuple[LyricCue, ...]] | None = None,
 )
 ```
 
 ### Methods
 
 - `Track.to_portable(self, *, width: 'int' = 1920, height: 'int' = 1080) -> 'dict[str, object]'` — Serialize to the native Rust portable_scene wire format.
+- `Track.with_line_placement(self, lines: 'str | Sequence[str]', placement: 'TrackRow | SoloLine') -> 'Track'` — Replace the placement override for one or more source line IDs.
+
+## `TrackRow`
+
+Override a line's slot or alignment, or start a new row section.
+
+```python
+TrackRow(
+    row: int | None = None,
+    align: Alignment | None = None,
+    offset: Vec2 = Vec2(x=0.0, y=0.0),
+    start_section: bool = False,
+)
+```
+
+### Methods
+
+- `TrackRow.to_portable(self) -> 'dict[str, object]'` — Serialize a placement that stays in the track's rows.
+
+## `SoloLine`
+
+Place a single lyric independently, centered in its region by default.
+
+```python
+SoloLine(
+    anchor: Anchor = 'center',
+    align: Alignment = 'center',
+    region: Rect | None = None,
+)
+```
+
+### Methods
+
+- `SoloLine.to_portable(self) -> 'dict[str, object]'` — Serialize a placement that leaves the track's row cycle untouched.
+
+## `RowContinuity`
+
+Join handoffs within a section and hold its remaining rows through the close.
+
+```python
+RowContinuity(
+    chapters: tuple[str, ...] | None = None,
+    hold_unpaired_rows: bool = True,
+)
+```
+
+### Methods
+
+- `RowContinuity.to_portable(self) -> 'dict[str, object]'` — Serialize the selected chapters and closing-row policy.
+
+## `RowFit`
+
+Balance alternating pairs horizontally and fit their clearance to visible neighbors.
+
+```python
+RowFit(
+    balance: bool = True,
+    clearance: float | LengthExpr | None = None,
+)
+```
+
+### Methods
+
+- `RowFit.to_portable(self) -> 'dict[str, object]'` — Request a fit based on the measured two-row layout.
 
 ## `LyricSpan`
 
@@ -91,6 +171,77 @@ LyricSpan(
 - `LyricSpan.text(line: 'str', phrase: 'str', *, occurrence: "int | Literal['all'] | None" = None, boundary: "Literal['strict', 'expand']" = 'strict') -> 'LyricSpan'` — Select a unique phrase, a numbered occurrence or all non-overlapping matches.
 - `LyricSpan.to_portable(self) -> 'dict[str, object]'`
 - `LyricSpan.with_reading(self, phrase: 'str', *, occurrence: "int | Literal['all'] | None" = None) -> 'LyricSpan'` — Restrict the reading selection to a phrase within the selected units.
+
+## `LyricSymbol`
+
+Draw a vector glyph in place of a timed lyric character.
+
+```python
+LyricSymbol(
+    path: VectorPath,
+    advance: float = 1.0,
+    size: float | None = None,
+)
+```
+
+### Methods
+
+- `LyricSymbol.to_portable(self) -> 'dict[str, object]'` — Serialize the glyph, with its path and advance in em units.
+
+## `LyricWipe`
+
+Sweep a selected phrase with its own scene time and paint channel.
+
+```python
+LyricWipe(
+    span: LyricSpan,
+    start: float,
+    end: float,
+    color: Color,
+    target: Literal['fill', 'outline'] = 'fill',
+)
+```
+
+### Methods
+
+- `LyricWipe.to_portable(self) -> 'dict[str, object]'` — Serialize an independent lyric sweep.
+
+## `ChannelStyle`
+
+Override the sung paint for a lyric color channel.
+
+```python
+ChannelStyle(
+    sung_fill: Color | None = None,
+    sung_outline: Color | None = None,
+    ruby_sung_fill: Color | None = None,
+    ruby_sung_outline: Color | None = None,
+)
+```
+
+### Methods
+
+- `ChannelStyle.to_portable(self) -> 'dict[str, int]'` — Serialize the paint fields explicitly set for this channel.
+
+## `ParticlePreset`
+
+Emit a particle effect on note attacks with optional lifetime reservation.
+
+```python
+ParticlePreset(
+    kind: Literal['none', 'ripple', 'twinkle', 'twinkle_classic', 'note', 'petal', 'snow', 'snow_solid'] = 'none',
+    size: float = 0.4,
+    rate: float | None = None,
+    seed: int | None = None,
+    max_particles: int = 512,
+    colors: tuple[kara_templater.types.Color, ...] | None = None,
+    reserve_lifetime: bool = False,
+)
+```
+
+### Methods
+
+- `ParticlePreset.to_portable(self) -> dict[str, object]` — Serialize the effect and its occupancy request for the scene compiler.
 
 ## `LyricEffect`
 
@@ -166,9 +317,11 @@ LyricReplacement(
     offset: float = 0.0,
     duration: float | None = None,
     layout: Literal['slot', 'reflow'] = 'slot',
+    reflow_duration: float = 0.0,
     relative_to: LyricSpan | None = None,
     motion: Motion | None = None,
     brush: Brush | None = None,
+    materials: tuple[MaterialClip, ...] = (),
 )
 ```
 
@@ -190,17 +343,33 @@ WipeHighlight(
     ruby_feather: float | LengthExpr | None = None,
     angle: float | None = None,
     reverse: bool | None = None,
-    reading_units: bool = False,
+    pacing: Literal['continuous', 'notes', 'readings'] = 'continuous',
     edge_duration: float = 0.02,
-    pulse: Literal['utopia', 'zoom'] | None = None,
+    pulse: Literal['utopia', 'zoom'] | ScalePulse | None = None,
     curve_level: int = 1,
     scanline: Scanline | None = None,
+    front_color: Color | None = None,
 )
 ```
 
 ### Methods
 
 - `WipeHighlight.to_portable(self) -> 'dict[str, object]'` — Serialize to the native Rust portable_scene wipe wire format.
+
+## `ScalePulse`
+
+Scale a lyric glyph around its center within its sung interval.
+
+```python
+ScalePulse(
+    peak: float = 1.1,
+    peak_at: float = 0.5,
+)
+```
+
+### Methods
+
+- `ScalePulse.to_portable(self) -> 'dict[str, object]'` — Serialize the peak scale and its fractional position within the note.
 
 ## `SwitchHighlight`
 

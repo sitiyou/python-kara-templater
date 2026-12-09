@@ -4,7 +4,7 @@ use crate::ruby_layout::source::{EventLayout, Style};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Preset {
     #[serde(default = "none")]
     pub kind: String,
@@ -16,6 +16,8 @@ pub(crate) struct Preset {
     #[serde(default = "stars::budget")]
     max_particles: usize,
     colors: Option<Vec<u32>>,
+    #[serde(default)]
+    pub(crate) reserve_lifetime: bool,
 }
 fn size() -> f64 {
     0.40
@@ -33,6 +35,7 @@ impl Default for Preset {
             seed: None,
             max_particles: stars::budget(),
             colors: None,
+            reserve_lifetime: false,
         }
     }
 }

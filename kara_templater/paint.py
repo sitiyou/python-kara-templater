@@ -215,6 +215,9 @@ class MaterialClip:
     """Apply registered ShaderPaint using seconds relative to the draw's start.
 
     If both `duration` and `end` are omitted, the clip runs to the draw's end.
+    On a lyric wipe, `wipe_mix` sets the waiting-side strength; it increases
+    through the feather to full strength on the sung side. `None` applies the
+    material at full strength throughout its time window.
     """
 
     program: str
@@ -223,6 +226,7 @@ class MaterialClip:
     end: float | None = None
     arguments: tuple[MaterialArg, ...] = ()
     target: Literal["fill", "outline", "shadow", "all"] = "fill"
+    wipe_mix: float | None = None
 
     def __post_init__(self) -> None:
         if self.duration is not None and self.end is not None:
@@ -231,6 +235,8 @@ class MaterialClip:
             raise ValueError("MaterialClip end must be greater than start")
         if self.duration is not None and self.duration <= 0.0:
             raise ValueError("MaterialClip duration must be positive")
+        if self.wipe_mix is not None and not 0.0 <= self.wipe_mix <= 1.0:
+            raise ValueError("MaterialClip wipe_mix must be between 0 and 1")
 
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust material::Clip wire format."""
@@ -246,4 +252,6 @@ class MaterialClip:
             out["duration"] = dur
         if self.arguments:
             out["arguments"] = [_encode_material_arg(arg) for arg in self.arguments]
+        if self.wipe_mix is not None:
+            out["wipeMix"] = self.wipe_mix
         return out

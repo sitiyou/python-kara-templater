@@ -2,15 +2,28 @@
 mod handoffs;
 mod input;
 use super::{track, Draw, Error, Font, Scene};
+use crate::row_layout::source::Source;
 pub(super) use input::{reject_mixed, Input};
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use std::collections::{btree_map::Entry, BTreeMap};
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum LayoutRole {
+    #[default]
+    Vocal,
+    Overlay,
+}
+
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct TrackLayer {
-    pub(super) source: Value,
+    id: Option<String>,
+    #[serde(default)]
+    layout_role: LayoutRole,
+    source: Option<Source>,
+    source_ref: Option<usize>,
     pub(super) layout: Map<String, Value>,
     #[serde(default)]
     pub(super) output: Map<String, Value>,
@@ -25,25 +38,35 @@ pub(super) struct TrackLayer {
     pub(super) ruby_font: Option<super::fonts::FontSpec>,
 }
 impl TrackLayer {
-    fn prepare(mut self, fonts: &[&Font]) -> Result<track::Prepared, Error> {
+    pub(super) fn lyrics<'a>(&'a self, sources: &'a [Source]) -> Result<&'a Source, Error> {
+        match (&self.source, self.source_ref) {
+            (Some(source), None) => Ok(source),
+            (None, Some(index)) => sources.get(index).ok_or_else(|| "unknown lyric source index".into()),
+            _ => Err("track requires exactly one of source or sourceRef".into()),
+        }
+    }
+
+    fn prepare(
+        mut self,
+        fonts: &[&Font],
+        paths: &BTreeMap<String, Vec<crate::path::Contour>>,
+        sources: &[Source],
+    ) -> Result<track::Prepared, Error> {
         let mut track = match self.layout.remove("track") {
             None => Map::new(),
             Some(Value::Object(track)) => track,
             Some(_) => return Err("expected track layout options".into()),
         };
-        track.insert("source".into(), self.source);
-        track.insert("layout".into(), Value::Object(self.layout));
-        if ["start", "end", "sourceFps", "maxBytes", "overlay"]
-            .iter()
-            .any(|&key| self.output.contains_key(key))
-        {
-            return Err("set the export window, frame rate and budget on the scene".into());
-        }
-        track.insert("output".into(), Value::Object(self.output));
+        track.insert("layout".into(), Value::Object(std::mem::take(&mut self.layout)));
+        track.insert("output".into(), Value::Object(std::mem::take(&mut self.output)));
         let input: track::Input = serde_json::from_value(Value::Object(track))
             .map_err(|e| Error::Message(e.to_string()))?;
-        let indices = self.fonts.unwrap_or_else(|| (0..fonts.len()).collect());
-        input.prepare(fonts, indices, self.ruby_fonts)
+        let indices = self.fonts.take().unwrap_or_else(|| (0..fonts.len()).collect());
+        let ruby_fonts = std::mem::take(&mut self.ruby_fonts);
+        let mut prepared = input.prepare(self.lyrics(sources)?, fonts, indices, ruby_fonts, paths)?;
+        prepared.id = self.id;
+        prepared.layout_role = self.layout_role;
+        Ok(prepared)
     }
 }
 
@@ -120,10 +143,8 @@ impl super::Definitions {
 
 struct Composition<'a> {
     fonts: &'a [&'a Font<'a>],
-    canvas: [u32; 2],
     paths: BTreeMap<String, Vec<crate::path::Contour>>,
     definitions: super::Definitions,
-    reconcile_tracks: bool,
     materials: std::collections::BTreeMap<String, crate::material::Definition>,
     motion_layers: Vec<std::rc::Rc<super::layers::Layer>>,
     layer_stacks: Vec<Vec<std::rc::Rc<super::layers::Layer>>>,
@@ -169,10 +190,11 @@ impl Composition<'_> {
         Ok(())
     }
 
-    fn add_track(&mut self, track: Scene, parent: &super::groups::Ancestry) -> Result<(), Error> {
-        if [track.width, track.height] != self.canvas {
-            return Err("track and scene canvas dimensions differ".into());
-        }
+    fn add_track(
+        &mut self,
+        track: track::TrackDraws,
+        parent: &super::groups::Ancestry,
+    ) -> Result<(), Error> {
         merge_programs(&mut self.materials, track.materials, "material")?;
         self.draws.extend(track.draws.into_iter().map(|mut draw| {
             let local = draw.ancestry.visible;
@@ -199,39 +221,6 @@ impl Composition<'_> {
         shape_draws: &[u8],
         parent: &super::groups::Ancestry,
     ) -> Result<(), Error> {
-        let mut entries = entries;
-        let anchored = entries
-            .iter()
-            .any(|e| matches!(e, Input::Group(g) if g.anchor.is_some()));
-        if anchored
-            || self.reconcile_tracks
-                && entries
-                    .iter()
-                    .filter(|e| matches!(e, Input::Track(_)))
-                    .take(2)
-                    .count()
-                    == 2
-        {
-            entries = entries
-                .into_iter()
-                .map(|e| match e {
-                    Input::Track(layer) => layer
-                        .prepare(self.fonts)
-                        .map(|p| Input::Prepared(Box::new(p))),
-                    other => Ok(other),
-                })
-                .collect::<Result<_, _>>()?;
-            let mut plans: Vec<_> = entries
-                .iter_mut()
-                .filter_map(|e| match e {
-                    Input::Prepared(p) => Some(&mut p.plan),
-                    _ => None,
-                })
-                .collect();
-            if self.reconcile_tracks && plans.len() > 1 {
-                handoffs::coordinate(&mut plans)?;
-            }
-        }
         let mut endpoints = track::morph::Endpoints::default();
         for entry in &entries {
             if let Input::LyricTransform(link) = entry {
@@ -239,7 +228,10 @@ impl Composition<'_> {
             }
         }
         let mut anchors = std::collections::HashMap::new();
-        if anchored {
+        if entries
+            .iter()
+            .any(|e| matches!(e, Input::Group(g) if g.anchor.is_some()))
+        {
             let tracks: Vec<_> = entries
                 .iter()
                 .filter_map(|e| {
@@ -275,12 +267,9 @@ impl Composition<'_> {
                         anchor.attach(children, &mut self.draws)?;
                     }
                 }
-                Input::Track(layer) => {
-                    let track = layer.prepare(self.fonts)?;
-                    self.add_track(track.lower(true, self.fonts, &mut endpoints)?, parent)?
-                }
+                Input::Track(_) => unreachable!("schedule prepares every track before drawing"),
                 Input::Prepared(track) => {
-                    self.add_track(track.lower(true, self.fonts, &mut endpoints)?, parent)?
+                    self.add_track(track.lower(self.fonts, &mut endpoints)?, parent)?
                 }
                 Input::StarBurst(burst) => {
                     self.draws.extend(burst.draws()?.map(|mut draw| {
@@ -314,11 +303,15 @@ impl Composition<'_> {
 }
 
 pub(super) fn expand(
-    scene: Scene<Input>,
+    mut scene: Scene<Input>,
     fonts: &[&Font],
     shape_draws: &[u8],
 ) -> Result<Scene<Draw>, Error> {
+    if let Some(conflict) = handoffs::prepare(&mut scene, fonts)?.first() {
+        return Err(Error::Message(conflict.to_string()));
+    }
     let Scene {
+        _schema_version: (),
         width,
         height,
         start,
@@ -326,7 +319,7 @@ pub(super) fn expand(
         source_fps,
         max_bytes,
         overlay,
-        reconcile_tracks,
+        lyric_sources: _,
         mut definitions,
         materials,
         motions,
@@ -357,9 +350,7 @@ pub(super) fn expand(
         .collect::<Result<_, _>>()?;
     let mut composition = Composition {
         fonts,
-        canvas: [width, height],
         paths,
-        reconcile_tracks,
         definitions,
         materials,
         motion_layers,
@@ -368,6 +359,7 @@ pub(super) fn expand(
     };
     composition.expand(entries, shape_draws, &Default::default())?;
     Ok(Scene {
+        _schema_version: (),
         width,
         height,
         start,
@@ -375,7 +367,7 @@ pub(super) fn expand(
         source_fps,
         max_bytes,
         overlay,
-        reconcile_tracks: false,
+        lyric_sources: Vec::new(),
         definitions: Default::default(),
         materials: composition.materials,
         motions,

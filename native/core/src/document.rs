@@ -187,29 +187,21 @@ pub(crate) fn read(text: &str) -> Result<Value, String> {
 /// ptr spans len UTF-8 bytes and out is writable. Free the status-prefixed
 /// result with kara_free_bytes.
 #[no_mangle]
-pub unsafe extern "C" fn kara_document(
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-    ordered_pairs: u32,
-) -> *mut u8 {
+pub unsafe extern "C" fn kara_document(ptr: *const u8, len: usize, out: *mut usize) -> *mut u8 {
     ass::response(
         str::from_utf8(slice::from_raw_parts(ptr, len))
             .map_err(|e| e.to_string())
             .and_then(read)
             .map(|mut doc| {
-                // JavaScript reorders numeric object properties. Ship raw columns as
-                // entries when the host cannot retain their source order in a map.
-                if ordered_pairs != 0 {
-                    for row in doc["records"]
-                        .as_array_mut()
-                        .unwrap()
-                        .iter_mut()
-                        .filter_map(Value::as_array_mut)
-                    {
-                        let fields = std::mem::take(row[1].as_object_mut().unwrap());
-                        row[1] = json!(fields.into_iter().collect::<Vec<_>>());
-                    }
+                // Entry pairs retain column order even for numeric names in JavaScript.
+                for row in doc["records"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .filter_map(Value::as_array_mut)
+                {
+                    let fields = std::mem::take(row[1].as_object_mut().unwrap());
+                    row[1] = json!(fields.into_iter().collect::<Vec<_>>());
                 }
                 doc
             }),

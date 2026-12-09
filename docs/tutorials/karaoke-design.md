@@ -18,14 +18,13 @@ song = Document.from_lyrics([line], width=1920, height=1080)
 ## Add ruby readings
 
 ```python
-from dataclasses import replace
-from kara_templater import Color, LyricCue, Rect, Scene, Track, TransitionPreset, WipeHighlight
-lead_line = replace(line, cues=(LyricCue("pickup", "lamps", placement="inline"),))
-lead = Track(source=(lead_line,), font="Noto Sans CJK JP", rows=1,
+from kara_templater import Color, LyricCue, Rect, Scene, SignalCue, Track, TransitionPreset, WipeHighlight
+lead = Track(source=song, font="Noto Sans CJK JP", rows=1,
              region=Rect(96, 480, 1728, 540),
              highlight=WipeHighlight(color=Color.hex("#ffe09a")),
              transitions=TransitionPreset(enter="fade", exit="fade"),
-             cues={"lamps": {"type": "signal", "steps": 3, "step_duration_hint": 1 / 3}})
+             cues={"lamps": SignalCue(step_duration_hint=1 / 3)},
+             line_cues={line.id: (LyricCue("pickup", "lamps", placement="inline"),)})
 ```
 
 ## Separate harmony onto its own track
@@ -38,13 +37,13 @@ harmony = Track(source=(answer,), font="Noto Sans CJK JP", anchor="top", rows=1,
                 region=Rect(96, 96, 1728, 300),
                 highlight=WipeHighlight(color=Color.hex("#cbacff")))
 scene = Scene(width=song.width, height=song.height).add(lead, harmony)
-print(scene.layout()["conflicts"])
+print(scene.layout().conflicts)
 scene.export("build/song-layout.hook")
 ```
 
 ## Add a rhythmic count-in
 
-The lead starts at 1.0 s, so this cue starts at zero and finishes at the onset of the first sung note. To reuse the design on an ASS song, put the marker in the appropriate line and keep the same preset name in the template. [Cue syntax](../guides/text-and-cues.md)
+The lead starts at 1.0 s, so this cue starts at zero and finishes at the first sung note. Use `Track.line_cues` to assign cues by line ID, or `Track.chapter_cue` to add one at each chapter opening. [Count-in cues](../guides/text-and-cues.md)
 
 ## Put the whole song together
 

@@ -1,5 +1,4 @@
-//! Fit lyric rule durations to row handoffs and bind paint aliases to node-local clocks.
-pub(crate) mod line;
+//! Fit transition durations to the allocated lyric display window.
 
 #[derive(Clone, Copy, serde::Serialize)]
 #[serde(untagged)]
@@ -18,10 +17,6 @@ pub(crate) struct Fitted {
     anchor: Anchor,
     duration: f64,
     offset: f64,
-    #[allow(dead_code)]
-    pub(crate) prefix: f64,
-    #[allow(dead_code)]
-    pub(crate) hold: bool,
 }
 
 impl FitWindow {
@@ -30,30 +25,18 @@ impl FitWindow {
         anchor: Anchor,
         duration: f64,
         offset: f64,
-        cue: bool,
         fit_end: Option<&str>,
-        mut hold: bool,
     ) -> Option<Fitted> {
-        let scale = match (anchor, cue) {
-            (Anchor::Display("enter"), false) => self.scales[0],
-            (Anchor::Display(_), false) => self.scales[1],
+        let scale = match anchor {
+            Anchor::Display("enter") => self.scales[0],
+            Anchor::Display(_) => self.scales[1],
             _ => 1.,
         };
         let mut duration = duration * scale;
-        let mut prefix = 1.;
         if let Anchor::Time(at) = anchor {
             match fit_end.filter(|_| self.adaptive) {
                 Some("before_exit") => {
-                    let room = self.timing.max(self.release) - at - offset;
-                    if room < duration {
-                        prefix = if duration > 0. {
-                            room.max(0.) / duration
-                        } else {
-                            0.
-                        };
-                        duration = room;
-                        hold = false;
-                    }
+                    duration = duration.min(self.timing.max(self.release) - at - offset);
                 }
                 Some("display") => duration = duration.min(self.display - at - offset),
                 _ => (),
@@ -63,8 +46,6 @@ impl FitWindow {
             anchor,
             duration,
             offset: offset * scale,
-            prefix,
-            hold,
         })
     }
 }

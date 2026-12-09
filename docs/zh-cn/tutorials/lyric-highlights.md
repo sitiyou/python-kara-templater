@@ -21,7 +21,7 @@ from kara_templater import Color, Scanline, Scene, Track, TransitionPreset, Wipe
 highlight = WipeHighlight(color=Color.hex("#68d8ff"), ruby_color=Color.hex("#ffe09a"),
                           pulse="utopia",
                           scanline=Scanline(width=em(0.12), softness=em(0.05)))
-lead = Track(source=song, font="Noto Sans CJK JP", highlight=highlight, include_targets=True,
+lead = Track(source=song, font="Noto Sans CJK JP", highlight=highlight,
              transitions=TransitionPreset(enter="fade", exit="fade"))
 scene = Scene(width=song.width, height=song.height).add(lead)
 scene.export("build/highlight.hook")
@@ -32,10 +32,9 @@ scene.export("build/highlight.hook")
 先停在 1.5 秒，再停在「声」的长音中间。脉冲标记起音，光带指示进度，金色读音与青色正文容易区分。额外的节奏标记可以读取排版后的音节位置和时间。
 
 ```python
-row = scene.layout()["tracks"][0]["lines"][0]
-for item in row["targets"]["targets"]:
-    if item["role"] == "syllable":
-        print(item["position"], item["timing"])
+row = scene.layout(include_syllables=True).tracks[0].lines[0]
+for syllable in row.syllables:
+    print(syllable.bounds.center, syllable.timing)
 ```
 
 ## 为斜体歌词倾斜走字前沿

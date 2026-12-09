@@ -72,7 +72,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 长音渐进缩放 | [`pulse="zoom"`](../../reference/tracks.md#wipehighlight) |
 | 带起音脉冲的走字 | [`Track / WipeHighlight`](../../reference/tracks.md#wipehighlight) |
 | 填充与描边双色走字 | [`Track / WipeHighlight`](../../reference/tracks.md#wipehighlight) |
-| 起音时描边闪光 | [`output.strokeFlash`](../../reference/tracks.md#track) |
+| 起音时描边闪光 | [`Track.stroke_flash`](../../reference/tracks.md#track) |
 | 带边缘染色的羽化走字 | [`WipeHighlight(feather=…)`](../../reference/tracks.md#wipehighlight) |
 | 扫描线 | [`WipeHighlight / Scanline`](../../reference/tracks.md#wipehighlight) |
 | Utopia 弹动与扫描线 | [`WipeHighlight / Scanline`](../../reference/tracks.md#wipehighlight) |
@@ -82,13 +82,13 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 
 | 卡片 | 参数或类型 |
 | --- | --- |
-| 涟漪 | [`particles={"kind": "ripple"}`](../../reference/tracks.md#track) |
-| 漂移星光 | [`particles={"kind": "twinkle"}`](../../reference/tracks.md#track) |
-| 呼吸星光 | [`particles={"kind": "twinkle_classic"}`](../../reference/tracks.md#track) |
-| 音符 | [`particles={"kind": "note"}`](../../reference/tracks.md#track) |
-| 花瓣 | [`particles={"kind": "petal"}`](../../reference/tracks.md#track) |
-| 镂空雪花 | [`particles={"kind": "snow"}`](../../reference/tracks.md#track) |
-| 实心雪花 | [`particles={"kind": "snow_solid"}`](../../reference/tracks.md#track) |
+| 涟漪 | [`particles=ParticlePreset("ripple")`](../../reference/tracks.md#track) |
+| 漂移星光 | [`particles=ParticlePreset("twinkle")`](../../reference/tracks.md#track) |
+| 呼吸星光 | [`particles=ParticlePreset("twinkle_classic")`](../../reference/tracks.md#track) |
+| 音符 | [`particles=ParticlePreset("note")`](../../reference/tracks.md#track) |
+| 花瓣 | [`particles=ParticlePreset("petal")`](../../reference/tracks.md#track) |
+| 镂空雪花 | [`particles=ParticlePreset("snow")`](../../reference/tracks.md#track) |
+| 实心雪花 | [`particles=ParticlePreset("snow_solid")`](../../reference/tracks.md#track) |
 | 走字无装饰 | [`particles=None`](../../reference/tracks.md#track) |
 
 ## 提示
@@ -125,7 +125,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 卡片 | 参数或类型 |
 | --- | --- |
 | 交替放置歌词行 | [`Track(rows=2)`](../../reference/tracks.md#track) |
-| 带时间轴的自定义歌词符号 | [`layout.guideSymbols`](../../reference/tracks.md#track) |
+| 带时间轴的自定义歌词符号 | [`Track.symbols`](../../reference/tracks.md#track)、[`LyricSymbol`](../../reference/tracks.md#lyricsymbol) |
 | 文字与矢量图形一起缩放 | [`Group`](../../reference/scenes.md#group) |
 
 ## 排印
@@ -158,7 +158,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 跟随唱前色 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |
 | 跟随唱后色 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |
 | 渐变扫描线 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |
-| 走字前沿染色 | [`output.highlight.frontColor`](../../reference/tracks.md#wipehighlight) |
+| 走字前沿染色 | [`WipeHighlight.front_color`](../../reference/tracks.md#wipehighlight) |
 
 ## 几何
 

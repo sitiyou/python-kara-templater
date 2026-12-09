@@ -16,12 +16,13 @@ Motion(
 
 ### Methods
 
+- `Motion.from_relative_keyframes(start: 'float', *keyframes: 'Keyframe') -> 'Motion'` — Place pose keyframes at offsets in seconds from a scene start time.
 - `Motion.shader(program: 'str', *, start: 'float | None' = None, duration: 'float | None' = None, parameters: 'Sequence[float]' = ()) -> 'Motion'` — Bind a registered ShaderMotion program by name.
 - `Motion.to_portable(self) -> 'dict[str, object]'` — Serialize to the native Rust portable_scene Motion wire format.
 
 ## `Keyframe`
 
-Pose keyframe at a time in scene seconds.
+Pose keyframe at a time in scene seconds. The easing applies toward the next keyframe.
 
 ```python
 Keyframe(
@@ -74,6 +75,7 @@ TransitionPreset(
     morph: float | None = None,
     enter_by_line: Mapping[str, TransitionKind | PhaseMotion] | None = None,
     exit_by_line: Mapping[str, TransitionKind | PhaseMotion] | None = None,
+    fit: Literal['shrink', 'exit_first', 'preserve'] = 'shrink',
 )
 ```
 
@@ -123,7 +125,7 @@ def four_way_in() -> 'PhaseMotion'
 ## `TransitionKind`
 
 ```python
-TransitionKind = Literal['none', 'fade', 'rise', 'slide_in', 'slide_out', 'wave_in', 'tracking_in', 'stretch_in', 'stretch_out', 'glow_in', 'glow_out', 'utopia', 'char_fade', 'char_drip', 'tilt_pop', 'spin_flip', 'scatter_out', 'converge_out']
+TransitionKind = Literal['none', 'fade', 'rise', 'slide_in', 'slide_out', 'wave_in', 'tracking_in', 'stretch_in', 'stretch_out', 'glow_in', 'glow_out', 'utopia', 'char_fade', 'char_drip', 'tilt_pop', 'spin_flip', 'scatter_out', 'converge_out', 'sparkle', 'assemble_in', 'dissolve_out', 'ripple', 'note', 'petal', 'snow', 'snow_solid']
 ```
 
 ## `TransitionUnit`

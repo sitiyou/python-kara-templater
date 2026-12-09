@@ -13,6 +13,7 @@ from kara_templater import (
     Document,
     FontSource,
     FontSpec,
+    Group,
     LyricSegment,
     LyricSource,
     LyricUnit,
@@ -21,7 +22,7 @@ from kara_templater import (
     Track,
     Vec2,
     VectorPath,
-    layout_tracks,
+    compile_hook,
     load_font,
     resolve_font,
 )
@@ -86,7 +87,7 @@ def test_em_geometry_is_independent_of_windows_metrics_and_face_units():
     line = LyricSource("ab", 0, 1, "AH", (LyricUnit(0, 2, (LyricSegment(0, 1, "HA"),)),))
     track = Track(source=(line,), fonts=(0, 1), size=50, ruby_size=25, border=0)
     scene = Scene().add(track)
-    expected = layout_tracks([track], fonts=[primary, original])
+    expected = scene.layout(fonts=[primary, original])
     hook = scene.compile_hook(fonts=[primary, original])
     path = VectorPath.from_text("H", original, size=50)
 
@@ -97,7 +98,7 @@ def test_em_geometry_is_independent_of_windows_metrics_and_face_units():
             output = io.BytesIO()
             font.save(output)
         changed = FontSource(output.getvalue())
-        assert layout_tracks([track], fonts=[primary, changed]) == expected
+        assert scene.layout(fonts=[primary, changed]) == expected
         assert scene.compile_hook(fonts=[primary, changed]) == hook
         assert VectorPath.from_text("H", changed, size=50) == path
 
@@ -117,6 +118,35 @@ def test_multiscript_bidi_and_cjk_fallback_compile():
     )
     hook = scene.compile_hook()
     assert b"//!HOOK MAIN" in hook
+
+
+def test_portable_fonts_cover_each_track_using_a_shared_document():
+    primary = load_font(FONTS / "KaraTestPrimary.ttf")
+    load_font(FONTS / "KaraTestCJK.ttf")
+    line = LyricSource("shared", 2, 3, "A時", (LyricUnit(0, 2, (LyricSegment(2, 3, "時"),)),))
+    song = Document.from_lyrics((line,))
+    scene = Scene().add(
+        Track(song, font=primary, rows=1),
+        Group((Track(song, font=primary, ruby_font=primary, rows=1, anchor="top"),)),
+    )
+    payload, faces = scene.export_portable()
+    assert len(faces) == 2
+    assert compile_hook(payload, fonts=faces) == scene.compile_hook()
+
+
+def test_portable_font_resources_preserve_caller_fonts_and_resolved_indices():
+    supplied = FontSource((FONTS / "KaraTestPrimary.ttf").read_bytes())
+    scene = Scene().add(TextDraw("A", 0, 1, Vec2(80, 40), fonts=(0,)))
+    payload, fonts = scene.export_portable(fonts=[supplied])
+    assert fonts == [supplied]
+    assert compile_hook(payload, fonts=fonts) == scene.compile_hook(fonts=[supplied])
+
+    family = load_font(FONTS / "KaraTestCJK.ttf")
+    scene.add(TextDraw("時", 0, 1, Vec2(180, 40), font=family))
+    payload, fonts = scene.export_portable(fonts=[supplied])
+    assert fonts[0] is supplied
+    assert fonts[1].data == (FONTS / "KaraTestCJK.ttf").read_bytes()
+    assert compile_hook(payload, fonts=fonts) == scene.compile_hook(fonts=[supplied])
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="FONTCONFIG_FILE isolation test targets Linux")

@@ -60,7 +60,9 @@ When a phrase repeats on the same line, pass `occurrence=2` for the second match
 
 The default `clock="syllable"` starts the effect at each selected unit’s onset. Readings use their own glyph intervals. Use `clock="span"` to run one clock from the first selected unit’s onset to the last unit’s release. Material offsets and motion keyframes are relative to that origin in seconds. With no explicit duration, shader progress reaches one at release and stays there until the draw clears. An explicit material duration ends the effect and restores the underlying paint.
 
-For a straight cut or a band, pass a `FragmentClip` with a normal in glyph-local coordinates. The renderer keeps projections in `[minimum, maximum)` and rejects other pixels before computing glyph coverage. Omit either bound for an open side. Use `mask=None` when geometry alone defines the piece. A registered `MaterialClip` with `target="all"`, zero start and no duration can add custom shading or define the entire cut when the shape needs a shader. The fragments take over the selected ink at onset, including outline and shadow, and compose with existing motion. Only one set of fragments may select the same glyph.
+Set `MaterialClip("wash", wipe_mix=0)` to reveal the material with the track's wipe. A value such as `0.4` applies 40% of the material on the waiting side, then blends to full strength through the existing feather. A translucent scanline drawn over the glyph uses the waiting-side strength because the overlay starts from the waiting paint. The effect still starts on its own clock. Without a wipe on the draw, the material applies at full strength.
+
+For a straight cut or a band, pass a `FragmentClip` with a normal in glyph-local coordinates. The renderer keeps projections in `[minimum, maximum)` and rejects other pixels before computing glyph coverage. Omit either bound for an open side. Use `mask=None` when geometry alone defines the piece. A registered `MaterialClip` with `target="all"`, zero start, no duration and no `wipe_mix` can add custom shading or define the entire cut when the shape needs a shader. The fragments take over the selected ink at onset, including outline and shadow, and compose with existing motion. Only one set of fragments may select the same glyph.
 
 This example splits glyphs at `x = 16` in their local coordinates. Pass the result in `Track.effects`.
 
@@ -90,7 +92,7 @@ curve, use `sample_keyframes(fn, start, end)` to produce declarative motion.
 
 Use `scene.layout()` to position decorations from measured lyric lines.
 The [WGSL example](../../examples/wgsl_material.py) uses each line's
-`position` and `display` interval to place and time a vector ornament.
+`origin` and `display` interval to place and time a vector ornament.
 
 ## Compile the same scene in WebAssembly
 

@@ -5,7 +5,7 @@ mod capture;
 mod packed;
 pub(super) use packed::unpack;
 mod channels;
-use channels::{BORDER, FILL, GEOMETRY, OPACITY, OUTLINE, POSITION, SCALE, SKEW};
+use channels::{BORDER, FILL, GEOMETRY, OPACITY, OUTLINE, POSITION, ROTATION, SCALE, SKEW};
 pub(super) mod fold;
 mod world;
 use super::{Curve, Draw, Programs, Result};
@@ -308,7 +308,12 @@ impl Layer {
                 }
                 Ok(resolved)
             }
-            super::Motion::Glyph { effect, start, duration, parameters } => {
+            super::Motion::Glyph {
+                effect,
+                start,
+                duration,
+                parameters,
+            } => {
                 let mut layers = Vec::new();
                 let shader = super::Motion::Glyph {
                     effect,
@@ -357,6 +362,29 @@ impl Layer {
         })
     }
 
+    pub(super) fn reflow(start: f64, duration: f64, delta: f64) -> Rc<Self> {
+        Rc::new(Self {
+            base: Pose::default(),
+            calls: Rc::new(vec![Call {
+                effect: "Tween".into(),
+                parameters: vec![delta, 0.],
+                channels: POSITION,
+                start,
+                duration,
+                hold: true,
+                options: 0,
+                captured: None,
+                capture_base: false,
+                capture_at_start: false,
+                samples: vec![],
+                note_pulse: false,
+                curve: Curve::Named(crate::timeline::Rate::EaseOut),
+                progress_scale: 1.,
+                progress_offset: 0.,
+            }]),
+        })
+    }
+
     pub(super) fn freeze(&self, time: f64) -> Result<Rc<Self>> {
         let base = capture::at(&self.base, &self.calls, time)?;
         Ok(Rc::new(Self {
@@ -370,6 +398,40 @@ impl Layer {
             .iter()
             .any(|c| c.channels & (FILL | OUTLINE) != 0)
     }
+    pub(super) fn base_transform(&self) -> crate::affine::Pose {
+        crate::affine::State::from(self.base.geometry()).matrix()
+    }
+
+    pub(super) fn layout_transform(&self) -> Option<crate::affine::Pose> {
+        let moves = self.calls.iter().any(|call| {
+            let spatial = call.channels & (GEOMETRY & !OPACITY);
+            if spatial == 0 {
+                return false;
+            }
+            if call.effect != "Tween" {
+                return true;
+            }
+            // Pose keyframes also declare positions, scale and rotation for opacity-only fades.
+            let values = |pose: &Pose| {
+                pose.geometry()
+                    .into_iter()
+                    .zip([POSITION, POSITION, SCALE, SCALE, SKEW, SKEW, ROTATION])
+                    .filter_map(move |(value, channel)| (spatial & channel != 0).then_some(value))
+            };
+            let base = values(&self.base);
+            call.captured
+                .as_ref()
+                .is_some_and(|captured| values(captured).ne(base.clone()))
+                || call
+                    .parameters
+                    .iter()
+                    .copied()
+                    .take(base.clone().count())
+                    .ne(base)
+        });
+        (!moves).then(|| self.base_transform())
+    }
+
     pub(super) fn static_transform(&self) -> Result<Option<(crate::affine::Pose, f64)>> {
         let p = &self.base;
         if !(0. ..=1.).contains(&p.opacity) {
@@ -384,17 +446,7 @@ impl Layer {
                 "group motion requires positive duration and transform or opacity channels",
             );
         }
-        let pose = crate::affine::State::from([
-            p.position[0],
-            p.position[1],
-            p.scale[0],
-            p.scale[1],
-            p.skew[0],
-            p.skew[1],
-            p.rotation,
-            p.opacity,
-        ]);
-        Ok(self.calls.is_empty().then(|| (pose.matrix(), p.opacity)))
+        Ok(self.calls.is_empty().then(|| (self.base_transform(), p.opacity)))
     }
 
     pub(super) fn append_motion(
@@ -796,18 +848,52 @@ pub(super) fn envelope(
     time: f64,
     programs: &mut Programs<'_>,
 ) -> std::result::Result<Vec<u8>, super::Error> {
+    let [a, b, c, d, _, _] = draw.transform;
+    let mut offsets = [0.; 4];
+    let mut prefix = 0;
+    for layer in layers {
+        let [call] = layer.calls.as_slice() else {
+            break;
+        };
+        let [dx, dy] = call.parameters.as_slice() else {
+            break;
+        };
+        if layer.base != Pose::default()
+            || call.effect != "Tween"
+            || call.channels != POSITION
+            || call.has_capture()
+            || !call.has_unit_progress()
+            || !matches!(call.curve, Curve::Named(_))
+        {
+            break;
+        }
+        let x = a * dx + c * dy;
+        let y = b * dx + d * dy;
+        offsets[0] += x.min(0.);
+        offsets[1] += y.min(0.);
+        offsets[2] += x.max(0.);
+        offsets[3] += y.max(0.);
+        prefix += 1;
+    }
+    let layers = &layers[prefix..];
     let bounds = layers
         .iter()
         .rev()
         .map_while(|layer| keyframe_bounds(layer, time))
         .collect::<Vec<_>>();
     let outer = layer_envelope(&layers[..layers.len() - bounds.len()], draw, time, programs)?;
-    if outer.is_empty() || bounds.is_empty() {
-        return Ok(outer);
-    }
-    // Each authored keyframe layer moves in its parent's coordinates. Bound
-    // from the innermost layer out, including any preset motion on the glyph.
-    Ok(crate::coverage::keyframes(&outer, &bounds))
+    let envelope = if outer.is_empty() || bounds.is_empty() {
+        outer
+    } else {
+        // Each authored keyframe layer moves in its parent's coordinates.
+        crate::coverage::keyframes(&outer, &bounds)
+    };
+    // The outermost position tweens move the entire inner envelope in canvas space.
+    Ok(if prefix > 0 && !envelope.is_empty() {
+        crate::coverage::translated(&envelope, offsets)
+    } else {
+        envelope
+    })
 }
 
 fn keyframe_bounds(layer: &Layer, time: f64) -> Option<crate::coverage::KeyframeBounds> {
@@ -824,7 +910,10 @@ fn keyframe_bounds(layer: &Layer, time: f64) -> Option<crate::coverage::Keyframe
             || call.parameters.len() != 6
             || !call.samples.is_empty()
             || !call.has_unit_progress()
-            || call.captured.as_ref().is_some_and(|pose| pose.skew != [0.; 2])
+            || call
+                .captured
+                .as_ref()
+                .is_some_and(|pose| pose.skew != [0.; 2])
             || matches!(&call.curve, Curve::Knots(knots) if knots.iter().any(|[_, y]| !(0. ..=1.).contains(y)))
         {
             return None;
@@ -845,15 +934,23 @@ fn keyframe_bounds(layer: &Layer, time: f64) -> Option<crate::coverage::Keyframe
             unreachable!("validated keyframe parameters")
         };
         poses.push([x, y, sx, sy, rotation]);
-        if time >= stop && call.progress_offset + call.progress_scale == 1.
-            && !matches!(call.curve, Curve::Named(super::Rate::Jump) | Curve::Knots(_))
+        if time >= stop
+            && call.progress_offset + call.progress_scale == 1.
+            && !matches!(
+                call.curve,
+                Curve::Named(super::Rate::Jump) | Curve::Knots(_)
+            )
         {
             needs_base = false;
             break;
         }
         if let Some(pose) = call.capture_at(time, &layer.base) {
             poses.push([
-                pose.position[0], pose.position[1], pose.scale[0], pose.scale[1], pose.rotation,
+                pose.position[0],
+                pose.position[1],
+                pose.scale[0],
+                pose.scale[1],
+                pose.rotation,
             ]);
             needs_base = false;
             break;
@@ -924,9 +1021,7 @@ fn layer_envelope(
                 }
                 active = None;
             }
-            if call.effect == "Translation" && mask == POSITION
-                && call.parameters.len() == 8
-            {
+            if call.effect == "Translation" && mask == POSITION && call.parameters.len() == 8 {
                 base[0] = captured[0] + call.parameters[2];
                 base[1] = captured[1] + call.parameters[3];
                 continue;
@@ -1142,7 +1237,7 @@ pub(super) fn note_tween(
             duration: Some(call.duration),
             transform: Some(peak.values()),
             opacity: Some(draw.opacity),
-            curve: Curve::Named(super::Rate::Linear),
+            curve: call.curve.clone(),
             peak: call.parameters[3],
             fast_reveal: false,
         },
@@ -1158,9 +1253,10 @@ pub(super) fn changes_pen_metric(layers: &[Rc<Layer>]) -> bool {
         layer.base.scale != unit()
             || layer.base.skew != [0.; 2]
             || layer.base.rotation != 0.
-            || layer.calls.iter().any(|call| {
-                call.channels & (SCALE | SKEW | channels::ROTATION) != 0
-            })
+            || layer
+                .calls
+                .iter()
+                .any(|call| call.channels & (SCALE | SKEW | channels::ROTATION) != 0)
     })
 }
 
@@ -1228,4 +1324,37 @@ pub(super) fn encode(
         out[position..position + 4].copy_from_slice(&count.to_le_bytes());
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reflow_bounds_cover_both_directions_in_canvas_space() {
+        let draw = serde_json::from_str(
+            r#"{"first": 0, "stop": 1, "transform": [0, 1, -1, 0, 300, 240]}"#,
+        )
+        .unwrap();
+        let modules = Default::default();
+        let mut programs = Programs {
+            modules: &modules,
+            functions: vec![],
+            cases: vec![],
+            ids: HashMap::new(),
+            offsets: HashMap::new(),
+        };
+        let layers = [Layer::reflow(0., 1., -130.), Layer::reflow(0., 1., 64.)];
+        let mut coverage: Vec<_> = [10u32, 10, 64].into_iter().flat_map(u32::to_le_bytes).collect();
+        coverage.extend(envelope(&layers, &draw, 0.5, &mut programs).unwrap());
+        coverage.extend(0u32.to_le_bytes());
+        coverage.extend([0.0f64, 0., 20., 10., 0.].into_iter().flat_map(f64::to_le_bytes));
+        let mut tiles = Vec::new();
+        crate::coverage::rectangles_into(&coverage, &mut tiles).unwrap();
+        let words: Vec<_> = tiles
+            .chunks_exact(4)
+            .map(|n| u32::from_le_bytes(n.try_into().unwrap()))
+            .collect();
+        assert_eq!(words, [10, 10, 0, 4, 1, 5, 6]);
+    }
 }

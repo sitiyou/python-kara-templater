@@ -16,7 +16,7 @@ pub(in crate::portable_scene) struct Anchor {
     target: Target,
     #[serde(default)]
     cell: usize,
-    track: Option<usize>,
+    track: Option<String>,
     detach_at: Option<f64>,
 }
 pub(in crate::portable_scene) struct Placement {
@@ -30,9 +30,8 @@ impl Anchor {
     pub(in crate::portable_scene) fn bind(&self, tracks: &[&Prepared]) -> Result<Placement, Error> {
         let mut matches = tracks
             .iter()
-            .enumerate()
-            .filter(|(i, _)| self.track.is_none_or(|n| *i == n))
-            .flat_map(|(_, p)| {
+            .filter(|p| self.track.as_ref().is_none_or(|id| p.id.as_ref() == Some(id)))
+            .flat_map(|p| {
                 p.plan
                     .lines
                     .iter()
@@ -69,19 +68,8 @@ impl Anchor {
         let (transform, mut layers) =
             cell_placement(cell, line, style, line.transitions.glyph(slot), true);
         layers.insert(0, Layer::fixed(transform));
-        let [sx, sy] = cell.scale(style);
-        let [x, y, w, h] = cell.bounds;
-        let dx = x + w / 2. - cell.position[0];
-        let dy = y + h / 2. - cell.position[1];
-        let (sin, cos) = cell.rotation.to_radians().sin_cos();
-        let center = Layer::fixed([
-            1.,
-            0.,
-            0.,
-            1.,
-            (cos * dx + sin * dy) / sx,
-            (cos * dy - sin * dx) / sy,
-        ]);
+        let [x, y] = cell.glyph_local_center(style);
+        let center = Layer::fixed([1., 0., 0., 1., x, y]);
         if self
             .detach_at
             .is_some_and(|t| t < line.display[0] || t >= line.display[1])

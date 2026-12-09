@@ -21,7 +21,7 @@ from kara_templater import Color, Scanline, Scene, Track, TransitionPreset, Wipe
 highlight = WipeHighlight(color=Color.hex("#68d8ff"), ruby_color=Color.hex("#ffe09a"),
                           pulse="utopia",
                           scanline=Scanline(width=em(0.12), softness=em(0.05)))
-lead = Track(source=song, font="Noto Sans CJK JP", highlight=highlight, include_targets=True,
+lead = Track(source=song, font="Noto Sans CJK JP", highlight=highlight,
              transitions=TransitionPreset(enter="fade", exit="fade"))
 scene = Scene(width=song.width, height=song.height).add(lead)
 scene.export("build/highlight.hook")
@@ -32,10 +32,9 @@ scene.export("build/highlight.hook")
 Pause at 1.5 seconds, then halfway through the held 声. The pulse marks the attack, the band shows progress, and the gold reading distinguishes pronunciation from the cyan body. To position a separate accent use the measured syllable positions and timing.
 
 ```python
-row = scene.layout()["tracks"][0]["lines"][0]
-for item in row["targets"]["targets"]:
-    if item["role"] == "syllable":
-        print(item["position"], item["timing"])
+row = scene.layout(include_syllables=True).tracks[0].lines[0]
+for syllable in row.syllables:
+    print(syllable.bounds.center, syllable.timing)
 ```
 
 ## Slant the sweep for italic text

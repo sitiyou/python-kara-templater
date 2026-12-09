@@ -16,7 +16,7 @@ use shapes::{Coverage, Shape};
 mod track;
 use super::{atlas::Atlas, draws, hook_index, motion_shader, records::Table, shader};
 use super::{font::Font, material};
-use serde::Deserialize;
+use serde::{de, Deserialize, Deserializer};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap},
@@ -38,9 +38,22 @@ fn identity() -> [f64; 6] {
     [1., 0., 0., 1., 0., 0.]
 }
 
+fn scene_schema_version<'de, D: Deserializer<'de>>(input: D) -> std::result::Result<(), D::Error> {
+    let version = u32::deserialize(input)?;
+    if version == 1 {
+        Ok(())
+    } else {
+        Err(de::Error::custom(format_args!(
+            "unsupported scene schemaVersion {version}; expected 1"
+        )))
+    }
+}
+
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Scene<T = Draw> {
+    #[serde(rename = "schemaVersion", deserialize_with = "scene_schema_version")]
+    _schema_version: (),
     width: u32,
     height: u32,
     #[serde(default)]
@@ -53,7 +66,7 @@ struct Scene<T = Draw> {
     #[serde(default)]
     overlay: bool,
     #[serde(default)]
-    reconcile_tracks: bool,
+    lyric_sources: Vec<crate::row_layout::source::Source>,
     #[serde(default)]
     definitions: Definitions,
     #[serde(default)]
@@ -115,9 +128,9 @@ struct Draw {
     #[serde(skip)]
     lyric_cell: Option<(usize, usize, bool)>,
     #[serde(skip)]
-    fragment_clip: Option<super::clips::FragmentClip>,
+    wipe_waiting: bool,
     #[serde(skip)]
-    local_paint_keys: Option<Rc<[[f64; 2]]>>,
+    fragment_clip: Option<super::clips::FragmentClip>,
     #[serde(skip)]
     ancestry: groups::Ancestry,
     #[serde(rename = "layerRefs")]
@@ -1252,16 +1265,21 @@ fn compile(
                 descriptor.extend(paint.border.to_le_bytes());
             }
             if painted {
+                let wipe_side = if draw.wipe_waiting {
+                    material::WipeSide::Waiting
+                } else if draw.sweep.is_some() && p.kind <= 1 {
+                    material::WipeSide::Feathered
+                } else {
+                    material::WipeSide::Full
+                };
                 descriptor.extend(
                     materials
                         .calls(
                             &draw.materials,
-                            p.kind,
+                            (p.kind, wipe_side),
                             [origin, draw.stop],
                             [start, end],
-                            draw.local_paint_keys
-                                .as_deref()
-                                .unwrap_or(&scene.paint_keys),
+                            &scene.paint_keys,
                         )
                         .map_err(Error::Message)?,
                 );
@@ -1393,6 +1411,7 @@ fn compile(
         features,
         [&functions, &paint_shader, &sweep_shader, &cases, &paints],
         source_fps,
+        materials.feathered,
     );
     let Output::Hook(file) = output else {
         let reply = shader::resources::encode_reply(
@@ -1490,6 +1509,51 @@ struct ParsedScene<'a> {
     pixels: &'a [u8],
 }
 
+/// # Safety
+/// input spans len UTF-8 scene bytes. size and handle point to writable storage.
+/// Release the status-prefixed font bindings with kara_free_bytes and the font
+/// handle returned on success with kara_free_portable_fonts.
+#[cfg(not(target_arch = "wasm32"))]
+#[no_mangle]
+pub unsafe extern "C" fn kara_portable_fonts(
+    input: *const u8,
+    len: usize,
+    caller_count: usize,
+    size: *mut usize,
+    handle: *mut *mut fonts::PortableFonts,
+) -> *mut u8 {
+    *handle = std::ptr::null_mut();
+    let result = fonts::portable_fonts(slice::from_raw_parts(input, len), caller_count).map(
+        |(bindings, faces)| {
+            *handle = Box::into_raw(Box::new(faces));
+            bindings
+        },
+    );
+    response(result, &mut *size)
+}
+
+/// # Safety
+/// handle is live, and count points to writable storage. The returned views and
+/// their data stay valid until the caller frees the font handle.
+#[cfg(not(target_arch = "wasm32"))]
+#[no_mangle]
+pub unsafe extern "C" fn kara_portable_font_views(
+    handle: &fonts::PortableFonts,
+    count: *mut usize,
+) -> *const fonts::PortableFace {
+    let views = handle.views();
+    *count = views.len();
+    views.as_ptr()
+}
+
+/// # Safety
+/// handle is owned by the caller and no views into it are in use.
+#[cfg(not(target_arch = "wasm32"))]
+#[no_mangle]
+pub unsafe extern "C" fn kara_free_portable_fonts(handle: *mut fonts::PortableFonts) {
+    drop(Box::from_raw(handle));
+}
+
 fn parse_scene(bytes: &[u8]) -> std::result::Result<ParsedScene<'_>, Error> {
     let mut input = hook_index::Reader(bytes);
     let length = input.u32()? as usize;
@@ -1544,6 +1608,21 @@ fn parse_scene(bytes: &[u8]) -> std::result::Result<ParsedScene<'_>, Error> {
     })
 }
 
+fn with_scene_fonts<T>(
+    bytes: &[u8],
+    caller_fonts: &[&Font],
+    build: impl FnOnce(ParsedScene<'_>, &[&Font]) -> std::result::Result<T, Error>,
+) -> std::result::Result<T, Error> {
+    let mut parsed = parse_scene(bytes)?;
+    let mut pool = fonts::ResolvedPool::new(caller_fonts.len());
+    pool.resolve_scene(&mut parsed.source)?;
+    let resolved = pool.parse_fonts()?;
+    let mut fonts = Vec::with_capacity(caller_fonts.len() + resolved.len());
+    fonts.extend_from_slice(caller_fonts);
+    fonts.extend(resolved.iter());
+    build(parsed, &fonts)
+}
+
 unsafe fn export(
     ptr: *const u8,
     len: usize,
@@ -1557,26 +1636,18 @@ unsafe fn export(
     } else {
         slice::from_raw_parts(faces, count)
     };
-    let result = (|| {
-        let mut parsed = parse_scene(slice::from_raw_parts(ptr, len))?;
-        let mut pool = fonts::ResolvedPool::new(caller_fonts.len());
-        pool.resolve_scene(&mut parsed.source)?;
-        let resolved_owned = pool.parse_fonts()?;
-        let mut all_fonts: Vec<&Font> =
-            Vec::with_capacity(caller_fonts.len() + resolved_owned.len());
-        all_fonts.extend_from_slice(caller_fonts);
-        all_fonts.extend(resolved_owned.iter());
-        let mut scene = composition::expand(parsed.source, &all_fonts, parsed.shape_draws)?;
+    let result = with_scene_fonts(slice::from_raw_parts(ptr, len), caller_fonts, |parsed, fonts| {
+        let mut scene = composition::expand(parsed.source, fonts, parsed.shape_draws)?;
         finalize_window(&mut scene);
         compile(
             &scene,
             parsed.pixels,
-            &all_fonts,
+            fonts,
             output,
             &ExportOptions::default(),
             None,
         )
-    })();
+    });
     response(result, &mut *size)
 }
 

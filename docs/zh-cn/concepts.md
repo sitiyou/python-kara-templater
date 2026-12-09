@@ -27,7 +27,7 @@ scene = Scene(width=song.width, height=song.height).add(lead)
 唱当前行时，歌手已经可以预读下一行。`Track.preview` 决定提前显示的时间，`tail` 控制唱完后的留屏。连续换行时可用时间变短，使用实际排出的显示区间安排装饰。
 
 ```python
-print(scene.layout()["tracks"][0]["lines"][0]["display"])
+print(scene.layout().tracks[0].lines[0].display)
 ```
 
 ## 坐标与字体

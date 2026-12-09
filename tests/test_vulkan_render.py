@@ -10,8 +10,11 @@ from typing import Any, cast
 import pytest
 
 from kara_templater import (
+    BarsCue,
     Brush,
+    ChapterCue,
     Color,
+    CuePath,
     Document,
     Extrusion,
     Glow,
@@ -26,18 +29,26 @@ from kara_templater import (
     Motion,
     PaintInput,
     PathDraw,
+    Rect,
+    ScalePulse,
     Scanline,
     Scene,
     SecondaryOutline,
     ShaderMotion,
     ShaderPaint,
+    SignalCue,
+    StepWipeCue,
+    TextCue,
     TextDraw,
     Track,
     Transform,
     TransitionPreset,
     Vec2,
     VectorPath,
+    VolumeCue,
+    WipeCue,
     WipeHighlight,
+    compile_hook,
     lerp_motion,
 )
 
@@ -149,21 +160,21 @@ def test_extruded_text_and_paths_render_both_face_and_side(tmp_path: Path):
 
 
 def test_count_ins_render_the_body_secondary_outline_on_all_five_presets(tmp_path: Path):
-    kinds = ("wipe", "signal", "volume", "bars", "text")
+    presets = {"wipe": WipeCue, "signal": SignalCue, "volume": VolumeCue, "bars": BarsCue, "text": TextCue}
     line = LyricSource(
         "lead", 3, 4, "A", (LyricUnit(0, 1, (LyricSegment(3, 4),)),),
-        cues=tuple(LyricCue(kind, kind) for kind in kinds),
     )
     track = Track(
         source=(line,), size=34, font="sans-serif", border=2,
         secondary_outline=SecondaryOutline(width=5, color=Color.hex("#00ff00")),
-        cues={kind: {"type": kind, "steps": 1, "position": [40 + i * 110, 55]}
-              for i, kind in enumerate(kinds)},
+        cues={kind: preset(steps=1, position=Vec2(40 + i * 110, 55))
+              for i, (kind, preset) in enumerate(presets.items())},
+        line_cues={line.id: tuple(LyricCue(kind, kind) for kind in presets)},
     )
     hook = tmp_path / "count-ins.hook"
     Scene(width=W, height=H).add(track).export(hook)
     frame = _render_frames(hook, count=1)[0]
-    for i, kind in enumerate(kinds):
+    for i, kind in enumerate(presets):
         left = 30 + i * 110
         green_pixels = 0
         for y in range(40, 110):
@@ -172,6 +183,101 @@ def test_count_ins_render_the_body_secondary_outline_on_all_five_presets(tmp_pat
                 r, g, b = frame[offset:offset + 3]
                 green_pixels += g > max(r, b) + 80
         assert green_pixels > 30, kind
+
+
+def test_custom_wipe_cue_renders_both_paints_on_the_registered_shape(tmp_path: Path):
+    line = LyricSource(
+        "line", 0.75, 2, "A", (LyricUnit(0, 1, (LyricSegment(0.75, 2),)),),
+    )
+    preset = WipeCue(
+        steps=1, step_duration_hint=0.75, size=80, shape=CuePath("stamp"), position=Vec2(40, 40),
+        before=Color.hex("0000ff"), after=Color.hex("ff0000"),
+    )
+    scene = Scene(width=W, height=H, start=0.375, end=1).add(
+        Track(source=(line,), border=0, cues={"stamp": preset},
+              line_cues={line.id: (LyricCue("pickup", "stamp"),)})
+    )
+    scene.register_path("stamp", VectorPath.polygon(((0, 0), (1, 0), (0, 1))))
+    hook = tmp_path / "custom-wipe.hook"
+    scene.export(hook)
+    frame = _render_frames(hook, count=1)[0]
+
+    def rgb(x, y):
+        i = (y * W + x) * 3
+        return frame[i:i + 3]
+
+    r, _, b = rgb(60, 55)
+    assert r > b + 80
+    r, _, b = rgb(95, 50)
+    assert b > r + 80
+    assert rgb(105, 105) == rgb(135, 105)
+
+
+def test_step_wipe_keeps_completed_symbols_visible_through_the_next_step(tmp_path: Path):
+    line = LyricSource(
+        "line", 2, 3, "A", (LyricUnit(0, 1, (LyricSegment(2, 3),)),),
+    )
+    preset = StepWipeCue(
+        shape=CuePath("stripe"), steps=3, step_duration_hint=.5, size=40, advance=1.5,
+        reserve=Vec2(180, 40), position=Vec2(40, 40), before=Color.hex("0000ff"), after=Color.hex("ff0000"),
+    )
+    scene = Scene(width=W, height=H, start=0.25, fps=24).add(
+        Track(source=(line,), border=0, preview=2, cues={"stripes": preset},
+              line_cues={line.id: (LyricCue("pickup", "stripes"),)})
+    )
+    scene.register_path("stripe", VectorPath.polygon(((0, 0), (1, 0), (1, 1), (0, 1))))
+    hook = tmp_path / "step-wipe.hook"
+    scene.export(hook)
+    frames = _render_frames(hook, count=44)
+    preview, active, cleared = frames[0], frames[24], frames[43]
+
+    def rgb(frame, x):
+        i = (60 * W + x) * 3
+        return frame[i:i + 3]
+
+    for x in (46, 74, 106):
+        red, _, blue = rgb(preview, x)
+        assert blue > red + 80
+        red, _, blue = rgb(active, x)
+        assert red > blue + 80
+    for x in (134, 166, 194):
+        red, _, blue = rgb(active, x)
+        assert blue > red + 80
+    assert rgb(cleared, 46) == rgb(cleared, 215)
+
+
+def test_chapter_and_inline_cues_render_in_sequence_with_a_faded_lyric_entrance(tmp_path: Path):
+    first, last = 2.0, 3.0
+    source = LyricSource("intro", first, last, "A", (LyricUnit(0, 1, (LyricSegment(first, last),)),))
+    green, red = Color(0, 255, 0), Color(255, 0, 0)
+    chapter = WipeCue(steps=1, step_duration_hint=1, size=30, line_edge="above", before=green, after=green)
+    inline = WipeCue(steps=1, step_duration_hint=.5, size=30, before=red, after=red)
+    track = Track(
+        (source,), rows=1, anchor="center", size=54, border=0, preview=.4,
+        font="DejaVu Sans", color=Color(255, 255, 255),
+        transitions=TransitionPreset(enter="fade", enter_duration=.4),
+        chapter_cue=ChapterCue(chapter, placement="independent"),
+        cues={"inline": inline}, line_cues={source.id: (LyricCue("inline", "inline", placement="inline"),)},
+    )
+    hook = tmp_path / "two-cues.hook"
+    Scene(width=W, height=H, fps=24).add(track).export(hook)
+    frames = _render_frames(hook, count=55)
+
+    def inks(t):
+        frame = frames[round(t * 24)]
+        pixels = tuple(zip(frame[::3], frame[1::3], frame[2::3], strict=True))
+        return (
+            sum(g > r + 90 and g > 100 for r, g, _ in pixels),
+            sum(r > g + 90 and r > 100 for r, g, _ in pixels),
+            sum(min(r, g, b) > 150 for r, g, b in pixels),
+        )
+
+    green, red, white = inks(1)
+    assert green > 100 and red == white == 0
+    green, red, white = inks(1.875)
+    assert green == 0 and red > 100 and white > 100
+    green, red, white = inks(2.125)
+    assert green == red == 0 and white > 100
 
 
 def test_default_scene_fps_renders_and_animates_in_vulkan(tmp_path: Path):
@@ -400,9 +506,9 @@ def test_row_morph_keeps_body_and_ruby_outline_in_the_display_gap(tmp_path: Path
     scene = Scene(width=W, height=H, end=4, fps=24).add(track)
     if not automatic:
         scene.morph_lines("out", "in")
-    rows = cast(list[dict[str, Any]], scene.layout()["tracks"])[0]["lines"]
-    first, stop = rows[0]["display"][1], rows[1]["display"][0]
-    split_y = round(rows[0]["position"][1])
+    rows = scene.layout().tracks[0].lines
+    first, stop = rows[0].display[1], rows[1].display[0]
+    split_y = round(rows[0].origin.y)
     hook = tmp_path / "row-morph.hook"
     scene.export(hook)
     frames = _render_frames(hook, fps=24, count=round(stop * 24) + 3)
@@ -413,12 +519,96 @@ def test_row_morph_keeps_body_and_ruby_outline_in_the_display_gap(tmp_path: Path
                        for r, g, b in zip(strip[::3], strip[1::3], strip[2::3], strict=True)) > 40
 
 
+def test_independent_fill_and_outline_wipes_use_separate_times(tmp_path: Path):
+    from kara_templater import LyricSpan, LyricWipe
+
+    text = "OO"
+    source = LyricSource(
+        "duet", 0.25, 0.85, text,
+        (LyricUnit(0, len(text), (LyricSegment(0.25, 0.85),)),),
+    )
+    selected = LyricSpan(line="duet")
+    track = Track(
+        source=(source,), rows=1, anchor="center", size=105, border=7, tail=0,
+        font="DejaVu Sans", color=Color(230, 230, 230), outline_color=Color(55, 55, 55),
+        highlight=WipeHighlight(Color(230, 230, 230)),
+        wipes=(
+            LyricWipe(selected, 0.25, 0.85, Color(255, 20, 20)),
+            LyricWipe(selected, 0.55, 1.15, Color(20, 255, 20), target="outline"),
+        ),
+    )
+    scene = Scene(width=W, height=H, end=1.4, fps=24).add(track)
+    lines = scene.layout().tracks[0].lines
+    assert lines[0].display[1] == pytest.approx(1.15 + 0.02)
+    hook = tmp_path / "duet.hook"
+    scene.export(hook)
+    frames = _render_frames(hook, count=32)
+
+    def counts(frame: bytes) -> tuple[int, int]:
+        rgb = zip(frame[::3], frame[1::3], frame[2::3], strict=True)
+        red = green = 0
+        for r, g, b in rgb:
+            red += r > 130 and r > g + 50 and r > b + 50
+            green += g > 130 and g > r + 50 and g > b + 50
+        return red, green
+
+    before_outline = counts(frames[11])
+    overlap = counts(frames[17])
+    complete = counts(frames[27])
+    assert before_outline[0] > 50 and before_outline[1] == 0
+    assert complete[0] > overlap[0] > before_outline[0]
+    assert complete[1] > overlap[1] > 50
+
+
+def test_independent_wipes_drive_backing_and_one_scanline_without_retiming_the_pulse(tmp_path: Path):
+    from kara_templater import LyricSpan, LyricWipe
+
+    source = LyricSource(
+        "duet", 0.2, 0.7, "O", (LyricUnit(0, 1, (LyricSegment(0.2, 0.7),)),),
+    )
+    selected = LyricSpan("duet")
+    blue, magenta, yellow = Color(0, 0, 255), Color(255, 0, 255), Color(255, 255, 0)
+    track = Track(
+        (source,), rows=1, anchor="center", size=100, border=4, tail=.4,
+        font="DejaVu Sans", color=Color(70, 70, 70), outline_color=Color(55, 55, 55),
+        after_glow=Glow(blue, border=18, blur=2),
+        secondary_outline=SecondaryOutline(7, Color(30, 30, 30)),
+        after_secondary_outline=SecondaryOutline(7, magenta),
+        highlight=WipeHighlight(Color(200, 200, 200), feather=6, pulse=ScalePulse(peak=1.2),
+                                scanline=Scanline(yellow, width=9, softness=0)),
+        wipes=(
+            LyricWipe(selected, .8, 1.3, Color(255, 0, 0)),
+            LyricWipe(selected, 1.4, 1.9, Color(0, 255, 0), target="outline"),
+        ),
+    )
+    hook = tmp_path / "local-layers.hook"
+    Scene(width=W, height=H, fps=24).add(track).export(hook)
+    frames = _render_frames(hook, count=46)
+
+    def inks(t):
+        frame = frames[round(t * 24)]
+        pixels = tuple(zip(frame[::3], frame[1::3], frame[2::3], strict=True))
+        return (
+            sum(b > max(r, g) + 80 for r, g, b in pixels),
+            sum(min(r, b) > g + 100 for r, g, b in pixels),
+            sum(min(r, g) > b + 100 for r, g, b in pixels),
+        )
+
+    assert inks(.45) == (0, 0, 0)
+    blue, magenta, yellow = inks(1.0)
+    assert blue > 100 and magenta == 0 and yellow > 20
+    blue, magenta, yellow = inks(1.65)
+    assert blue > 100 and magenta > 100 and yellow == 0
+    # The note still changes the silhouette before either independent highlight starts.
+    assert _diff_pixels(frames[round(.45 * 24)], frames[round(.75 * 24)]) > 500
+
+
 def test_sung_accent_selects_independent_body_and_ruby_ranges(tmp_path: Path):
     from kara_templater import LyricEffect, LyricSpan
 
     unit = LyricUnit(0, 2, (LyricSegment(0.3, 0.6, "a"), LyricSegment(0.6, 0.9, "b")))
     line = LyricSource("word", 0.3, 0.9, "AB", (unit,))
-    scene = Scene(width=W, height=H, end=1.3, fps=24).add(Track(
+    track = Track(
         source=(line,), font="DejaVu Sans", size=60, ruby_size=32, rows=1,
         tail=1, highlight=WipeHighlight(color=Color(255, 255, 0)),
         after_gradient=Gradient(((0, Color(255, 255, 0)), (1, Color(220, 200, 0)))),
@@ -427,15 +617,15 @@ def test_sung_accent_selects_independent_body_and_ruby_ranges(tmp_path: Path):
                       for span, role in ((LyricSpan.text("word", "A"), "body"),
                                          (LyricSpan("word").with_reading("b"), "ruby"))),
         transitions=TransitionPreset(enter="none", exit="none"),
-    ))
+    )
+    scene = Scene(width=W, height=H, end=1.3, fps=24).add(track)
     hook = tmp_path / "accent.hook"
     scene.export(hook)
     frames = _render_frames(hook, count=27)
-    row = cast(list[dict[str, Any]], scene.layout()["tracks"])[0]["lines"][0]
-
     def colored_pixels(frame, cell):
-        x, y, w, h = cell["ink"]
-        left, top = round(row["position"][0] + x), round(row["position"][1] + y)
+        assert cell.ink is not None
+        x, y, w, h = cell.ink.to_list()
+        left, top = round(x), round(y)
         total = 0
         for yy in range(top, top + round(h)):
             for xx in range(left, left + round(w)):
@@ -444,10 +634,9 @@ def test_sung_accent_selects_independent_body_and_ruby_ranges(tmp_path: Path):
                 total += r > 140 and b > 140 and g < 100
         return total
 
-    cells = row["layout"]["body"]["cells"] + [
-        c for reading in row["layout"]["readings"] for c in reading["cells"]
-    ]
-    assert [c["text"] for c in cells] == ["A", "B", "a", "b"]
+    word = scene.measure(track, {"word": LyricSpan("word")})["word"]
+    cells = word.body + word.ruby
+    assert [c.text for c in cells] == ["A", "B", "a", "b"]
     assert all(colored_pixels(frames[3], c) == 0 for c in cells)
     assert [colored_pixels(frames[24], c) > 10 for c in cells] == [True, False, False, True]
 
@@ -519,14 +708,92 @@ def test_phrase_material_and_fragment_motion_preserve_unselected_ink(tmp_path: P
     assert _diff_pixels(plain[6], colored[6]) > 100
     assert _diff_pixels(colored[7], shards[7]) > 100
     # Only A and its reading are selected. Locate B from the track layout.
-    row = cast(Any, Scene(width=W, height=H).add(track).layout())["tracks"][0]["lines"][
-        0
-    ]
-    glyph = row["layout"]["body"]["cells"][-1]
-    left = round(row["position"][0] + glyph["position"][0]) - 4
+    geometry = Scene(width=W, height=H).add(track).measure(track, {"other": LyricSpan.text("lead", "B")})
+    [glyph] = geometry["other"].body
+    left = round(glyph.origin.x) - 4
     for y in range(H):
         band = slice((y * W + left) * 3, ((y + 1) * W) * 3)
         assert plain[7][band] == colored[7][band] == shards[7][band]
+
+
+def test_lyric_material_follows_wipe_even_with_the_same_waiting_and_sung_color(tmp_path: Path):
+    from kara_templater import LyricEffect, LyricSpan
+
+    line = LyricSource("lead", 0.5, 2.5, "HH", (
+        LyricUnit(0, 1, (LyricSegment(0.5, 1.5),)),
+        LyricUnit(1, 2, (LyricSegment(1.5, 2.5),)),
+    ))
+    white = Color.hex("#ffffff")
+    track = Track(
+        source=(line,), font="DejaVu Sans", size=88, rows=1, border=0,
+        color=white, highlight=WipeHighlight(white, feather=18),
+        transitions=TransitionPreset(enter="none", exit="none"), tail=1,
+    )
+    span = LyricSpan("lead")
+    tint = ShaderPaint(
+        "tint",
+        "fn shade(v:vec4<f32>, c:KaraPaintContext)->vec4<f32>{return vec4<f32>(1.,0.,0.,v.a);}",
+    )
+
+    def render(name, effects):
+        scene = Scene(width=W, height=H, fps=8).add(replace(track, effects=effects))
+        scene.register_material(tint)
+        return _render_frames(scene.export(tmp_path / f"{name}.hook"), fps=8, count=22)
+
+    plain = render("plain", ())
+    full = render("full", (LyricEffect(span, material=MaterialClip("tint"), clock="span"),))
+    swept = render("swept", (LyricEffect(span, material=MaterialClip("tint", wipe_mix=0), clock="span"),))
+    tinted = render("onset", (LyricEffect(span, material=MaterialClip("tint", wipe_mix=.49), clock="span"),))
+
+    assert plain[1] == full[1] == swept[1] == tinted[1]
+    assert swept[21] == tinted[21] == full[21]
+    def pixels(frames):
+        frame = frames[8]
+        return zip(frame[::3], frame[1::3], frame[2::3], strict=True)
+
+    waiting = feathered = 0
+    for base, red, wiped, onset in zip(*(pixels(arm) for arm in (plain, full, swept, tinted)), strict=True):
+        if base[1] > 245 and red[1] < 12:
+            waiting += wiped == base and 90 < onset[1] < 190
+            feathered += 30 < wiped[1] < 220 and red[1] < onset[1] < wiped[1]
+    assert waiting > 50
+    assert feathered > 10
+
+
+def test_wipe_material_preserves_white_scanline_overlay(tmp_path: Path):
+    from kara_templater import LyricEffect, LyricSpan
+
+    gold = Color.hex("#d6a636")
+    line = LyricSource("lead", 0.5, 2.5, "HH", (
+        LyricUnit(0, 1, (LyricSegment(0.5, 1.5),)),
+        LyricUnit(1, 2, (LyricSegment(1.5, 2.5),)),
+    ))
+    highlight = WipeHighlight(
+        gold, feather=12, scanline=Scanline(Color.hex("#ffffff"), width=14, strength=0.95),
+    )
+    tint = ShaderPaint(
+        "gold",
+        "fn shade(v:vec4<f32>, c:KaraPaintContext)->vec4<f32>{return vec4<f32>(0.84,0.65,0.21,v.a);}",
+    )
+
+    def render(name, wipe_mix):
+        effect = LyricEffect(LyricSpan("lead"), material=MaterialClip("gold", wipe_mix=wipe_mix))
+        track = Track(
+            source=(line,), font="DejaVu Sans", size=88, rows=1, border=0,
+            color=gold, highlight=highlight, effects=(effect,),
+            transitions=TransitionPreset(enter="none", exit="none"),
+        )
+        scene = Scene(width=W, height=H, fps=12).add(track)
+        scene.register_material(tint)
+        return _render_frames(scene.export(tmp_path / f"{name}.hook"), fps=12, count=21)
+
+    full = render("full", None)
+    swept = render("swept", 0.49)
+    assert any(
+        blue > 120 and painted + 50 < blue
+        for a, b in zip(swept[7:], full[7:], strict=True)
+        for blue, painted in zip(a[2::3], b[2::3], strict=True)
+    )
 
 
 def test_phrase_ruby_uses_its_segment_clock_and_compiles_the_same_in_a_window(
@@ -572,8 +839,9 @@ def test_phrase_ruby_uses_its_segment_clock_and_compiles_the_same_in_a_window(
     assert window[2] == units[8]
 
 
+@pytest.mark.parametrize("scale_x", [100, 140])
 def test_temporary_replacement_moves_only_the_suffix_and_restores_its_clock(
-    tmp_path: Path,
+    tmp_path: Path, scale_x: int,
 ):
     from kara_templater import LyricEffect, LyricReplacement, LyricSpan
 
@@ -604,7 +872,9 @@ def test_temporary_replacement_moves_only_the_suffix_and_restores_its_clock(
         scene = Scene(width=W, height=H, end=2.4, fps=10)
         scene.add(replace(track, replacements=edits))
         path = tmp_path / (label + ".hook")
-        scene.export(path)
+        portable = cast(dict[str, Any], scene.to_portable())
+        portable["draws"][0]["track"]["layout"]["scaleX"] = scale_x
+        path.write_bytes(compile_hook(portable))
         return _render_frames(path, fps=10, count=22)
 
     def red_bounds(frame):
@@ -632,6 +902,16 @@ def test_temporary_replacement_moves_only_the_suffix_and_restores_its_clock(
             assert all(
                 (b - a) * direction > 5 for a, b in zip(before, after, strict=True)
             )
+        if direction > 0:
+            moving = render("smooth-reflow", replace(edit, layout="reflow", reflow_duration=.35))
+            assert moving[8] == original[8]
+            assert moving[21] == original[21]
+            before = red_bounds(original[14])[0]
+            first = red_bounds(moving[14])[0]
+            halfway = red_bounds(moving[16])[0]
+            settled = red_bounds(reflow[18])[0]
+            assert before < first < halfway < settled
+            assert red_bounds(moving[18]) == red_bounds(reflow[18])
 
 
 def test_lyric_anchor_follows_bound_motion_or_detaches_at_birth(tmp_path: Path):
@@ -679,3 +959,71 @@ def test_lyric_anchor_follows_bound_motion_or_detaches_at_birth(tmp_path: Path):
     assert abs(follow[0] - frozen[0]) < 2
     assert follow[1] - follow[0] > 30
     assert frozen[1] == frozen[0]
+
+
+def test_named_lyric_anchor_survives_sibling_reordering(tmp_path: Path):
+    from kara_templater import LyricAnchor, LyricSpan
+
+    source = Document(
+        width=W, height=H,
+        lyric_sources=(LyricSource("verse", 0.5, 1.5, "A", (LyricUnit(0, 1, (LyricSegment(0.5, 1.5),)),)),),
+    )
+    main = Track(
+        source, id="main", font="DejaVu Sans", size=50, rows=1, anchor="center",
+        region=Rect(0, 0, 200, 150), transitions=TransitionPreset(enter="none", exit="none"),
+    )
+    echo = replace(main, id="echo", region=Rect(340, 0, 200, 150))
+    span = LyricSpan("verse")
+    dot = PathDraw(VectorPath.rectangle(7, 7), 0.5, 1.5, position=Vec2(0, -40), brush=Brush(Color(255, 0, 0)))
+    marker = Group((dot,), anchor=LyricAnchor(span, track="echo"))
+
+    frames = []
+    for index, tracks in enumerate(((main, echo), (echo, main))):
+        scene = Scene(width=W, height=H, end=2, fps=10).add(Group((marker, *tracks)))
+        hook = scene.export(tmp_path / f"named-anchor-{index}.hook")
+        frame = _render_frames(hook, fps=10, count=11)[10]
+        xs = [i % W for i in range(W * H) if frame[3 * i] > 180 and frame[3 * i + 1] < 60]
+        assert len(xs) > 10
+        glyph_x = scene.measure("echo", {"target": span})["target"].body[0].bounds.center.x
+        assert (min(xs) + max(xs)) / 2 == pytest.approx(glyph_x, abs=4)
+        frames.append(frame)
+    assert frames[0] == frames[1]
+
+    ambiguous = replace(marker, anchor=LyricAnchor(span))
+    with pytest.raises(ValueError, match="ambiguous lyric anchor"):
+        Scene(width=W, height=H).add(ambiguous, echo, main).compile_hook()
+
+
+@pytest.mark.parametrize("moving", (False, True), ids=("fixed", "moving"))
+def test_render_cross_group_handoffs_follow_fixed_or_authored_placement(tmp_path: Path, moving: bool):
+    def syllable(id: str, start: float, end: float) -> LyricSource:
+        return LyricSource(id, start, end, "A", (LyricUnit(0, 1, (LyricSegment(start, end),)),))
+
+    outgoing = Track(
+        (syllable("out", 1, 2),),
+        rows=1, font="DejaVu Sans", color=Color(255, 0, 0), preview=0, tail=1, lane_gap=0,
+        region=Rect(200, 120, 200, 150), transitions=TransitionPreset(enter="none", exit="none"),
+    )
+    incoming = replace(
+        outgoing, source=(syllable("in", 2.6, 3.6),), preview=1.2, color=Color(0, 255, 0),
+        region=Rect(300, 120, 200, 150),
+    )
+    motion = Motion((Keyframe(0), Keyframe(1, y=-90))) if moving else None
+    nested = Group((incoming,), position=Vec2(-100, 0))
+    scene = Scene(width=W, height=H, fps=10, end=4).add(Group((outgoing,)), Group((nested,), motion=motion))
+    frames = _render_frames(scene.export(tmp_path / "group-handoff.hook"), fps=10, count=31)
+
+    def colors(frame: bytes) -> tuple[int, int]:
+        pixels = zip(frame[::3], frame[1::3], frame[2::3], strict=True)
+        red = green = 0
+        for r, g, b in pixels:
+            red += r > 150 and g < 90 and b < 90
+            green += g > 150 and r < 90 and b < 90
+        return red, green
+
+    red, green = colors(frames[25])
+    assert red > 100
+    assert green > 100 if moving else green == 0
+    red, green = colors(frames[28])
+    assert green > 100
+    assert red > 100 if moving else red == 0

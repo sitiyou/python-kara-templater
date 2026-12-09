@@ -132,12 +132,13 @@ impl Paint {
             lyric_clock: None,
             start: 0.,
             duration: None,
+            wipe_mix: None,
         })
     }
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Input {
     program: Option<String>,
     arguments: Option<Vec<Argument>>,
@@ -145,6 +146,7 @@ pub(super) struct Input {
     start: Option<f64>,
     duration: Option<f64>,
     target: Option<Target>,
+    wipe_mix: Option<f32>,
 }
 impl TryFrom<Input> for Clip {
     type Error = String;
@@ -166,6 +168,7 @@ impl TryFrom<Input> for Clip {
                 lyric_clock: None,
                 start: 0.,
                 duration: None,
+                wipe_mix: None,
             }
         };
         clip.start = input.start.unwrap_or_default();
@@ -173,6 +176,10 @@ impl TryFrom<Input> for Clip {
         if let Some(target) = input.target {
             clip.target = target;
         }
+        if input.wipe_mix.is_some_and(|v| !(0. ..=1.).contains(&v)) {
+            return Err("material wipeMix must be between 0 and 1".into());
+        }
+        clip.wipe_mix = input.wipe_mix;
         Ok(clip)
     }
 }

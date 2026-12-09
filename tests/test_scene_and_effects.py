@@ -3,14 +3,20 @@
 import json
 import math
 import struct
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal, cast
 
 import pytest
 
 from kara_templater import (
+    BarsCue,
     Brush,
+    ChapterCue,
     Color,
+    CountInClock,
+    CueIcon,
+    CuePath,
     Document,
     DrawGradient,
     Extrusion,
@@ -19,31 +25,49 @@ from kara_templater import (
     Gradient,
     Group,
     Keyframe,
+    LayoutConflict,
+    LayoutLineLocation,
+    LineRef,
     LyricCue,
+    LyricEffect,
+    LyricReplacement,
     LyricSegment,
     LyricSource,
+    LyricSpan,
     LyricUnit,
+    LyricWipe,
     MaterialClip,
     Motion,
     PaintInput,
+    ParticlePreset,
     PathDraw,
+    Rect,
+    RowContinuity,
+    RowFit,
+    ScalePulse,
     Scanline,
     Scene,
     SecondaryOutline,
     ShaderMotion,
     ShaderPaint,
+    SignalCue,
+    SoloLine,
+    SourceFilter,
     SwitchHighlight,
+    TextCue,
     TextDraw,
     Track,
+    TrackRow,
     Transform,
     TransitionPreset,
     Vec2,
     VectorPath,
+    VolumeCue,
+    WipeCue,
     WipeHighlight,
     compile_hook,
     em,
     fade_in_out,
-    layout_tracks,
     lerp_motion,
     sample_keyframes,
 )
@@ -99,55 +123,96 @@ def test_track_ruby_size_actually_changes_layout_and_hook():
     assert small != large
 
 
-@pytest.mark.parametrize("kind", ["signal", "wipe", "volume"])
-def test_graphic_cue_size_follows_track_font(kind):
+def test_scale_pulse_finishes_inside_the_note_without_extending_the_track_tail():
+    line = LyricSource("line", 2, 4, "A", (LyricUnit(0, 1, (LyricSegment(2, 4),)),))
+    highlight = WipeHighlight(Color.hex("#ff4488"), pulse=ScalePulse(peak=1.1, peak_at=0.35))
+    track = Track(source=(line,), tail=0.2, highlight=highlight,
+                  transitions=TransitionPreset(exit_duration=0.2))
+    scene = Scene().add(track)
+    assert scene.measure(track, {"line": LyricSpan("line")})["line"].line.display[1] == pytest.approx(4.2)
+    assert scene.compile_hook() != Scene().add(replace(track, highlight=replace(highlight, pulse=None))).compile_hook()
+    invalid = replace(highlight, pulse=ScalePulse(peak_at=1.0))
+    with pytest.raises(ValueError, match="scale pulse"):
+        Scene().add(replace(track, highlight=invalid)).compile_hook()
+
+
+@pytest.mark.parametrize(("preset", "fixed_size_key"), [(SignalCue, "size"), (WipeCue, "size"), (VolumeCue, "height")])
+def test_graphic_cue_size_follows_track_font(preset, fixed_size_key):
     unit = LyricUnit(0, 1, (LyricSegment(3, 4),))
-    line = LyricSource("line", 3, 4, "A", (unit,), cues=(LyricCue("start", "pickup"),))
-    fixed_size_key = "height" if kind == "volume" else "size"
-    for options, height in [({}, 36), ({"sizeRatio": 0.5}, 18), ({"sizeRatio": 0.5, fixed_size_key: 12}, 12)]:
-        track = Track(source=(line,), size=36, font="sans-serif", cues={"pickup": {"type": kind, **options}})
-        tracks = cast(list[dict[str, Any]], layout_tracks([track])["tracks"])
-        cue = tracks[0]["lines"][0]["cuePlan"]["cues"][0]
-        assert cue["size"][1] == height
+    line = LyricSource("line", 3, 4, "A", (unit,))
+    for options, height in [({}, 36), ({"size_ratio": 0.5}, 18), ({"size_ratio": 0.5, fixed_size_key: 12}, 12)]:
+        track = Track(source=(line,), size=36, font="sans-serif", cues={"pickup": preset(**options)},
+                      line_cues={line.id: (LyricCue("start", "pickup"),)})
+        tracks = Scene().add(track).layout().tracks
+        cue = tracks[0].lines[0].cues[0]
+        assert cue.size.y == height
 
 
 @pytest.mark.parametrize(("size", "border"), [(16, 0), (66, 3), (100, 12)])
 def test_wipe_row_spacing_reserves_painted_icons_and_preserves_authored_pitch(size, border):
-    line = LyricSource("line", 3, 4, "A", (LyricUnit(0, 1, (LyricSegment(3, 4),)),),
-                       cues=(LyricCue("start", "pickup"),))
+    line = _cue_line("line", 3, 4)
 
-    def planned(**options):
-        preset = {"type": "wipe", "count": 3, **options}
-        track = Track(source=(line,), size=size, border=border, font="sans-serif", cues={"pickup": preset})
-        tracks = cast(list[dict[str, Any]], layout_tracks([track])["tracks"])
-        return tracks[0]["lines"][0]["cuePlan"]["cues"][0]
+    def planned(*, count: int = 3, shape: CueIcon = "circle", spacing: float | None = None):
+        preset = WipeCue(count=count, shape=shape, spacing=spacing)
+        track = Track(source=(line,), size=size, border=border, font="sans-serif", cues={"pickup": preset},
+                      line_cues={line.id: (LyricCue("start", "pickup"),)})
+        tracks = Scene().add(track).layout().tracks
+        return tracks[0].lines[0].cues[0]
 
     for shape in ("circle", "square"):
         cue = planned(shape=shape)
-        parts = [part for part in cue["parts"] if not part["after"]]
-        positions = [part["rect"][0] for part in parts]
+        parts = [part for part in cue.parts if not part.after]
+        positions = [part.bounds.left for part in parts]
         pitch = positions[1]
         assert positions == [0, pitch, 2 * pitch]
-        assert pitch - size - 2 * cue["border"] == pytest.approx(size / 8)
-        assert cue["size"] == [positions[-1] + size, size]
+        assert pitch - size - 2 * cue.border == pytest.approx(size / 8)
+        assert cue.size == Vec2(positions[-1] + size, size)
         # Both masks use the same row-wide sweep edge in each icon's local coordinates.
-        assert all(part["clip"][0][1][0] + x == pytest.approx(parts[0]["clip"][0][1][0])
+        assert all(part.clip[0].origin.x + x == pytest.approx(parts[0].clip[0].origin.x)
                    for part, x in zip(parts, positions, strict=True))
+        assert any(key.extent.x < 0 for part in cue.parts for key in part.clip)
 
     for spacing in (0, 5):
-        assert planned(spacing=spacing)["size"] == [3 * size + 2 * spacing, size]
-    assert planned(count=1)["size"] == [size, size]
+        assert planned(spacing=spacing).size == Vec2(3 * size + 2 * spacing, size)
+    assert planned(count=1).size == Vec2(size, size)
     # Petals already have left and right bearings within their square canvas.
-    assert planned(shape="petal")["size"] == [3 * size, size]
+    assert planned(shape="petal").size == Vec2(3 * size, size)
 
 
-def _cue_line(name, start, end, *, marked=True):
-    return LyricSource(name, start, end, "A", (LyricUnit(0, 1, (LyricSegment(start, end),)),),
-                       cues=(LyricCue("start", "pickup", placement="inline"),) if marked else ())
+def _cue_line(name, start, end):
+    return LyricSource(name, start, end, "A", (LyricUnit(0, 1, (LyricSegment(start, end),)),))
+
+
+def _pickup(*names: str) -> dict[str, tuple[LyricCue, ...]]:
+    return {name: (LyricCue("start", "pickup", placement="inline"),) for name in names}
 
 
 def _cue_rows(track):
-    return cast(list[dict[str, Any]], layout_tracks([track])["tracks"])[0]["lines"]
+    return Scene().add(track).layout().tracks[0].lines
+
+
+def test_track_count_in_addresses_a_line_without_altering_the_source():
+    pickup = LyricCue("handheld", "pickup", placement="inline")
+    first = replace(_cue_line("first", 4, 5), chapter="verse")
+    second = replace(_cue_line("second", 9, 10), chapter="bridge")
+    track = Track((first, second), bpm=120, chapter_cue=ChapterCue(CountInClock()),
+                  cues={"pickup": BarsCue(steps=2, step_duration_hint=0.5)},
+                  line_cues={"second": (pickup,)})
+    intro, bridge = _cue_rows(track)
+    assert [cue.id for cue in intro.count_ins] == ["chapter"]
+    assert [cue.id for cue in bridge.count_ins] == ["chapter", "handheld"]
+    assert bridge.count_ins[0].boundaries == (5, 6, 7, 8)
+    assert bridge.count_ins[1].steps == ((8, 8.5), (8.5, 9))
+    assert bridge.timing == (9, 10)
+    assert not _cue_rows(Track((first, second)))[1].count_ins
+    with pytest.raises(ValueError, match="unknown count-in line: absent"):
+        _cue_rows(replace(track, line_cues={"absent": (pickup,)}))
+    with pytest.raises(ValueError, match="cue handheld: unknown preset"):
+        _cue_rows(replace(track, cues=None))
+    with pytest.raises(ValueError, match="offset outside the lyric body"):
+        _cue_rows(replace(track, line_cues={"second": (replace(pickup, offset=2),)}))
+    with pytest.raises(ValueError, match="duplicate cue identity handheld"):
+        _cue_rows(replace(track, line_cues={"second": (pickup, pickup)}))
 
 
 @pytest.mark.parametrize(("options", "lamp_end_times"), [
@@ -157,33 +222,45 @@ def _cue_rows(track):
 ])
 def test_signal_cue_extinguishes_lamps_in_the_configured_order(options, lamp_end_times):
     track = Track(source=(_cue_line("line", 4, 5),), font="sans-serif",
-                  cues={"pickup": {"type": "signal", "edgeBrightness": 0, **options}})
-    cue = _cue_rows(track)[0]["cuePlan"]["cues"][0]
-    lamps = sorted(cue["parts"], key=lambda part: part["rect"][0])
-    assert [lamp["lifetime"][1] for lamp in lamps] == lamp_end_times
+                  cues={"pickup": SignalCue(edge_brightness=0, **options)}, line_cues=_pickup("line"))
+    cue = _cue_rows(track)[0].cues[0]
+    lamps = sorted(cue.parts, key=lambda part: part.bounds.left)
+    assert [lamp.lifetime[1] for lamp in lamps] == lamp_end_times
 
 
-@pytest.mark.parametrize("kind", ["signal", "text", "bars", "volume", "wipe"])
-def test_countdown_waits_with_the_row_then_finishes_on_the_first_note(kind):
-    preset = {"type": kind, "steps": 4, "step_duration_hint": 0.3}
+@pytest.mark.parametrize("factory", [SignalCue, TextCue, BarsCue, VolumeCue, WipeCue])
+def test_countdown_waits_with_the_row_then_finishes_on_the_first_note(factory):
+    preset = factory(steps=4, step_duration_hint=0.3)
     track = Track(source=(_cue_line("line", 6, 7),), font="sans-serif",
-                  bpm=120, preview=3, cues={"pickup": preset})
+                  bpm=120, preview=3, cues={"pickup": preset}, line_cues=_pickup("line"))
     row = _cue_rows(track)[0]
-    cue = row["cuePlan"]["cues"][0]
-    assert cue["lifetime"] == [row["display"][0], 6]
-    assert cue["lifetime"][0] == 3
-    assert cue["countdownStart"] == 5
-    assert min(p["lifetime"][0] for p in cue["parts"]) == 3
-    assert max(p["lifetime"][1] for p in cue["parts"]) == 6
-    if kind == "text":
-        assert [p["symbol"]["label"][0] for p in cue["parts"]] == ["4", "3", "2", "1"]
-        assert [p["lifetime"][1] for p in cue["parts"]] == [5.25, 5.5, 5.75, 6]
-    if kind == "wipe":
-        assert len(cue["parts"]) == 8
-        assert all(p["clip"][0][0] == 2 for p in cue["parts"])
-    if kind == "volume":
-        assert len(cue["flashes"]) == 2 * (4 - 1)
+    cue = row.cues[0]
+    assert cue.lifetime == (row.display[0], 6)
+    assert cue.lifetime[0] == 3
+    assert cue.countdown_start == 5
+    assert min(p.lifetime[0] for p in cue.parts) == 3
+    assert max(p.lifetime[1] for p in cue.parts) == 6
+    if factory is TextCue:
+        assert [p.name for p in cue.parts] == ["4", "3", "2", "1"]
+        assert [p.lifetime[1] for p in cue.parts] == [5.25, 5.5, 5.75, 6]
+    if factory is WipeCue:
+        assert len(cue.parts) == 8
+        assert all(p.clip[0].time == 2 for p in cue.parts)
+    if factory is VolumeCue:
+        assert cue.flash_count == 2 * (4 - 1)
     assert b"//!HOOK MAIN" in Scene(width=1280, height=720).add(track).compile_hook()
+
+
+@pytest.mark.parametrize("offset", [-0.125, 0.1])
+def test_countdown_offset_shifts_its_clock_and_preserves_lyric_timing(offset):
+    track = Track(source=(_cue_line("line", 4, 5),), font="sans-serif", bpm=120,
+                  cues={"pickup": WipeCue(steps=4, step_duration_hint=.5, end_offset=offset)},
+                  line_cues=_pickup("line"))
+    row = _cue_rows(track)[0]
+    cue, = row.cues
+    assert row.timing == (4, 5)
+    assert cue.lifetime[1] == pytest.approx(4 + offset)
+    assert cue.countdown_start == pytest.approx(2 + offset)
 
 
 @pytest.mark.parametrize(("bpm", "hint", "expected"),
@@ -191,30 +268,157 @@ def test_countdown_waits_with_the_row_then_finishes_on_the_first_note(kind):
                           (120, 1.7, 2), (140, 0.5, 60 / 140)])
 def test_step_duration_is_exact_or_the_nearest_dyadic_beat(bpm, hint, expected):
     track = Track(source=(_cue_line("line", 8, 9),), font="sans-serif", bpm=bpm,
-                  cues={"pickup": {"type": "bars", "steps": 3, "step_duration_hint": hint}})
-    assert _cue_rows(track)[0]["cuePlan"]["cues"][0]["countdownStart"] == pytest.approx(8 - 3 * expected)
+                  cues={"pickup": BarsCue(steps=3, step_duration_hint=hint)}, line_cues=_pickup("line"))
+    assert _cue_rows(track)[0].cues[0].countdown_start == pytest.approx(8 - 3 * expected)
 
 
 def test_short_gap_omits_whole_countdown_and_its_inline_space():
     from dataclasses import replace
 
     track = Track(source=(_cue_line("early", 0.25, 1), _cue_line("short", 2, 3), _cue_line("fits", 6, 7)),
-                  font="sans-serif", cues={"pickup": {"type": "text"}})
+                  font="sans-serif", cues={"pickup": TextCue()}, line_cues=_pickup("early", "short", "fits"))
     early, short, fits = _cue_rows(track)
-    clean = replace(track, source=tuple(replace(line, cues=()) for line in cast(tuple[LyricSource, ...], track.source)))
+    clean = replace(track, line_cues=None)
     for row, unmarked in zip((early, short), _cue_rows(clean)[:2], strict=True):
-        assert not row.get("cuePlan", {}).get("cues")
-        assert row["layout"]["body"] == unmarked["layout"]["body"]
-    assert fits["cuePlan"]["cues"][0]["countdownStart"] == 3
+        assert not row.cues
+        assert row.bounds == unmarked.bounds
+    assert fits.cues[0].countdown_start == 3
+
+
+def test_chapter_count_in_uses_typed_preset_and_yields_to_line_cue_when_short():
+    from dataclasses import replace
+
+    source = (
+        replace(_cue_line("first", 4, 5), chapter="verse"),
+        replace(_cue_line("second", 7, 8), chapter="verse"),
+        replace(_cue_line("manual", 12, 13), chapter="bridge"),
+        replace(_cue_line("short", 14, 15), chapter="outro"),
+    )
+    preset = WipeCue(steps=3, step_duration_hint=1, after=Color.hex("#D97070"))
+    track = Track(source=source, cues={"pickup": preset}, chapter_cue=ChapterCue(preset),
+                  line_cues=_pickup("manual"))
+    first, second, manual, short = _cue_rows(track)
+    cue, = first.cues
+    assert (cue.id, cue.inline, cue.countdown_start, cue.lifetime[1]) == ("chapter", True, 1, 4)
+    assert cue.after == Color.hex("#D97070")
+    assert manual.cues[0].id == "start"
+    assert not second.cues and not short.cues
+    spans = {line.id: LyricSpan(line.id) for line in source}
+    measured = Scene().add(track).measure(track, spans)
+    first_clock, = measured["first"].line.count_ins
+    manual_clock, = measured["manual"].line.count_ins
+    assert first_clock.id == "chapter" and first_clock.boundaries == (1, 2, 3, 4)
+    assert manual_clock.id == "start" and manual_clock.boundaries == (9, 10, 11, 12)
+    assert not measured["short"].line.count_ins
+    together = replace(track, chapter_cue=ChapterCue(preset, start_with_cue=True))
+    displayed = Scene().add(together).measure(together, spans)
+    assert displayed["first"].line.display[0] == first_clock.boundaries[0]
+    assert displayed["manual"].line.display == measured["manual"].line.display
+    chapter_only = replace(track, source=(source[0],), cues=None, line_cues=None)
+    assert b"//!HOOK MAIN" in Scene().add(chapter_only).compile_hook()
+
+
+def test_count_in_clocks_supply_custom_effect_timing_without_changing_lyric_layout():
+    first = replace(_cue_line("first", 4, 6), chapter="verse")
+    second = replace(_cue_line("second", 9, 11), chapter="chorus")
+    track = Track(source=(first, second), bpm=120)
+    rule = ChapterCue(CountInClock(steps=3, step_duration_hint=.45), chapters=("verse",))
+    timed = replace(track, chapter_cue=rule)
+    scene = Scene().add(timed)
+    first_measure = scene.measure(timed, {"first": LyricSpan("first")})["first"]
+    assert first_measure.line.id == "first" and first_measure.line.chapter == "verse"
+    assert first_measure.line.timing == (4, 6)
+    assert first_measure.line.bounds.left <= first_measure.bounds.left
+    clock, = first_measure.line.count_ins
+    assert clock.id == "chapter"
+    assert clock.steps == ((2.5, 3), (3, 3.5), (3.5, 4))
+    assert not scene.measure(timed, {"second": LyricSpan("second")})["second"].line.count_ins
+    assert scene.compile_hook() == Scene().add(track).compile_hook()
+    with pytest.raises(ValueError, match="unknown count-in chapter: break"):
+        _cue_rows(replace(timed, chapter_cue=replace(rule, chapters=("break",))))
+    with pytest.raises(ValueError, match="timing-only count-in has no inline placement"):
+        _cue_rows(replace(timed, chapter_cue=replace(rule, placement="inline")))
+
+
+@pytest.mark.parametrize(("with_chapter", "preview", "display_start"), [
+    (False, .4, 9), (False, 3, 7), (True, .4, 7.5),
+])
+def test_chapter_cue_hands_off_to_inline_cue_without_changing_singing(with_chapter, preview, display_start):
+    rule = ChapterCue(BarsCue(steps=3, step_duration_hint=.5, line_edge="above"),
+                      placement="independent", start_with_cue=with_chapter)
+    track = Track((_cue_line("line", 10, 11),), preview=preview, chapter_cue=rule,
+                  transitions=TransitionPreset(enter="fade", enter_duration=.4),
+                  cues={"pickup": WipeCue(steps=2, step_duration_hint=.5)},
+                  line_cues=_pickup("line"))
+    row, = _cue_rows(track)
+    chapter, inline = row.cues
+    assert row.display[0] == display_start
+    assert row.timing == (10, 11)
+    assert chapter.lifetime == (7.5, 9)
+    assert inline.lifetime == (9, 10)
+    assert row.count_ins[0].boundaries == (7.5, 8, 8.5, 9)
+    assert row.count_ins[1].boundaries == (9, 9.5, 10)
+
+
+def test_measure_can_include_the_advance_of_an_untimed_separator():
+    from kara_templater import _core
+    from kara_templater.compiler import _pack_scene_json
+
+    source = LyricSource("line", 4, 6, "A\u3000B", (
+        LyricUnit(0, 1, (LyricSegment(4, 5),)),
+        LyricUnit(1, 2, (LyricSegment(5, 5),)),
+        LyricUnit(2, 3, (LyricSegment(5, 6),)),
+    ))
+    track = Track(source=(source,), font="DejaVu Sans")
+    scene = Scene().add(track)
+    spans = {"line": LyricSpan("line")}
+    ordinary = scene.measure(track, spans)["line"]
+    measured = scene.measure(track, spans, include_spacing=True)["line"]
+    assert [cell.text for cell in ordinary.body] == ["A", "B"]
+    assert [cell.text for cell in measured.body] == ["A", "\u3000", "B"]
+    assert measured.body[1].timing == (5, 5)
+    assert measured.body[1].bounds.width > 0
+    assert measured.body[1].ink is None
+    assert ordinary.line == measured.line
+    assert ordinary.body_ink_bounds() == measured.body_ink_bounds()
+    request = {
+        "type": "measure",
+        "track": [0],
+        "spans": {"line": {"span": spans["line"].to_portable(), "include_spacing": True}},
+    }
+    with pytest.raises(ValueError, match="unknown field `include_spacing`"):
+        _core.layout_scene(_pack_scene_json(scene.to_portable()), request=json.dumps(request).encode())
+
+
+def test_measure_reports_glyph_crossings_from_the_selected_wipe():
+    line = LyricSource("word", 3, 6, "ABC", (LyricUnit(0, 3, (LyricSegment(3, 6),)),))
+    track = Track((line,), font="DejaVu Sans Mono", highlight=WipeHighlight(Color.hex("f90")))
+    span = LyricSpan("word")
+    local = replace(track, wipes=(LyricWipe(span, 4, 7, Color.hex("0fa")),))
+    scene = Scene().add(local)
+    original = scene.measure(local, {"word": span}, sweep="outline")["word"].body
+    overridden = scene.measure(local, {"word": span}, sweep="fill")["word"].body
+    for before, after in zip(original, overridden, strict=True):
+        baseline, = before.sweeps
+        changed, = after.sweeps
+        assert baseline.enter < baseline.center < baseline.complete
+        assert (changed.enter, changed.center, changed.complete) == pytest.approx(
+            (baseline.enter + 1, baseline.center + 1, baseline.complete + 1)
+        )
+    assert original[0].sweeps[0].enter == 3
+    assert original[-1].sweeps[0].complete == 6
 
 
 @pytest.mark.parametrize("options", [{"steps": 0}, {"steps": -1}, {"steps": 1.5},
-                                     {"step_duration_hint": 0}, {"duration": 1}, {"lead": 1}])
+                                      {"stepDurationHint": 0}, {"duration": 1}, {"lead": 1}])
 def test_invalid_countdown_configuration_raises(options):
     track = Track(source=(_cue_line("line", 4, 5),), font="sans-serif",
-                  cues={"pickup": {"type": "signal", **options}})
+                  cues={"pickup": SignalCue()}, line_cues=_pickup("line"))
+    scene = Scene().add(track).to_portable()
+    draws = cast(list[dict[str, Any]], scene["draws"])
+    draws[0]["track"]["layout"]["track"]["cues"]["pickup"].update(options)
     with pytest.raises(ValueError):
-        _cue_rows(track)
+        compile_hook(scene)
 
 
 def test_text_and_path_draw_gradients_compile_and_differ_from_solid():
@@ -426,8 +630,10 @@ def test_full_track_stack_vertical_extrusion_and_prepared_scene(tmp_path: Path):
     assert horiz != vert
 
     doc_r = Document.load(EXAMPLES / "multi_reading.ass")
-    layout = layout_tracks([Track(source=doc_r, font="sans-serif", highlight=SwitchHighlight(color=Color.hex("#38bdf8")))])
-    assert len(cast(list[object], cast(list[dict[str, object]], layout["tracks"])[0]["lines"])) >= 1
+    layout = Scene(width=doc_r.width, height=doc_r.height).add(
+        Track(source=doc_r, font="sans-serif", highlight=SwitchHighlight(color=Color.hex("#38bdf8"))),
+    ).layout()
+    assert len(layout.tracks[0].lines) >= 1
 
 
 def test_max_bytes_budget_enforced(tmp_path: Path):
@@ -501,22 +707,22 @@ def test_section_row_morphs_use_one_window_and_keep_boundary_transitions():
         lyric("a", 2, 3, "verse"), lyric("b", 3, 4, "verse"),
         lyric("c", 4, 5, "verse"), lyric("d", 5, 6, "verse"),
         lyric("e", 7, 8, "verse"), lyric("solo", 10.5, 11.5, "bridge"),
-        lyric("after-rest", 20, 21, "bridge"),
+        lyric("after-rest", 20, 21, "outro"),
     )
     preset = TransitionPreset(enter="fade", exit="fade", enter_duration=1, exit_duration=1, morph=0.35)
     scene = Scene().add(Track(source=sources, rows=2, tail=0, preview=0, transitions=preset))
-    layout = cast(list[dict[str, Any]], scene.layout()["tracks"])[0]
-    pairs = {(m["source"], m["target"]): m["window"] for m in layout["morphs"]}
+    layout = scene.layout().tracks[0]
+    pairs = {(m.source, m.target): m.window for m in layout.morphs}
     assert set(pairs) == {("a", "c"), ("b", "d"), ("c", "e")}
-    rows = {line["id"]: line for line in layout["lines"]}
+    rows = {line.id: line for line in layout.lines}
     for (first, following), (start, end) in pairs.items():
-        assert rows[first]["display"][1] == start
-        assert rows[following]["display"][0] == end
+        assert rows[first].display[1] == start
+        assert rows[following].display[0] == end
         assert end - start == pytest.approx(0.35)
-        assert end == rows[following]["timing"][0]
-    assert rows["a"]["display"][0] <= 1
-    assert rows["d"]["display"][1] >= 7
-    assert rows["solo"]["display"] == pytest.approx([9.5, 12.5])
+        assert end == rows[following].timing[0]
+    assert rows["a"].display[0] <= 1
+    assert rows["d"].display[1] >= 7
+    assert rows["solo"].display == pytest.approx([9.5, 12.5])
 
 
 @pytest.mark.parametrize("room", [0.0, 0.125, 1.0])
@@ -529,8 +735,8 @@ def test_row_morph_protects_singing_before_preview(room: float):
         rows=1, preview=5, transitions=TransitionPreset(morph=0.35),
     )
     scene = Scene().add(track)
-    layout = cast(list[dict[str, Any]], scene.layout()["tracks"])[0]
-    assert layout["morphs"][0]["window"] == pytest.approx([3, 3 + min(0.35, room)])
+    layout = scene.layout().tracks[0]
+    assert layout.morphs[0].window == pytest.approx([3, 3 + min(0.35, room)])
     with scene.prepare() as prepared:
         assert prepared.export_hook(start=2.8, end=3.5)
 
@@ -673,63 +879,668 @@ def test_opacity_only_transition_uses_simple_motion_without_fixed_strokes():
     assert b"#if 0\nstruct KaraPose" in hook
 
 
-def test_single_line_page_previews_in_the_upper_row_and_stays_centered():
+def test_chapter_reset_and_unpaired_last_line_are_independent():
+    from dataclasses import replace
+
     source = tuple(
-        LyricSource(text, start, end, text, (LyricUnit(0, len(text), (LyricSegment(start, end),)),))
-        for text, start, end in (("First", 2.0, 3.0), ("Second", 4.0, 7.0), ("Next", 7.4, 8.4))
+        LyricSource(name, t, t + 0.5, name, (LyricUnit(0, len(name), (LyricSegment(t, t + 0.5),)),),
+                    chapter=chapter)
+        for name, t, chapter in (("A", 2, "verse"), ("B", 4, "verse"), ("C", 6, "verse"),
+                                 ("D", 16, "chorus"), ("E", 18, "chorus"))
     )
-    scene = Scene().add(Track(source=source, rows=2, anchor="center", font="DejaVu Sans", preview=1.35))
-    lines = cast(list[dict[str, Any]], scene.layout()["tracks"])[0]["lines"]
+    track = Track(source=source, font="DejaVu Sans")
 
-    assert [line["row"] for line in lines] == [0, 1, 0]
-    previous, following = lines[1:]
-    assert following["display"][0] == pytest.approx(7.4 - 1.35)
-    assert following["display"][0] < previous["timing"][1]
-    left, _, width, _ = following["layout"]["bounds"]
-    assert following["position"][0] + left + width / 2 == pytest.approx(scene.width / 2)
+    def placements(item):
+        scene = Scene().add(item)
+        lines = scene.layout().tracks[0].lines
+        centers = [line.bounds.center.x for line in lines]
+        return [line.row for line in lines], centers
+
+    rows, centers = placements(track)
+    assert rows == [0, 1, 0, 0, 1]
+    assert centers[0] < 960 < centers[1]
+    assert centers[2] == pytest.approx(960)
+    assert placements(replace(track, center_unpaired_last_line=False))[1][2] < 960
+    continued, continued_centers = placements(replace(track, reset_on_chapter=False))
+    assert continued == [0, 1, 0, 1, 0]
+    assert continued_centers[2] < 960
+    assert continued_centers[-1] == pytest.approx(960)
 
 
-def test_row_offsets_follow_assigned_rows_and_continuous_bottom_alignment():
+def test_row_continuity_can_span_chapters_or_stay_with_the_selected_lyrics():
+    source = tuple(
+        replace(_cue_line(name, time, time + .5), chapter=chapter)
+        for name, time, chapter in (("A", 4, "verse"), ("B", 8, "chorus"), ("C", 12, "chorus"))
+    )
+    track = Track(source, preview=1, tail=.5, reset_on_chapter=False, row_continuity=RowContinuity())
+    first, following, _ = _cue_rows(track)
+    assert first.display[0] == following.display[0] == pytest.approx(3)
+
+    track = replace(track, row_continuity=RowContinuity(chapters=("chorus",)))
+    first, following, last = _cue_rows(track)
+    assert first.display == pytest.approx([3, 5])
+    assert following.display[0] == last.display[0] == pytest.approx(7)
+
+
+def test_row_continuity_holds_visible_rows_in_selected_chapter_and_excludes_solos():
+    source = tuple(
+        LyricSource(name, t, t + .5, "A", (LyricUnit(0, 1, (LyricSegment(t, t + .5),)),),
+                    chapter=chapter)
+        for name, t, chapter in (("A", 4, "verse"), ("B", 8, "verse"), ("solo", 9, "verse"),
+                                 ("C", 12, "verse"), ("D", 16, "verse"),
+                                 ("E", 30, "chorus"), ("F", 34, "chorus"))
+    )
+    track = Track(source, preview=1, tail=.5, row_continuity=RowContinuity(chapters=("verse",)))
+    track = track.with_line_placement("solo", SoloLine(region=Rect(0, 0, 1920, 250)))
+    lines = {row.id: row for row in _cue_rows(track)}
+    assert lines["A"].display == pytest.approx([3, 10.7])
+    assert lines["B"].display == pytest.approx([3, 14.7])
+    assert lines["solo"].display == pytest.approx([8, 10])
+    assert lines["C"].display == pytest.approx([11, 17])
+    assert lines["D"].display == pytest.approx([15, 17])
+    assert lines["E"].display == pytest.approx([29, 31])
+    assert lines["F"].display == pytest.approx([33, 35])
+    assert Scene().add(track).compile_hook()
+    with pytest.raises(ValueError, match="unknown row-continuity chapter: outro"):
+        _cue_rows(replace(track, row_continuity=RowContinuity(chapters=("outro",))))
+
+
+def test_local_section_restart_keeps_chapter_metadata_and_restarts_preview():
+    source = tuple(replace(_cue_line(str(i), t, t + 1), chapter="verse")
+                   for i, t in enumerate((4, 8, 12, 16, 20)))
+    track = Track(source, preview=1, tail=.5, reset_on_chapter=False,
+                  row_continuity=RowContinuity(chapters=("verse",)))
+    track = track.with_line_placement("1", TrackRow(start_section=True))
+    scene = Scene().add(track)
+    lines = [hit.line for hit in scene.measure(track, {s.id: LyricSpan(line=s.id) for s in source}).values()]
+    assert {line.chapter for line in lines} == {"verse"}
+    assert [line.row for line in lines] == [0, 0, 1, 0, 1]
+    assert lines[0].bounds.x + lines[0].bounds.width / 2 == pytest.approx(960)
+    assert lines[0].display == pytest.approx([3, 5.5])
+    assert lines[1].display[0] == lines[2].display[0] == pytest.approx(7)
+
+
+def test_row_continuity_preserves_the_closing_hold_at_a_chapter_boundary():
+    source = (
+        replace(_cue_line("first", 1, 2), chapter="verse"),
+        replace(_cue_line("second", 6, 7), chapter="coda"),
+    )
+    track = Track(source, preview=1, tail=3, row_continuity=RowContinuity(),
+                  transitions=TransitionPreset(enter="fade", exit="fade", enter_duration=.4, exit_duration=.4))
+    first, following = _cue_rows(track)
+    assert first.display[1] == pytest.approx(5)
+    assert following.display[0] == pytest.approx(5.3)
+
+
+@pytest.mark.parametrize("boundary", ("chapter", "manual"))
+def test_row_continuity_uses_ordinary_handoffs_between_sections(boundary):
+    source = (
+        replace(_cue_line("first", 3, 4), chapter="verse"),
+        replace(_cue_line("second", 5.3, 6.3),
+                chapter="coda" if boundary == "chapter" else "verse"),
+    )
+    track = Track(source, rows=1, preview=3, tail=2, reset_on_chapter=False,
+                  row_continuity=RowContinuity(),
+                  transitions=TransitionPreset(enter="fade", exit="fade", enter_duration=.5, exit_duration=.4))
+    first, following = _cue_rows(track)
+    assert first.display[1] == following.display[0] == pytest.approx(4.8)
+
+    separate = (
+        replace(track, reset_on_chapter=True) if boundary == "chapter"
+        else track.with_line_placement("second", TrackRow(start_section=True))
+    )
+    first, following = _cue_rows(separate)
+    assert first.display[1] == pytest.approx(4.5)
+    assert following.display[0] == pytest.approx(4.8)
+
+
+def test_row_fit_balances_a_pair_without_overriding_authored_alignment():
+    source = (_cue_line("first", 3, 4), _cue_line("second", 5, 6))
+    track = Track(source, font="DejaVu Sans", row_step=170)
+    original = _cue_rows(track)
+    fitted = _cue_rows(replace(track, row_fit=RowFit()))
+    inward = fitted[0].origin.x - original[0].origin.x
+    assert inward > 0
+    assert fitted[1].origin.x - original[1].origin.x == pytest.approx(-inward)
+    assert [row.origin.y for row in original] == [row.origin.y for row in fitted]
+    local = track.with_line_placement("first", TrackRow(align="left"))
+    assert _cue_rows(replace(local, row_fit=RowFit())) == _cue_rows(local)
+    with pytest.raises(ValueError, match="row fit requires two horizontal rows"):
+        _cue_rows(replace(track, rows=1, row_fit=RowFit()))
+
+
+def test_row_fit_can_measure_vertical_clearance_without_moving_text_inward():
+    source = (
+        _cue_line("upper", 4, 7),
+        _cue_line("lower", 5, 8),
+    )
+    track = Track(source, font="DejaVu Sans", size=80, anchor="top", row_reference="top")
+    original = _cue_rows(track)
+    fit = replace(track, row_fit=RowFit(balance=False, clearance=em(0.2)))
+    upper, lower = _cue_rows(fit)
+    assert [upper.origin.x, lower.origin.x] == [row.origin.x for row in original]
+    assert lower.bounds.top - upper.bounds.bottom == pytest.approx(16)
+    with pytest.raises(ValueError, match="row clearance must be finite and nonnegative"):
+        _cue_rows(replace(track, row_fit=RowFit(clearance=-1)))
+    with pytest.raises(ValueError, match="row clearance cannot be set with a fixed row step"):
+        _cue_rows(replace(fit, row_step=150))
+
+
+def test_measured_local_center_accounts_for_glyph_scale():
+    class ScaledTrack(Track):
+        def _portable_layer(self, source):
+            layer = super()._portable_layer(source)
+            cast(dict[str, object], layer["layout"]).update(scaleX=200, scaleY=150)
+            return layer
+
+    source = (_cue_line("line", 4, 7),)
+    track = ScaledTrack(source, size=60, rows=1)
+    hit = Scene().add(track).measure(track, {"glyph": LyricSpan("line")})["glyph"]
+    for cell in hit.body:
+        assert cell.local_center.x * 2 == pytest.approx(cell.bounds.center.x - cell.origin.x)
+        assert cell.local_center.y * 1.5 == pytest.approx(cell.bounds.center.y - cell.origin.y)
+
+
+def test_replacement_material_inputs_are_visible_to_scene_callers():
+    effect = LyricReplacement(
+        LyricSpan("line"), "B",
+        materials=(MaterialClip("tint", arguments=(PaintInput("strength", 0.5),)),),
+    )
+    scene = Scene().add(Track((_cue_line("line", 4, 7),), replacements=(effect,)))
+    assert scene.material_inputs() == {"strength": 0.5}
+
+
+def test_row_continuity_holds_unpaired_rows_by_default_and_can_release_them():
+    source = (
+        _cue_line("first", 4, 9),
+        _cue_line("second", 5, 8),
+        _cue_line("last", 10.3, 11),
+    )
+    track = Track(source, preview=5, row_continuity=RowContinuity(),
+                  transitions=TransitionPreset(enter="fade", exit="fade", enter_duration=.5, exit_duration=.4))
+    first, second, last = _cue_rows(track)
+    assert first.display[1] == last.display[0] == pytest.approx(9.8)
+    assert second.display[1] == last.display[1] == pytest.approx(12)
+
+    first, second, last = _cue_rows(replace(track, row_continuity=RowContinuity(hold_unpaired_rows=False)))
+    assert first.display[1] == last.display[0] == pytest.approx(9.8)
+    assert [second.display[1], last.display[1]] == pytest.approx([9, 12])
+
+
+def test_row_fit_uses_visibility_after_a_chapter_handoff():
+    verse_lower = LyricSource("verse-lower", 7, 10, "A", (
+        LyricUnit(0, 1, (LyricSegment(7, 10, reading="A"),)),
+    ), chapter="verse")
+    verse = (replace(_cue_line("verse-upper", 4, 5), chapter="verse"), verse_lower)
+    coda = (
+        replace(_cue_line("coda-upper", 12, 13), chapter="coda"),
+        replace(_cue_line("coda-lower", 14, 15), chapter="coda"),
+    )
+    track = Track(verse + coda, font="DejaVu Sans", preview=3,
+                  row_continuity=RowContinuity(), row_fit=RowFit())
+    _, lower, following, _ = _cue_rows(track)
+    isolated, _ = _cue_rows(replace(track, source=coda))
+    assert isolated.display[0] < lower.display[1] < following.display[0]
+    assert following.origin.y == pytest.approx(isolated.origin.y)
+
+
+def test_unrotated_draw_serializes_the_same_zero_coefficients_as_browser_json():
+    draw = PathDraw(VectorPath.circle(3), 1, 2, position=Vec2(30, 60), scale=Vec2(2, 3))
+    value = cast(list[float], draw.to_portable("circle")["transform"])
+    assert value == [2, 0, 0, 3, 30, 60]
+    assert all(math.copysign(1, zero) == 1 for zero in value[1:3])
+
+
+def test_relative_keyframes_preserve_pose_and_easing():
+    relative = Motion.from_relative_keyframes(10.5, Keyframe(0, easing="ease_out"), Keyframe(0.5, x=32))
+    absolute = Motion((Keyframe(10.5, easing="ease_out"), Keyframe(11, x=32)))
+    assert relative == absolute
+
+
+def test_color_rgb_adjustments_keep_alpha():
+    color = Color(31, 64, 240, 90)
+    assert color.lighten(0.5) == Color(143, 160, 248, 90)
+    assert color.scale_rgb(1.5) == Color(46, 96, 255, 90)
+
+
+def test_keyframe_motion_serializes_the_same_zero_coordinates_as_browser_json():
+    motion = Motion((Keyframe(0, x=-0.0, y=-0.0), Keyframe(1, x=-0.0, y=5)))
+    wire = cast(dict[str, Any], motion.to_portable())
+    layer, = wire["layers"]
+    tween, = layer["timeline"]["clips"]
+    base = layer["base"]["position"]
+    target = tween["motion"]["target"]["position"]
+    assert base == [0, 0]
+    assert target == [0, 5]
+    assert all(math.copysign(1, value) == 1 for value in (*base, *target))
+
+
+def test_track_shapes_word_space_and_outline_clearance_from_typed_settings():
+    source = (LyricSource("line", 1, 2, "AA AA", (LyricUnit(0, 5, (LyricSegment(1, 2),)),)),)
+    track = Track(source, font="DejaVu Sans", size=100, border=4)
+
+    def width(item):
+        return _cue_rows(item)[0].bounds.width
+
+    assert width(replace(track, space_width_percent=36)) - width(track) == pytest.approx(16)
+    assert width(replace(track, min_outline_gap=14)) > width(track)
+
+
+def test_track_can_space_rows_by_their_measured_top_including_readings():
+    source = (
+        LyricSource("plain", 1, 2, "AA", (LyricUnit(0, 2, (LyricSegment(1, 2),)),)),
+        LyricSource("reading", 3, 4, "AA", (LyricUnit(0, 2, (LyricSegment(3, 4, "read"),)),)),
+    )
+    track = Track(source, font="DejaVu Sans", ruby_font="DejaVu Sans", anchor="top", row_step=155)
+    spans = {line.id: LyricSpan(line.id) for line in source}
+
+    def top_distance(layout):
+        bounds = Scene().add(layout).measure(layout, spans)
+        return bounds["reading"].line.bounds.top - bounds["plain"].line.bounds.top
+
+    assert top_distance(track) < 155
+    assert top_distance(replace(track, row_reference="top")) == pytest.approx(155)
+
+
+def test_shared_document_is_serialized_once_across_tracks_and_groups():
+    document = Document.from_lyrics(tuple(
+        replace(_cue_line(str(channel), 4, 5), midi_channel=channel)
+        for channel in (0, 1)
+    ))
+    first = Track(document, select=SourceFilter(midi_channels=(0,)), font="DejaVu Sans")
+    second = replace(first, select=SourceFilter(midi_channels=(1,)), font="DejaVu Serif")
+    scene = Scene().add(first, Group(draws=(second,), position=Vec2(0, -200)))
+    payload, fonts = scene.export_portable()
+    entries = cast(list[dict[str, Any]], payload["draws"])
+    layers = (entries[0]["track"], entries[1]["group"]["draws"][0]["track"])
+    [shared] = cast(list[object], payload["lyricSources"])
+    assert shared == document.to_portable()
+    assert all(layer["sourceRef"] == 0 and "source" not in layer for layer in layers)
+    assert scene.measure(first, {"body": LyricSpan(line="0")})["body"].line.id == "0"
+    assert scene.measure(second, {"body": LyricSpan(line="1")})["body"].line.id == "1"
+    hook = compile_hook(payload, fonts=fonts)
+    for layer in layers:
+        del layer["sourceRef"]
+        layer["source"] = shared
+    del payload["lyricSources"]
+    assert compile_hook(payload, fonts=fonts) == hook
+
+
+def test_optional_authoring_fields_are_omitted_from_the_portable_scene():
+    source = (
+        _cue_line("first", 3, 4),
+        _cue_line("second", 6, 7),
+    )
+    first_row = TrackRow(row=0)
+    track = Track(
+        source, font="DejaVu Sans",
+        effects=(LyricEffect(LyricSpan("first"), sung_fill=Color.hex("f90")),),
+        replacements=(LyricReplacement(LyricSpan("second"), "B"),),
+        particles=ParticlePreset("twinkle"),
+    ).with_line_placement("first", first_row).with_line_placement("second", SoloLine())
+    scene = Scene().add(track)
+    payload, fonts = scene.export_portable()
+    assert first_row.to_portable()["row"] == 0
+    assert "null" not in json.dumps(payload)
+    assert compile_hook(payload, fonts=fonts) == scene.compile_hook()
+
+
+def test_solo_line_uses_single_line_geometry_and_skips_the_row_cycle():
     from dataclasses import replace
 
     from kara_templater import Rect
 
     source = tuple(
-        LyricSource(str(i), i + 2, i + 2.5, word, (LyricUnit(0, len(word), (LyricSegment(i + 2, i + 2.5),)),))
-        for i, word in enumerate(("Ab", "gy"))
+        LyricSource(str(i), i * 2 + 1, i * 2 + 2, word,
+                    (LyricUnit(0, len(word), (LyricSegment(i * 2 + 1, i * 2 + 2, "ruby" if i == 1 else None),)),))
+        for i, word in enumerate(("Ab", "gy", "Ij", "Zd"))
     )
     track = Track(source=source, rows=2, font="DejaVu Sans", region=Rect(20, 60, 800, 320))
 
-    def positions(item):
-        return cast(list[dict[str, Any]], Scene().add(item).layout()["tracks"])[0]["lines"]
+    def lines(item):
+        return Scene().add(item).layout().tracks[0].lines
 
-    offsets = (Vec2(-3, 7), Vec2(11, -19))
-    for before, after in zip(positions(track), positions(replace(track, row_offsets=offsets)), strict=True):
-        x, y = before["position"]
-        delta = offsets[before["row"]]
-        assert after["position"] == pytest.approx([x + delta.x, y + delta.y])
-    lines = positions(replace(track, row_policy="available", bottom_align_rows=True, row_gap=100))
-    for line, bottom in zip(lines, (280, 380), strict=True):
-        _, top, _, height = line["layout"]["bounds"]
-        assert line["position"][1] + top + height == pytest.approx(bottom)
-    with pytest.raises(ValueError, match="continuous row rotation"):
-        positions(replace(track, bottom_align_rows=True))
+    modified = lines(track.with_line_placement("1", SoloLine()))
+    standalone = lines(replace(track, source=(source[1],), rows=1, anchor="center"))[0]
+    assert modified[1].origin.to_list() == pytest.approx(standalone.origin.to_list())
+    assert modified[1].bounds.center.to_list() == pytest.approx((420, 220))
+    assert [line.row for line in modified] == [0, None, 1, 0]
+    last = modified[3]
+    assert last.bounds.center.x == pytest.approx(420)
+    assert lines(track.with_line_placement("1", TrackRow(row=0)))[1].row == 0
+    shifted = lines(
+        replace(track, row_offsets={0: Vec2(10, -20)})
+        .with_line_placement("1", SoloLine())
+        .with_line_placement("2", TrackRow(offset=Vec2(-6, 9)))
+    )
+    for before, after, [dx, dy] in zip(modified, shifted, [(10, -20), (0, 0), (-6, 9), (10, -20)], strict=True):
+        assert after.origin.to_list() == pytest.approx((before.origin + Vec2(dx, dy)).to_list())
+    with pytest.raises(ValueError, match="row offset 2 is outside the track"):
+        lines(replace(track, row_offsets={2: Vec2(0, 10)}))
+    with pytest.raises(ValueError, match="unknown line placement ID: missing"):
+        lines(track.with_line_placement("missing", TrackRow(row=1)))
 
 
-def test_registered_signal_path_is_scaled_and_uses_the_authored_geometry():
+def test_required_overlap_reports_lines_and_can_use_an_extra_region():
+    from kara_templater import Rect
+
+    source = tuple(
+        LyricSource(name, start, end, "Hold",
+                    (LyricUnit(0, 4, (LyricSegment(start, end),)),))
+        for name, start, end in (("a", 10., 14.), ("b", 13., 15.), ("c", 13.8, 16.))
+    )
+    track = Track(source=source, font="DejaVu Sans")
+    with pytest.raises(ValueError, match=r"lines a and c.*13\.8.*14\.0"):
+        Scene().add(track).layout()
+    scene = Scene().add(track.with_line_placement("c", SoloLine(region=Rect(0, 0, 1920, 320))))
+    lines = scene.layout().tracks[0].lines
+    assert [l.timing for l in lines] == [(10., 14.), (13., 15.), (13.8, 16.)]
+    assert lines[1].display[0] < lines[0].timing[1]
+    assert scene.compile_hook()
+
+
+def test_requested_tail_does_not_fix_the_entrance_and_exit_durations():
+    from dataclasses import replace
+
+    lyrics = (
+        _cue_line("outgoing", 3, 4),
+        _cue_line("incoming", 4.6, 5.6),
+    )
+    transition = TransitionPreset(enter_duration=0.8, exit_duration=0.2)
+    track = Track(source=lyrics, rows=1, tail=0.2, transitions=transition)
+    outgoing, incoming = _cue_rows(track)
+    assert outgoing.display[1] == pytest.approx(4.12)
+    assert incoming.display[0] == pytest.approx(4.12)
+    assert Scene().add(track).compile_hook()
+
+    for tail in (None, 0.2):
+        fixed = replace(track, tail=tail, transitions=replace(transition, fit="preserve"))
+        with pytest.raises(ValueError, match=r"lines outgoing and incoming.*3\.800.*4\.200"):
+            Scene().add(fixed).compile_hook()
+
+
+def test_particles_reserve_their_flight_only_when_the_preset_requests_it():
+    from dataclasses import replace
+
+    lyrics = (
+        _cue_line("first", 3, 3.15),
+        _cue_line("next", 3.45, 4),
+    )
+    particles = ParticlePreset("twinkle", seed=4, rate=24)
+    track = Track(source=lyrics, rows=1, tail=0.1, particles=particles)
+    assert Scene().add(track).compile_hook()
+    protected = replace(track, particles=replace(particles, reserve_lifetime=True))
+    with pytest.raises(ValueError, match="lines first and next.*required windows overlap"):
+        Scene().add(protected).compile_hook()
+
+
+def test_nested_lyric_schedule_is_used_for_measurement_and_hook_export(tmp_path: Path):
+    def track(name: str) -> Track:
+        unit = LyricUnit(0, 1, (LyricSegment(3, 4),))
+        source = LyricSource(name, 3, 4, "A", (unit,))
+        return Track(source=(source,), rows=1, font="DejaVu Sans")
+
+    first, second = track("first"), track("second")
+    scene = Scene().add(Group(draws=(Group(draws=(first, second)),)))
+    report = scene.layout()
+    assert report.conflicts == (LayoutConflict(
+        LayoutLineLocation((0, 0, 0), None, "first"),
+        LayoutLineLocation((0, 0, 1), None, "second"),
+        (3, 4),
+    ),)
+    tracks = report.tracks
+    assert [track.path for track in tracks] == [(0, 0, 0), (0, 0, 1)]
+    by_line = scene.measure(second, {"glyph": LyricSpan("second")})
+    assert by_line["glyph"].timing == (3, 4)
+    assert by_line["glyph"].line == tracks[1].lines[0]
+    with pytest.raises(ValueError, match=r'mandatory lyrics overlap.*first.*second.*3\.000.*4\.000'):
+        scene.compile_hook()
+    with pytest.raises(ValueError, match="mandatory lyrics overlap"):
+        scene.prepare()
+    with pytest.raises(ValueError, match="mandatory lyrics overlap"):
+        scene.export(tmp_path / "conflict.hook")
+    assert not (tmp_path / "conflict.hook").exists()
+
+    solo = Scene().add(Group(draws=(first,), position=Vec2(100, 40)))
+    assert solo.measure(first, {"glyph": LyricSpan("first")})["glyph"].timing == (3, 4)
+    assert b"//!HOOK MAIN" in solo.compile_hook()
+
+
+def test_track_ids_locate_shared_source_inside_reordered_groups():
+    document = Document(
+        lyric_sources=(LyricSource("verse", 2, 3, "A", (LyricUnit(0, 1, (LyricSegment(2, 3),)),)),),
+    )
+    main = Track(document, id="main", rows=1, font="DejaVu Sans", region=Rect(0, 0, 500, 190))
+    echo = replace(main, id="echo", region=Rect(0, 200, 500, 190))
+    selections = {"verse": LyricSpan("verse")}
+
+    for left, right in ((main, echo), (echo, main)):
+        scene = Scene().add(Group((left,)), Group((Group((right,)),)))
+        assert "lyricSources" in scene.to_portable()
+        layout = scene.layout().tracks
+        assert [track.id for track in layout] == [left.id, right.id]
+        measured = scene.measure("echo", selections)
+        assert measured == scene.measure(echo, selections)
+        assert measured["verse"].line.ref == LineRef("echo", "verse")
+        assert (
+            measured["verse"].bounds.center.y
+            - scene.measure("main", selections)["verse"].bounds.center.y
+        ) == pytest.approx(200)
+        with pytest.raises(ValueError, match='unknown track ID: "missing"'):
+            scene.measure("missing", selections)
+
+    duplicate = Scene().add(main, Group((replace(echo, id="main"),)))
+    with pytest.raises(ValueError, match='duplicate track ID: "main"'):
+        duplicate.layout()
+    with pytest.raises(ValueError, match='duplicate track ID: "main"'):
+        duplicate.compile_hook()
+    with pytest.raises(ValueError, match="track ID must be a nonblank string"):
+        replace(main, id=" ")
+
+
+def test_layout_measures_syllables_with_each_note_and_actual_body_geometry():
+    line = LyricSource("verse", 2, 5, "AB", (
+        LyricUnit(0, 1, (LyricSegment(2, 2.5, "a"), LyricSegment(3, 4))),
+        LyricUnit(1, 2, (LyricSegment(4, 5),)),
+    ), chapter="verse")
+    track = Track((line,), id="vocal", font="DejaVu Sans")
+    scene = Scene().add(track)
+    [summary] = scene.layout().tracks[0].lines
+    [detailed] = scene.layout(include_syllables=True).tracks[0].lines
+    [a, b] = detailed.syllables
+    spans = {"a": LyricSpan.text("verse", "A")}
+    measured = scene.measure("vocal", spans, target="body")["a"]
+    combined = scene.measure("vocal", spans)["a"]
+    assert combined.ruby and combined.body_ink_bounds() == measured.body[0].ink
+    reading = scene.measure("vocal", spans, target="ruby")["a"]
+    with pytest.raises(ValueError, match="no visible body ink"):
+        reading.body_ink_bounds()
+    assert not summary.syllables
+    assert summary == measured.line == replace(detailed, syllables=())
+    assert summary.ref == LineRef("vocal", "verse")
+    assert summary.chapter == "verse"
+    assert summary.source_timing == (2, 5) and summary.source_record == 0
+    assert a.index == 0 and a.body_range == (0, 1)
+    assert a.bounds == measured.bounds and a.timing == (2, 4)
+    assert a.segments == ((2, 2.5), (3, 4))
+    assert b.segments == ((4, 5),)
+
+
+def test_line_morph_names_the_display_instance():
+    def line(id: str, start: float) -> LyricSource:
+        return LyricSource(id, start, start + 1, "A", (LyricUnit(0, 1, (LyricSegment(start, start + 1),)),))
+
+    outgoing = Track(
+        (line("verse", 1),), id="main", rows=1, font="DejaVu Sans", preview=0, tail=0,
+        region=Rect(0, 0, 500, 190), transitions=TransitionPreset(enter="none", exit="none"),
+    )
+    incoming = replace(outgoing, id="echo", source=(line("verse", 4),), region=Rect(0, 200, 500, 190))
+    qualified = Scene(end=6).add(incoming, outgoing).morph_lines(LineRef("main", "verse"), LineRef("echo", "verse"))
+    expected = Scene(end=6).add(replace(incoming, source=(line("refrain", 4),)), outgoing).morph_lines("verse", "refrain")
+    assert qualified.compile_hook() == expected.compile_hook()
+    ambiguous = Scene(end=6).add(incoming, outgoing).morph_lines("verse", LineRef("echo", "verse"))
+    with pytest.raises(ValueError, match=r"ambiguous lyric transform line .* specify its track"):
+        ambiguous.compile_hook()
+
+
+def test_reused_line_label_does_not_hide_a_conflict_between_sources():
+    one = Document.from_lyrics((_cue_line("verse", 2, 4),))
+    two = Document.from_lyrics((_cue_line("verse", 3, 5),))
+    main = Track(one, id="main", rows=1, font="DejaVu Sans")
+    echo = replace(main, id="echo", source=two)
+    scene = Scene().add(main, echo)
+    [conflict] = scene.layout().conflicts
+    assert conflict.previous.ref == LineRef("main", "verse")
+    assert conflict.next.ref == LineRef("echo", "verse")
+    assert conflict.window == (3, 4)
+    with pytest.raises(ValueError, match=r'"verse" at "main".*"verse" at "echo".*3\.000.*4\.000'):
+        scene.compile_hook()
+
+    reused = replace(echo, source=one)
+    assert Scene().add(main, reused).layout().conflicts
+    layered = Scene().add(main, replace(reused, layout_role="overlay"))
+    assert layered.layout().conflicts == ()
+    assert layered.compile_hook()
+
+
+def test_cross_group_collision_uses_composed_canvas_transform_and_visible_window():
+    first = Track(
+        (_cue_line("first", 2, 5),),
+        id="first", font="DejaVu Sans", rows=1, anchor="center", region=Rect(0, 0, 200, 200),
+    )
+    second = replace(
+        first, id="second", source=(_cue_line("second", 3, 6),),
+        region=Rect(400, 0, 200, 200),
+    )
+    left = Group((first,), end=3.8)
+    right = Group(
+        (Group((second,), rotation=90, scale=Vec2(.5, .5), start=3.4),),
+        position=Vec2(150, -150), end=4.5,
+    )
+    scene = Scene().add(left, right)
+    report = scene.layout()
+    assert report.conflicts == (LayoutConflict(
+        LayoutLineLocation((0, 0), "first", "first"),
+        LayoutLineLocation((1, 0, 0), "second", "second"),
+        (3.4, 3.8),
+    ),)
+    tracks = report.tracks
+    transform = tracks[1].transform
+    assert transform is not None
+    assert transform.point(Vec2(500, 100)).to_list() == pytest.approx((100, 100))
+    assert tracks[1].visible == (3.4, 4.5)
+    for compile_scene in (scene.compile_hook, scene.prepare):
+        with pytest.raises(ValueError, match=r'"first".*"second".*3\.400.*3\.800'):
+            compile_scene()
+    assert Scene().add(left, replace(right, position=Vec2(420, -150))).compile_hook()
+    disjoint = Scene().add(replace(left, end=3.4), right)
+    assert disjoint.layout().conflicts == ()
+    assert disjoint.measure(first, {"one": LyricSpan("first")}) == Scene().add(first).measure(
+        first, {"one": LyricSpan("first")}
+    )
+    assert disjoint.compile_hook()
+
+
+def test_cross_group_handoff_trims_padding_used_by_measurement_and_export():
+    first = Track(
+        (_cue_line("first", 2, 3),),
+        font="DejaVu Sans", rows=1, preview=2, tail=2, lane_gap=0,
+        transitions=TransitionPreset(enter="none", exit="none"),
+    )
+    second = replace(first, source=(_cue_line("second", 4, 5),))
+    scene = Scene().add(Group((first,), end=4.5), Group((second,), start=2.5))
+    report = scene.layout()
+    before, after = report.tracks
+    assert report.conflicts == ()
+    assert before.lines[0].display == (0, 4)
+    assert after.lines[0].display == (4, 7)
+    assert scene.measure(second, {"next": LyricSpan("second")})["next"].display == (4, 7)
+    with scene.prepare() as prepared:
+        assert prepared.export_hook() == scene.compile_hook()
+
+    clipped = Scene().add(Group((first,)), Group((second,), end=2.6))
+    assert clipped.layout().conflicts == ()
+    assert clipped.measure(second, {"preview": LyricSpan("second")})["preview"].display[0] == 2.6
+    assert clipped.compile_hook()
+
+
+@pytest.mark.parametrize("start", (2.5, 4.0))
+def test_group_motion_keeps_track_local_timing_without_static_cross_track_handoffs(start):
+    lead = Track(
+        (_cue_line("lead", 2, 3),),
+        font="DejaVu Sans", rows=1, preview=2, tail=2, lane_gap=0,
+        transitions=TransitionPreset(enter="none", exit="none"),
+    )
+    moving = replace(lead, source=(
+        _cue_line("first", start, start + 1),
+        _cue_line("next", 7, 8),
+    ))
+    motion = Motion((Keyframe(0), Keyframe(1, y=-300)))
+    scene = Scene().add(lead, Group((Group((moving,)),), motion=motion))
+    report = scene.layout()
+
+    assert report.conflicts == ()
+    assert report.tracks[1].transform is None
+    for placed, track in zip(report.tracks, (lead, moving), strict=True):
+        assert placed.lines == Scene().add(track).layout().tracks[0].lines
+    assert scene.compile_hook()
+
+    static = Scene().add(lead, Group((moving,)))
+    if start < 3:
+        assert static.layout().conflicts
+    else:
+        assert static.layout().tracks[0].lines[0].display[1] == 4
+
+
+def test_opacity_only_keyframes_keep_a_fixed_canvas_transform_for_handoffs():
+    first = Track(
+        (_cue_line("first", 2, 5),),
+        font="DejaVu Sans", rows=1,
+    )
+    second = replace(first, source=(_cue_line("second", 3, 6),))
+    fade = Motion((Keyframe(0, x=-300, opacity=0), Keyframe(1, x=-300), Keyframe(2, x=-300, opacity=.5)))
+    group = Group((second,), position=Vec2(300, 0), motion=fade)
+    report = Scene().add(first, group).layout()
+    assert report.tracks[1].transform == report.tracks[0].transform
+    assert report.conflicts[0].window == (3, 5)
+
+
+def test_row_morph_can_share_its_window_with_another_vocal_track():
+    first = Track(
+        (_cue_line("out", 2, 3), _cue_line("in", 4, 5)),
+        font="DejaVu Sans", rows=1, preview=0, tail=0, lane_gap=0,
+        transitions=TransitionPreset(enter="none", exit="none", morph=.5),
+    )
+    second = replace(first, source=(_cue_line("other", 3.6, 3.9),), transitions=None)
+    scene = Scene().add(first, second)
+    report = scene.layout()
+    assert report.conflicts == ()
+    assert report.tracks[0].morphs[0].window == (3.5, 4)
+    assert report.tracks[1].lines[0].display == (3.6, 3.9)
+    assert scene.compile_hook()
+
+
+@pytest.mark.parametrize("factory", [SignalCue, WipeCue])
+def test_registered_cue_path_is_scaled_and_uses_the_authored_geometry(factory):
     unit = LyricUnit(0, 1, (LyricSegment(3, 4),))
-    source = LyricSource("line", 3, 4, "A", (unit,), cues=(LyricCue("start", "pickup"),))
+    source = LyricSource("line", 3, 4, "A", (unit,))
 
     def make_scene(size):
-        cue = {"type": "signal", "steps": 2, "shape": "custom", "path": "stamp", "size": size}
-        return Scene().add(Track(source=(source,), font="DejaVu Sans", cues={"pickup": cue}))
+        cue = factory(steps=2, shape=CuePath("stamp"), size=size)
+        return Scene().add(Track(source=(source,), font="DejaVu Sans", cues={"pickup": cue},
+                                 line_cues={source.id: (LyricCue("start", "pickup"),)}))
 
     scene = make_scene(24)
-    with pytest.raises(ValueError, match="unknown signal path"):
-        scene.compile_hook()
+    with pytest.raises(ValueError, match="unknown cue path: stamp"):
+        scene.layout()
     triangle = VectorPath.polygon(((0, 0), (1, 0), (0, 1)))
     scene.register_path("stamp", triangle)
     first = scene.compile_hook()
+    if factory is WipeCue:
+        tracks = scene.layout().tracks
+        part = tracks[0].lines[0].cues[0].parts[0]
+        assert (part.kind, part.name) == ("path", "stamp")
+        assert part.clip
     larger = make_scene(44)
     larger.register_path("stamp", triangle)
     assert first != larger.compile_hook()
@@ -806,5 +1617,5 @@ def test_chapter_ruby_motion_skips_plain_lines_and_legacy_paint_is_diagnosed():
     assert scene.compile_hook()
     raw = cast(dict[str, Any], scene.to_portable())
     raw["draws"][0]["track"]["output"]["sungAccents"] = []
-    with pytest.raises(ValueError, match="replace output.sungAccents with output.effects"):
+    with pytest.raises(ValueError, match="unknown field `sungAccents`"):
         compile_hook(raw)

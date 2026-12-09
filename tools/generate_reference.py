@@ -19,15 +19,29 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
         [
             "Scene",
             "PreparedScene",
+            "LineRef",
             "LyricAnchor",
+            "LayoutReport",
+            "LayoutTrack",
+            "LayoutTransform",
+            "LayoutHandoff",
+            "LayoutConflict",
+            "LayoutLineLocation",
+            "MeasuredCountIn",
+            "MeasuredCue",
+            "MeasuredCuePart",
+            "MeasuredCueClip",
             "MeasuredGlyph",
+            "SweepTiming",
+            "MeasuredLine",
             "MeasuredSpan",
+            "MeasuredSyllable",
             "TextDraw",
             "PathDraw",
+            "Icon",
             "Transform",
             "Group",
             "compile_hook",
-            "layout_tracks",
             "wasm_assets_dir",
         ],
     ),
@@ -36,12 +50,21 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
         "Tracks & Karaoke Highlights",
         [
             "Track",
+            "TrackRow",
+            "SoloLine",
+            "RowContinuity",
+            "RowFit",
             "LyricSpan",
+            "LyricSymbol",
+            "LyricWipe",
+            "ChannelStyle",
+            "ParticlePreset",
             "LyricEffect",
             "FragmentClip",
             "LyricFragment",
             "LyricReplacement",
             "WipeHighlight",
+            "ScalePulse",
             "SwitchHighlight",
             "Highlight",
             "Scanline",
@@ -92,6 +115,18 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
             "LyricUnit",
             "LyricSegment",
             "LyricCue",
+            "CueIcon",
+            "CuePath",
+            "CuePlacement",
+            "CuePreset",
+            "SignalCue",
+            "WipeCue",
+            "StepWipeCue",
+            "TextCue",
+            "BarsCue",
+            "VolumeCue",
+            "ChapterCue",
+            "CountInClock",
             "SourceFilter",
         ],
     ),
@@ -121,13 +156,10 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
         [
             "Color",
             "LengthExpr",
-            "TimeExpr",
             "EasingName",
             "Curve",
             "px",
             "em",
-            "seconds",
-            "beats",
         ],
     ),
 ]
@@ -168,6 +200,21 @@ def _format_obj(name: str, obj: object) -> list[str]:
                     declaration = str(param)
                 lines.append(f"    {declaration},")
             lines.extend([")", "```", ""])
+        properties = [
+            (attr, member.fget)
+            for attr, member in inspect.getmembers_static(obj)
+            if not attr.startswith("_") and isinstance(member, property) and member.fget is not None
+        ]
+        if properties:
+            lines.extend(["### Properties", ""])
+            for attr, getter in properties:
+                annotation = inspect.signature(getter).return_annotation
+                suffix = "" if annotation is inspect.Signature.empty else (
+                    f": {annotation}" if isinstance(annotation, str) else f": {inspect.formatannotation(annotation)}"
+                )
+                summary = (inspect.getdoc(getter) or "").splitlines()
+                lines.append(f"- `{name}.{attr}{suffix}`" + (f" — {summary[0]}" if summary else ""))
+            lines.append("")
         methods = [
             (mname, member)
             for mname, member in inspect.getmembers(obj)

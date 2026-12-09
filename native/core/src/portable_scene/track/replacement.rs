@@ -40,24 +40,36 @@ pub(super) struct Replacement {
     offset: f64,
     duration: Option<f64>,
     layout: Layout,
+    #[serde(default)]
+    reflow_duration: f64,
     motion: Option<Motion>,
     brush: Option<Rc<CustomBrush>>,
+    #[serde(default)]
+    materials: Vec<Rc<crate::material::Clip>>,
 }
 struct Edit {
     range: [usize; 2],
     window: [f64; 2],
     delta: f64,
+    reflow_duration: f64,
     host: usize,
     center: [f64; 2],
     scale: f64,
     text: String,
     layers: Vec<Rc<Layer>>,
     brush: Option<Rc<CustomBrush>>,
+    materials: Vec<Rc<crate::material::Clip>>,
 }
+#[derive(Clone, Copy)]
+struct Shift {
+    delta: f64,
+    duration: f64,
+}
+
 #[derive(Clone, Copy)]
 struct Change {
     window: [f64; 2],
-    shift: Option<f64>,
+    shift: Option<Shift>,
 }
 
 #[derive(Default)]
@@ -83,6 +95,11 @@ impl Edits {
         for spec in specs {
             if spec.duration.is_some_and(|d| d <= 0.) {
                 return Err("replacement duration must be positive".into());
+            }
+            if spec.reflow_duration < 0.
+                || (spec.reflow_duration > 0. && matches!(spec.layout, Layout::Slot))
+            {
+                return Err("reflow duration requires reflow layout and cannot be negative".into());
             }
             let mut matched = false;
             for line in plan.lines.iter().filter(|l| spec.span.matches(l)) {
@@ -159,7 +176,10 @@ impl Edits {
                     if delta != 0. {
                         let shift = Change {
                             window,
-                            shift: Some(delta),
+                            shift: Some(Shift {
+                                delta,
+                                duration: spec.reflow_duration,
+                            }),
                         };
                         let suffix = layout
                             .body
@@ -185,6 +205,7 @@ impl Edits {
                         range,
                         window,
                         delta,
+                        reflow_duration: spec.reflow_duration,
                         host,
                         center: [
                             line.position[0] + left + width_placed / 2.,
@@ -194,6 +215,7 @@ impl Edits {
                         scale: if width > 0. { width_placed / width } else { 1. },
                         text: spec.text.clone(),
                         brush: spec.brush.clone(),
+                        materials: spec.materials.clone(),
                         layers: spec
                             .motion
                             .as_ref()
@@ -257,6 +279,9 @@ impl Edits {
                 };
                 layers.extend_from_slice(&edit.layers);
             }
+            if face {
+                draw.materials.extend(edit.materials.iter().cloned());
+            }
             let preceding: Vec<_> = edits
                 .iter()
                 .filter(|e| {
@@ -264,7 +289,10 @@ impl Edits {
                 })
                 .map(|e| Change {
                     window: e.window,
-                    shift: Some(e.delta),
+                    shift: Some(Shift {
+                        delta: e.delta,
+                        duration: e.reflow_duration,
+                    }),
                 })
                 .collect();
             split(draw, &preceding, out);
@@ -301,20 +329,48 @@ fn split(draw: Draw, changes: &[Change], out: &mut Vec<Draw>) {
                 .into_iter()
                 .filter(|&t| t > window[0] && t < window[1]),
         );
+        if let Some(shift) = c.shift {
+            let settled = c.window[0] + shift.duration;
+            if settled > window[0].max(c.window[0]) && settled < window[1].min(c.window[1]) {
+                cuts.push(settled);
+            }
+        }
     }
     cuts.sort_by(f64::total_cmp);
     cuts.dedup();
     for w in cuts.windows(2) {
-        let shift: Option<f64> = changes
+        let active = changes
             .iter()
-            .filter(|c| c.window[0] <= w[0] && w[0] < c.window[1])
-            .map(|c| c.shift)
-            .sum();
-        if let Some(dx) = shift {
-            let mut part = draw.clone();
-            part.ancestry.visible = Some([w[0], w[1]]);
-            part.transform[4] += dx;
-            out.push(part);
+            .filter(|c| c.window[0] <= w[0] && w[0] < c.window[1]);
+        if active.clone().any(|c| c.shift.is_none()) {
+            continue;
         }
+        let mut part = draw.clone();
+        part.ancestry.visible = Some([w[0], w[1]]);
+        let mut reflow = Vec::new();
+        for c in active {
+            let shift = c.shift.unwrap();
+            if w[0] >= c.window[0] + shift.duration {
+                part.transform[4] += shift.delta;
+            } else {
+                reflow.push(Layer::reflow(c.window[0], shift.duration, shift.delta));
+            }
+        }
+        if !reflow.is_empty() {
+            let Motion::Layers { layers } =
+                part.motion.get_or_insert(Motion::Layers { layers: vec![] })
+            else {
+                unreachable!()
+            };
+            // Put the animated displacement outside the glyph's scale and
+            // rotation, in the same coordinate space as the settled offset.
+            let [a, b, c, d, x, y] = part.transform;
+            if [a, b, c, d] != [1., 0., 0., 1.] {
+                layers.insert(0, Layer::fixed([a, b, c, d, 0., 0.]));
+                part.transform = [1., 0., 0., 1., x, y];
+            }
+            layers.splice(0..0, reflow.into_iter().rev());
+        }
+        out.push(part);
     }
 }

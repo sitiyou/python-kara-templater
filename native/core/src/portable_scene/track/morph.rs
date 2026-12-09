@@ -9,19 +9,54 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(in crate::portable_scene) struct Link {
-    pub(super) source: String,
-    pub(super) target: String,
+    pub(super) source: Target,
+    pub(super) target: Target,
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Target {
+    track: Option<String>,
+    line: String,
+}
+
+impl Target {
+    pub(super) fn local(line: String) -> Self {
+        Self { track: None, line }
+    }
+}
+
+impl std::fmt::Display for Target {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(track) = &self.track {
+            write!(f, "{track:?}/")?;
+        }
+        write!(f, "{:?}", self.line)
+    }
+}
+
+// A line may be the incoming endpoint of one handoff and the outgoing endpoint of another.
+type LineEndpoints = BTreeMap<String, [Endpoint; 2]>;
 
 #[derive(Default)]
 pub(in crate::portable_scene) struct Endpoints {
-    // A line may be the end of one handoff and the start of the next.
-    rows: BTreeMap<(String, bool), Option<Row>>,
+    unqualified: LineEndpoints,
+    qualified: BTreeMap<String, LineEndpoints>,
 }
+
 struct Row {
     time: f64,
     glyphs: [Vec<Glyph>; 2],
+}
+
+#[derive(Default)]
+enum Endpoint {
+    #[default]
+    Unrequested,
+    Requested,
+    Captured(Row),
 }
 struct Glyph {
     path: Vec<Contour>,
@@ -35,70 +70,90 @@ struct Glyph {
 
 impl Endpoints {
     pub(in crate::portable_scene) fn request(&mut self, link: &Link) {
-        for (id, waiting) in [(&link.source, false), (&link.target, true)] {
-            self.rows.entry((id.clone(), waiting)).or_default();
+        for (state, target) in [&link.source, &link.target].into_iter().enumerate() {
+            let rows = match &target.track {
+                Some(id) => self.qualified.entry(id.clone()).or_default(),
+                None => &mut self.unqualified,
+            };
+            rows.entry(target.line.clone()).or_default()[state] = Endpoint::Requested;
         }
     }
     pub(super) fn capture(
         &mut self,
+        track: Option<&str>,
         plan: &TrackLayout,
         roles: [&Role; 2],
         rims: [Option<Rim>; 2],
         glows: [Option<Glow>; 2],
         fonts: &[&Font],
     ) -> Result<(), Error> {
-        if self.rows.is_empty() {
-            return Ok(());
-        }
-        for line in &plan.lines {
-            for waiting in [false, true] {
-                let Some(slot) = self.rows.get_mut(&(line.id.clone(), waiting)) else {
+        let qualified = track.and_then(|id| self.qualified.get_mut(id));
+        for rows in std::iter::once(&mut self.unqualified).chain(qualified) {
+            if rows.is_empty() {
+                continue;
+            }
+            for line in &plan.lines {
+                let Some(pair) = rows.get_mut(&line.id) else {
                     continue;
                 };
-                if slot.is_some() {
-                    return Err(Error::Message(format!(
-                        "ambiguous lyric transform line: {}",
-                        line.id
-                    )));
+                for (index, slot) in pair.iter_mut().enumerate() {
+                    match slot {
+                        Endpoint::Unrequested => continue,
+                        Endpoint::Captured(_) => {
+                            return Err(Error::Message(format!(
+                                "ambiguous lyric transform line {:?}; specify its track with LineRef",
+                                line.id
+                            )));
+                        }
+                        Endpoint::Requested => {}
+                    }
+                    let waiting = index == 1;
+                    let state = usize::from(!waiting);
+                    let glyph = |role: &Role, cell: &PlacedCell| {
+                        Glyph::capture(role, line, cell, waiting, rims[state], glows[state], fonts)
+                    };
+                    let body = line
+                        .layout
+                        .body
+                        .cells
+                        .iter()
+                        .filter_map(|c| glyph(roles[0], c).transpose())
+                        .collect::<Result<_, _>>()?;
+                    let ruby = line
+                        .layout
+                        .readings
+                        .iter()
+                        .flat_map(|r| &r.row.cells)
+                        .filter_map(|c| glyph(roles[1], c).transpose())
+                        .collect::<Result<_, _>>()?;
+                    *slot = Endpoint::Captured(Row {
+                        time: line.display[state],
+                        glyphs: [body, ruby],
+                    });
                 }
-                let state = usize::from(!waiting);
-                let glyph = |role: &Role, cell: &PlacedCell| {
-                    Glyph::capture(role, line, cell, waiting, rims[state], glows[state], fonts)
-                };
-                let body = line
-                    .layout
-                    .body
-                    .cells
-                    .iter()
-                    .filter_map(|c| glyph(roles[0], c).transpose())
-                    .collect::<Result<_, _>>()?;
-                let ruby = line
-                    .layout
-                    .readings
-                    .iter()
-                    .flat_map(|r| &r.row.cells)
-                    .filter_map(|c| glyph(roles[1], c).transpose())
-                    .collect::<Result<_, _>>()?;
-                *slot = Some(Row {
-                    time: line.display[usize::from(!waiting)],
-                    glyphs: [body, ruby],
-                });
             }
         }
         Ok(())
     }
 
     pub(in crate::portable_scene) fn transition(&self, link: &Link) -> Result<Vec<Draw>, Error> {
-        let row = |id: &String, waiting| {
-            self.rows
-                .get(&(id.clone(), waiting))
-                .and_then(Option::as_ref)
-                .ok_or_else(|| {
-                    Error::Message(format!("add the track before its lyric transform: {id}"))
-                })
+        let row = |target: &Target, state: usize| {
+            let rows = match &target.track {
+                Some(id) => self.qualified.get(id),
+                None => Some(&self.unqualified),
+            };
+            let endpoint = rows
+                .and_then(|rows| rows.get(&target.line))
+                .map(|pair| &pair[state]);
+            match endpoint {
+                Some(Endpoint::Captured(row)) => Ok(row),
+                _ => Err(Error::Message(format!(
+                    "add the sibling track before its lyric transform: {target}"
+                ))),
+            }
         };
-        let source = row(&link.source, false)?;
-        let target = row(&link.target, true)?;
+        let source = row(&link.source, 0)?;
+        let target = row(&link.target, 1)?;
         if source.time >= target.time {
             return Err("lyric transform needs a positive display gap".into());
         }
@@ -266,8 +321,8 @@ impl Glyph {
             opacity: 1.,
             _nested: (),
             lyric_cell: None,
+            wipe_waiting: false,
             fragment_clip: None,
-            local_paint_keys: None,
             ancestry: Default::default(),
             layer_refs: None,
             layer_stack: None,

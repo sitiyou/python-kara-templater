@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from copy import copy
+from dataclasses import dataclass, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import cast
 
 from . import _core
-from .types import DEFAULT_LYRIC_SIZE
+from .types import DEFAULT_LYRIC_SIZE, Color
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +54,8 @@ class LyricSegment:
     end: float
     reading: str | None = None
     mode: str = "join"
+    color_channel: int | None = None
+    midi_channel: int | None = None
 
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust portable_scene wire format."""
@@ -59,6 +63,10 @@ class LyricSegment:
         if self.reading is not None:
             out["reading"] = self.reading
             out["mode"] = self.mode
+        if self.color_channel is not None:
+            out["colorChannel"] = self.color_channel
+        if self.midi_channel is not None:
+            out["midiChannel"] = self.midi_channel
         return out
 
 
@@ -81,25 +89,6 @@ class LyricUnit:
 
 
 @dataclass(frozen=True, slots=True)
-class LyricCue:
-    """Cue marker on a structured lyric line with independent placement by default."""
-
-    id: str
-    preset: str
-    offset: int = 0
-    placement: str = "independent"
-
-    def to_portable(self) -> dict[str, object]:
-        """Serialize to the native Rust portable_scene wire format."""
-        return {
-            "id": self.id,
-            "preset": self.preset,
-            "offset": self.offset,
-            "placement": self.placement,
-        }
-
-
-@dataclass(frozen=True, slots=True)
 class LyricSource:
     """Programmatic full-precision timed lyric line (no ASS quantization)."""
 
@@ -112,21 +101,24 @@ class LyricSource:
     actor: str = ""
     effect: str = ""
     chapter: str | None = None
-    cues: tuple[LyricCue, ...] = ()
+    midi_channel: int | None = None
 
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust portable_scene wire format."""
-        return {
+        out: dict[str, object] = {
             "id": self.id,
-            "chapter": self.chapter,
             "display": [self.start, self.end],
             "style": self.style,
             "actor": self.actor,
             "effect": self.effect,
             "text": self.text,
             "units": [u.to_portable() for u in self.units],
-            "cues": [c.to_portable() for c in self.cues],
         }
+        if self.chapter is not None:
+            out["chapter"] = self.chapter
+        if self.midi_channel is not None:
+            out["midiChannel"] = self.midi_channel
+        return out
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +129,8 @@ class SourceFilter:
     actors: tuple[str, ...] = ()
     effects: tuple[str, ...] = ()
     chapters: tuple[str, ...] = ()
+    midi_channels: tuple[int, ...] = ()
+    exclude_midi_channels: tuple[int, ...] = ()
 
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust portable_scene wire format."""
@@ -149,6 +143,10 @@ class SourceFilter:
             out["effect"] = list(self.effects)
         if self.chapters:
             out["chapter"] = list(self.chapters)
+        if self.midi_channels:
+            out["midiChannels"] = list(self.midi_channels)
+        if self.exclude_midi_channels:
+            out["excludeMidiChannels"] = list(self.exclude_midi_channels)
         return out
 
 
@@ -190,6 +188,7 @@ class Document:
         events: Sequence[AssEvent] = (),
         lyric_sources: Sequence[LyricSource] = (),
         bpm: float | None = None,
+        channel_colors: Mapping[int, Color] | None = None,
     ) -> None:
         self.raw_ass = raw_ass
         self.width = width
@@ -198,14 +197,17 @@ class Document:
         self.events = tuple(events)
         self.lyric_sources = tuple(lyric_sources)
         self.bpm = bpm
+        self.channel_colors = MappingProxyType(dict(channel_colors or {}))
 
     @classmethod
     def parse(cls, text: str, *, bpm: float | None = None) -> Document:
         """Parse an ASS document string using the Rust parser."""
         parsed = _core.parse_ass_document(text)
-        meta = cast(dict[str, object], parsed.get("meta", {}))
-        width = _as_int(meta.get("res_x") or meta.get("playresx"), 1920)
-        height = _as_int(meta.get("res_y") or meta.get("playresy"), 1080)
+        meta = cast(dict[str, object], parsed["meta"])
+        width = _as_int(meta["res_x"])
+        height = _as_int(meta["res_y"])
+        if not (0 < width <= 0xFFFF_FFFF and 0 < height <= 0xFFFF_FFFF):
+            raise ValueError("ASS script dimensions must be positive 32-bit integers")
 
         styles: list[AssStyle] = []
         events: list[AssEvent] = []
@@ -268,9 +270,28 @@ class Document:
         width: int = 1920,
         height: int = 1080,
         bpm: float | None = None,
+        channel_colors: Mapping[int, Color] | None = None,
     ) -> Document:
         """Create a document purely from structured in-memory lyric lines."""
-        return cls(width=width, height=height, lyric_sources=lines, bpm=bpm)
+        return cls(width=width, height=height, lyric_sources=lines, bpm=bpm, channel_colors=channel_colors)
+
+    def with_chapter_starts(self, starts: Mapping[str, str]) -> Document:
+        """Copy with chapters assigned from the given line IDs in lyric source order.
+
+        Each label applies until the next listed line. Earlier lines keep their
+        existing chapters, and an unknown line ID raises ``ValueError``.
+        """
+        missing = starts.keys() - {line.id for line in self.lyric_sources}
+        if missing:
+            raise ValueError(f"unknown chapter start line IDs: {', '.join(sorted(missing))}")
+        chapter = None
+        lines = []
+        for line in self.lyric_sources:
+            chapter = starts.get(line.id, chapter)
+            lines.append(replace(line, chapter=chapter) if chapter is not None else line)
+        result = copy(self)
+        result.lyric_sources = tuple(lines)
+        return result
 
     def to_portable(self) -> object:
         """Encode the document into the portable_scene track source format."""

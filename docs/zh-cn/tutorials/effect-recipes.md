@@ -8,7 +8,7 @@
 
 ```python
 from dataclasses import replace
-from kara_templater import Color, Document, Glow, Scanline, Track, TransitionPreset, WipeHighlight, em
+from kara_templater import Color, ParticlePreset, Document, Glow, Scanline, Track, TransitionPreset, WipeHighlight, em
 
 song = Document.load("examples/karaoke.ass")
 gold = Color.hex("#ffe09a")
@@ -19,7 +19,7 @@ lead = Track(source=song, highlight=WipeHighlight(
 
 ```python
 lead = replace(lead, transitions=TransitionPreset(enter="wave_in", exit="fade"),
-               particles={"kind": "twinkle", "seed": 4})
+               particles=ParticlePreset("twinkle", seed=4))
 ```
 
 ## 不用走字扫色也能标示节奏
@@ -32,22 +32,16 @@ lead = replace(lead, transitions=TransitionPreset(enter="wave_in", exit="fade"),
 from kara_templater import Brush, Color, Document, PathDraw, Scene, SwitchHighlight, Track, Vec2, VectorPath
 
 doc = Document.load("examples/karaoke.ass")
-track = Track(source=doc, include_targets=True,
-              highlight=SwitchHighlight(color=Color.hex("#ffe09a")))
+track = Track(source=doc, highlight=SwitchHighlight(color=Color.hex("#ffe09a")))
 scene = Scene(width=doc.width, height=doc.height).add(track)
 diamond = VectorPath.polygon([(0, -6), (6, 0), (0, 6), (-6, 0)])
 amber = Brush(color=Color.hex("#ffbf55"))
-for row in scene.layout()["tracks"][0]["lines"]:
-    rx, ry = row["position"]
-    targets = row["targets"]["targets"]
-    positions = {t["id"]: t["position"] for t in targets if t["role"] == "syllable"}
-    for segment in targets:
-        if segment["role"] == "segment":
-            x, y = positions[segment["nodeId"]]
-            for a, b in segment["timing"]:
-                if b > a:
-                    scene.add(PathDraw(diamond, a, b, brush=amber,
-                                       position=Vec2(rx + x, ry + y - 44)))
+for row in scene.layout(include_syllables=True).tracks[0].lines:
+    for syllable in row.syllables:
+        center = syllable.bounds.center + Vec2(0, -44)
+        for start, end in syllable.segments:
+            if start < end:
+                scene.add(PathDraw(diamond, start, end, brush=amber, position=center))
 scene.export("build/onsets.hook")
 ```
 

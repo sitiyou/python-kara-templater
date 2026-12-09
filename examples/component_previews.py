@@ -4,26 +4,31 @@ import argparse
 from dataclasses import replace
 from math import cos, hypot, pi, sin
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Literal, cast
 
 from kara_templater import (
+    BarsCue,
     Brush,
     Color,
+    CueIcon,
     DrawGradient,
     Extrusion,
     Glow,
     Gradient,
     Group,
+    Icon,
     Keyframe,
     LyricCue,
     LyricEffect,
     LyricSegment,
     LyricSource,
     LyricSpan,
+    LyricSymbol,
     LyricUnit,
     MaterialClip,
     Motion,
     PaintInput,
+    ParticlePreset,
     PathDraw,
     Rect,
     Scanline,
@@ -31,7 +36,9 @@ from kara_templater import (
     SecondaryOutline,
     ShaderMotion,
     ShaderPaint,
+    SignalCue,
     SwitchHighlight,
+    TextCue,
     TextDraw,
     Track,
     Transform,
@@ -39,9 +46,12 @@ from kara_templater import (
     TransitionPreset,
     Vec2,
     VectorPath,
+    VolumeCue,
+    WipeCue,
     WipeHighlight,
     four_way_in,
 )
+from kara_templater.particles import ParticleKind
 
 WIDTH, HEIGHT = 640, 240
 GOLD = Color.hex("#ffcf83")
@@ -52,7 +62,7 @@ GRADIENT = Gradient(((0, CYAN), (1, PINK)))
 
 
 def sample_line(
-    *parts: tuple[str, float], start: float = 1.2, cue: str = "", line_id: str = "line"
+    *parts: tuple[str, float], start: float = 1.2, line_id: str = "line"
 ) -> LyricSource:
     """Each part gives the text (optionally body|reading) and its sung duration."""
     text = ""
@@ -65,8 +75,7 @@ def sample_line(
         units.append(LyricUnit(len(text), len(text) + len(body), (segment,)))
         text += body
         at = stop
-    cues = (LyricCue("count", cue, placement="inline"),) if cue else ()
-    return LyricSource(line_id, start, at, text, tuple(units), cues=cues)
+    return LyricSource(line_id, start, at, text, tuple(units))
 
 
 def ribbon_scene(text: str = "揺らめく旋律", font: str = "Noto Sans CJK JP") -> Scene:
@@ -165,7 +174,7 @@ def onset_sparkles() -> Scene:
                 ("駆け抜けて", 0.95),
             )
         ),
-        particles={"kind": "twinkle", "seed": 4},
+        particles=ParticlePreset("twinkle", seed=4),
     )
     return Scene(width=WIDTH, height=HEIGHT, end=4).add(track)
 
@@ -185,15 +194,14 @@ def cue_placement() -> Scene:
     scene = Scene(width=WIDTH, height=HEIGHT, start=0.22, end=1.44)
     # The inline example needs room for both the lamps and the lyric.
     for edge, left, width in ((None, 0, 300), ("above", 300, 170), ("below", 470, 170)):
-        preset: dict[str, object] = {"type": "signal", "steps": 3, "step_duration_hint": 1 / 3}
-        if edge:
-            preset["lineEdge"] = edge
-        if edge == "above":
-            preset["direction"] = "right_to_left"
+        preset = SignalCue(
+            step_duration_hint=1 / 3, line_edge=edge,
+            direction="right_to_left" if edge == "above" else "left_to_right",
+        )
         marker = LyricCue("pickup", "lamps", placement="independent" if edge else "inline")
-        track = sample_track(replace(line, cues=(marker,)))
+        track = sample_track(line)
         scene.add(replace(track, region=Rect(left, 0, width, HEIGHT),
-                          size=22, cues={"lamps": preset}))
+                          size=22, cues={"lamps": preset}, line_cues={line.id: (marker,)}))
     return scene
 
 
@@ -620,7 +628,7 @@ def build(effect: str) -> Scene:
         base = sample_track(sample_line(("GLOW", 2.0)), font="DejaVu Sans")
     else:
         base = sample_track(
-            sample_line(("S", 0.28), ("i", 0.34), ("n", 0.48), ("g", 0.9), cue=cue),
+            sample_line(("S", 0.28), ("i", 0.34), ("n", 0.48), ("g", 0.9)),
             font="DejaVu Sans",
         )
     track = base
@@ -635,40 +643,28 @@ def build(effect: str) -> Scene:
             replace(sample_track(*lines, font="DejaVu Sans"), rows=2, size=36)
         )
     if effect.startswith("cue-icon-"):
-        icon = effect.removeprefix("cue-icon-")
+        icon = cast(CueIcon, effect.removeprefix("cue-icon-"))
         return scene.add(
-            {
-                "first": 0,
-                "stop": 4,
-                "transform": [1, 0, 0, 1, 270, 70],
-                "path": {"icon": icon, "size": 100, "color": CYAN.to_u32()},
-            }
+            PathDraw(Icon(icon, size=100), 0, 4, position=Vec2(270, 70), brush=Brush(CYAN))
         )
     if effect == "lyric-echo":
         scene.end = 3.5
-        scene.add(replace(base, include_targets=True))
-        tracks = cast(list[dict[str, Any]], scene.layout()["tracks"])
-        row = tracks[0]["lines"][0]
-        for target in row["targets"]["targets"]:
-            if target["role"] == "syllable":
-                slot = int(target["id"].rsplit(":", 1)[-1])
-                a, b = target["timing"][0]
-                px, py = target["position"]
-                rx, ry = row["position"]
-                scene.add(
-                    TextDraw(
-                        "Sing"[slot],
-                        a,
-                        b + 0.2,
-                        font="DejaVu Sans",
-                        size=base.size,
-                        position=Vec2(rx + px, ry + py),
-                        brush=Brush(color=PINK, opacity=0.58),
-                        motion=Motion(
-                            (Keyframe(a), Keyframe(b + 0.2, y=-30, opacity=0))
-                        ),
-                    )
+        scene.add(base)
+        [row] = scene.layout(include_syllables=True).tracks[0].lines
+        for syllable in row.syllables:
+            a, b = syllable.timing
+            scene.add(
+                TextDraw(
+                    "Sing"[syllable.index],
+                    a,
+                    b + 0.2,
+                    font="DejaVu Sans",
+                    size=base.size,
+                    position=syllable.bounds.center,
+                    brush=Brush(color=PINK, opacity=0.58),
+                    motion=Motion((Keyframe(a), Keyframe(b + 0.2, y=-30, opacity=0))),
                 )
+            )
         return scene
     if effect == "lyric-highlights":
         line = next(iter(cast(tuple[LyricSource, ...], base.source)))
@@ -681,18 +677,15 @@ def build(effect: str) -> Scene:
                 ),
             )
         )
-    if effect in {"stroke-flash", "vector-guide"}:
-        if effect == "vector-guide":
-            base = replace(base, source=(sample_line(("◆", 0.4), ("Sing", 1.6)),))
-        entry = base.to_portable(width=WIDTH, height=HEIGHT)
-        if effect == "stroke-flash":
-            cast(dict[str, object], entry["output"])["strokeFlash"] = True
-        else:
-            triangle = VectorPath.polygon([(0.08, -0.72), (0.63, -0.38), (0.08, -0.04)])
-            cast(dict[str, object], entry["layout"])["guideSymbols"] = {
-                "◆": {"path": triangle.to_portable(), "advance": 0.72}
-            }
-        return scene.add({"track": entry})
+    if effect == "stroke-flash":
+        return scene.add(replace(base, stroke_flash=True))
+    if effect == "vector-guide":
+        triangle = VectorPath.polygon([(0.08, -0.72), (0.63, -0.38), (0.08, -0.04)])
+        return scene.add(replace(
+            base,
+            source=(sample_line(("◆", 0.4), ("Sing", 1.6)),),
+            symbols={"◆": LyricSymbol(triangle, advance=0.72)},
+        ))
     if effect in {"sweep-front-tint", "soft-front"}:
         base = sample_track(sample_line(("GLOW", 2.0)), font="DejaVu Sans")
         for x in (0, 320):
@@ -701,16 +694,12 @@ def build(effect: str) -> Scene:
                 region=Rect(x, 0, 320, HEIGHT),
                 size=31,
                 highlight=WipeHighlight(
-                    color=CYAN, feather=18 if x or effect == "sweep-front-tint" else 0
+                    color=CYAN,
+                    feather=18 if x or effect == "sweep-front-tint" else 0,
+                    front_color=GOLD if x else None,
                 ),
             )
-            entry = track.to_portable(width=WIDTH, height=HEIGHT)
-            if x:
-                output = cast(dict[str, object], entry["output"])
-                cast(dict[str, object], output["highlight"])["frontColor"] = (
-                    GOLD.to_u32()
-                )
-            scene.add({"track": entry})
+            scene.add(track)
         return scene
     if cue or effect == "cue-wipe-stepped":
         scene.start, scene.end = 0.1, 1.33
@@ -718,26 +707,16 @@ def build(effect: str) -> Scene:
         return scene.add(
             replace(
                 base,
-                source=(sample_line(("Sing", 2.0), cue="wipe"),),
-                cues={
-                    "wipe": {
-                        "type": "wipe",
-                        "progress": "stepped",
-                        "steps": 3,
-                        "step_duration_hint": 1 / 3,
-                    }
-                },
+                source=(sample_line(("Sing", 2.0)),),
+                cues={"wipe": WipeCue(progress="stepped", step_duration_hint=1 / 3)},
+                line_cues={"line": (LyricCue("count", "wipe", placement="inline"),)},
             )
         )
     if effect in {"sparkle", "petal"}:
         return scene.add(
             replace(
                 base,
-                particles={
-                    "kind": "twinkle" if effect == "sparkle" else "petal",
-                    "rate": 12,
-                    "seed": 4,
-                },
+                particles=ParticlePreset("twinkle" if effect == "sparkle" else "petal", rate=12, seed=4),
             )
         )
     if effect in {"default-recipe", "duotone", "karaoke-theme"}:
@@ -812,16 +791,7 @@ def build(effect: str) -> Scene:
             "snow",
             "snow-solid",
         }:
-            entry = base.to_portable(width=WIDTH, height=HEIGHT)
-            layout = cast(dict[str, object], entry["layout"])
-            options = cast(dict[str, object], layout["track"])
-            options["particles"] = {"kind": "none", "seed": 4}
-            options["transitions"] = {
-                side: name.replace("-", "_"),
-                "entryDuration": 0.65,
-                "exitDuration": 0.65,
-            }
-            return scene.add({"track": entry})
+            base = replace(base, particles=ParticlePreset(seed=4))
         kind = four_way_in() if name == "four-way-in" else cast(TransitionKind, name.replace("-", "_"))
         track = replace(
             base,
@@ -833,7 +803,9 @@ def build(effect: str) -> Scene:
             ),
         )
     elif cue:
-        track = replace(base, cues={cue: {"type": cue, "steps": 3, "step_duration_hint": 1 / 3}})
+        factory = {"signal": SignalCue, "wipe": WipeCue, "text": TextCue, "bars": BarsCue, "volume": VolumeCue}[cue]
+        track = replace(base, cues={cue: factory(step_duration_hint=1 / 3)},
+                        line_cues={"line": (LyricCue("count", cue, placement="inline"),)})
     elif effect == "glow":
         track = replace(
             base,
@@ -842,8 +814,8 @@ def build(effect: str) -> Scene:
             highlight=WipeHighlight(color=CYAN, feather=8, scanline=band),
         )
     elif effect.startswith("decoration-"):
-        kind = effect.removeprefix("decoration-").replace("-", "_")
-        track = replace(base, particles={"kind": kind, "seed": 4})
+        kind = cast(ParticleKind, effect.removeprefix("decoration-").replace("-", "_"))
+        track = replace(base, particles=ParticlePreset(kind, seed=4))
     elif effect in {"highlight-utopia", "highlight-zoom-pulse"}:
         pulse = "zoom" if effect == "highlight-zoom-pulse" else "utopia"
         track = replace(base, highlight=WipeHighlight(color=GOLD, pulse=pulse))

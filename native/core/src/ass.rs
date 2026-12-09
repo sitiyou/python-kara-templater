@@ -1,6 +1,5 @@
 //! Lossless ASS record structure and Unicode-aware event text tokenization.
 use serde_json::{json, Map, Value};
-use std::{slice, str};
 
 pub(super) fn whitespace(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\x1c'..='\x1f')
@@ -148,17 +147,3 @@ pub(super) fn response<T: serde::Serialize>(value: Result<T, String>, len: &mut 
     *len = data.len();
     Box::into_raw(data.into_boxed_slice()) as *mut u8
 }
-
-/// # Safety
-/// ptr spans len UTF-8 bytes and out is a writable usize. Release the
-/// returned status-prefixed response with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_ass_document(ptr: *const u8, len: usize, out: *mut usize) -> *mut u8 {
-    response(
-        str::from_utf8(slice::from_raw_parts(ptr, len))
-            .map_err(|e| e.to_string())
-            .and_then(document),
-        &mut *out,
-    )
-}
-

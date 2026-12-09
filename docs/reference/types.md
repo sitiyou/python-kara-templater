@@ -16,7 +16,10 @@ Color(
 ### Methods
 
 - `Color.hex(value: 'str') -> 'Self'` — Parse `#RGB`, `#RRGGBB`, or `#RRGGBBAA` (with or without leading `#`).
+- `Color.lerp(self, other: 'Color', fraction: 'float') -> 'Color'` — Interpolate sRGB and alpha channels with a fraction clamped to 0..1.
+- `Color.lighten(self, fraction: 'float') -> 'Color'` — Interpolate toward white without changing alpha.
 - `Color.rgb(r: 'int', g: 'int', b: 'int', a: 'int' = 255) -> 'Self'` — Construct a color from 0..255 RGB(A) channels.
+- `Color.scale_rgb(self, factor: 'float') -> 'Color'` — Multiply the sRGB channels, clamping them to 0..255 and preserving alpha.
 - `Color.to_hex(self) -> 'str'` — Format as `#rrggbb` (or `#rrggbbaa` when translucent).
 - `Color.to_rgb_f32(self) -> 'list[float]'` — Return normalized [r, g, b] channels in 0..1.
 - `Color.to_u32(self) -> 'int'` — Pack as 0xRRGGBBTT where TT is ASS transparency (0 = opaque, 255 = transparent).
@@ -36,21 +39,6 @@ LengthExpr(
 ### Methods
 
 - `LengthExpr.to_portable(self) -> 'float | dict[str, object]'` — Serialize to the native Rust portable_scene wire format.
-
-## `TimeExpr`
-
-Portable duration expression in seconds or multiples of the current note duration.
-
-```python
-TimeExpr(
-    value: float,
-    unit: Literal['s', 'beats'] = 's',
-)
-```
-
-### Methods
-
-- `TimeExpr.to_portable(self) -> 'float | dict[str, object]'` — Serialize to the native Rust portable_scene wire format.
 
 ## `EasingName`
 
@@ -78,20 +66,4 @@ Express a length relative to the active font size.
 
 ```python
 def em(value: 'float') -> 'LengthExpr'
-```
-
-## `seconds`
-
-Express a duration in seconds.
-
-```python
-def seconds(value: 'float') -> 'TimeExpr'
-```
-
-## `beats`
-
-Multiply the current note duration by the given value.
-
-```python
-def beats(value: 'float') -> 'TimeExpr'
 ```

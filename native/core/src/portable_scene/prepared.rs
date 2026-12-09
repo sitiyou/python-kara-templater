@@ -1,7 +1,7 @@
 //! Retain an expanded, font-independent scene for exports on multiple clocks.
 use super::{
-    compile, composition, fonts::ResolvedPool, parse_scene, response, shapes, DrawFeatures,
-    DrawIndex, Error, ExportOptions, Font, Output, Scene,
+    compile, composition, response, shapes, with_scene_fonts, DrawFeatures, DrawIndex, Error,
+    ExportOptions, Font, Output, Scene,
 };
 use std::slice;
 
@@ -29,18 +29,10 @@ pub unsafe extern "C" fn kara_prepare_draws(
     } else {
         slice::from_raw_parts(faces, count)
     };
-    let result = (|| {
-        let mut parsed = parse_scene(slice::from_raw_parts(ptr, len))?;
-        let mut pool = ResolvedPool::new(caller_fonts.len());
-        pool.resolve_scene(&mut parsed.source)?;
-        let resolved_owned = pool.parse_fonts()?;
-        let mut all_fonts: Vec<&Font> =
-            Vec::with_capacity(caller_fonts.len() + resolved_owned.len());
-        all_fonts.extend_from_slice(caller_fonts);
-        all_fonts.extend(resolved_owned.iter());
-        let mut scene = composition::expand(parsed.source, &all_fonts, parsed.shape_draws)?;
+    let result = with_scene_fonts(slice::from_raw_parts(ptr, len), caller_fonts, |parsed, fonts| {
+        let mut scene = composition::expand(parsed.source, fonts, parsed.shape_draws)?;
         super::finalize_window(&mut scene);
-        shapes::resolve_text(&mut scene.draws, &all_fonts).map_err(Error::Message)?;
+        shapes::resolve_text(&mut scene.draws, fonts).map_err(Error::Message)?;
         let times: Vec<_> = scene.draws.iter().map(|d| [d.first, d.stop]).collect();
         let index = DrawIndex {
             features: DrawFeatures::detect(&scene.draws),
@@ -52,7 +44,7 @@ pub unsafe extern "C" fn kara_prepare_draws(
             pixels: parsed.pixels.to_vec(),
         }));
         Ok(vec![0])
-    })();
+    });
     response(result, &mut *size)
 }
 

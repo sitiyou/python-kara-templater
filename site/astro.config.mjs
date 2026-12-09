@@ -146,7 +146,7 @@ export default defineConfig({
               slug: "guides/particles",
             },
             {
-              label: "Fast text transitions", translations: {"zh-CN": "快速字形转场"}, slug: "guides/effects",
+              label: "Lyric effects and timing", translations: {"zh-CN": "歌词特效与时钟"}, slug: "guides/effects",
             },
             {
               label: "WGSL and extensions", translations: {"zh-CN": "WGSL 与扩展"}, slug: "guides/wgsl-and-extensions",

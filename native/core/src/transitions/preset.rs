@@ -7,6 +7,7 @@ use crate::portable_scene::{
 };
 use crate::ruby_layout::source::{EventLayout, PlacedCell, Style};
 use crate::timeline::Rate;
+use crate::track_window::TransitionFit;
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -68,6 +69,8 @@ pub(crate) struct Preset {
     exit_unit: Unit,
     #[serde(default)]
     seed: i64,
+    #[serde(default)]
+    fit: TransitionFit,
 }
 #[derive(Default, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -128,7 +131,7 @@ pub(crate) struct Schedule {
     pub required: Option<[f64; 2]>,
     pulse_resume: Option<f64>,
     rules: Vec<(Binding, &'static str)>,
-    adaptive: bool,
+    pub fit_policy: TransitionFit,
     zoom: bool,
     patterns: [Option<Pattern>; 2],
     underpaint: Option<super::ornament::Underpaint>,
@@ -151,9 +154,10 @@ impl Preset {
         layout: &EventLayout,
         timing: [f64; 2],
         display: [f64; 2],
-        [adaptive, vertical, zoom]: [bool; 3],
+        [vertical, zoom]: [bool; 2],
         edges: [bool; 2],
     ) -> Result<Schedule, &'static str> {
+        let adaptive = self.fit.adaptive();
         let kind = |name: &str, entering: bool| {
             if let Some(k) = transition_kind(name) {
                 super::window(k, 0., entering)?;
@@ -311,7 +315,7 @@ impl Preset {
                 seed: self.seed as u32,
             },
             pulse_resume: (timing[0] < entrance).then_some(authored[0] + entrance + 0.01),
-            adaptive,
+            fit_policy: self.fit,
             zoom,
             underpaint,
             ..Default::default()
@@ -355,7 +359,12 @@ impl Schedule {
         phases
     }
     pub fn fit(&self, timing: [f64; 2], display: [f64; 2]) -> [f64; 2] {
-        crate::track_window::transition_fit(timing, display, [self.enter, self.exit], self.adaptive)
+        crate::track_window::transition_fit(
+            timing,
+            display,
+            [self.enter, self.exit],
+            self.fit_policy.adaptive(),
+        )
     }
     pub(crate) fn playback(
         &self,
@@ -399,6 +408,7 @@ impl Schedule {
             }
         }
         let [enter, exit] = self.fit(timing, display);
+        let adaptive = self.fit_policy.adaptive();
         let entry_phase = (self.phases.entry.0, self.phases.entry.1 * enter);
         let exit_phase = (self.phases.exit.0, self.phases.exit.1 * exit);
         let mut out = PlaybackSet {
@@ -412,9 +422,7 @@ impl Schedule {
                 }),
             line: Vec::new(),
             pulse_resume: self.pulse_resume,
-            pulse_end: self
-                .adaptive
-                .then_some(timing[1].max(display[1] - self.exit * exit)),
+            pulse_end: adaptive.then_some(timing[1].max(display[1] - self.exit * exit)),
             local: HashMap::new(),
             glyphs: (0..cells.len()).map(|_| Vec::new()).collect(),
         };
@@ -423,7 +431,7 @@ impl Schedule {
             display: display[1],
             timing: timing[1],
             release: display[1] - self.exit * exit,
-            adaptive: self.adaptive,
+            adaptive,
         };
         if let Some(pattern) = &self.patterns[0] {
             pattern.play(&mut out, layout, true, display[0], entry_phase.1, &bounds);
@@ -444,7 +452,7 @@ impl Schedule {
             kind,
         ) in &self.rules
         {
-            let Some(fitted) = window.fit(*at, *duration, *offset, false, *fit_end, true) else {
+            let Some(fitted) = window.fit(*at, *duration, *offset, *fit_end) else {
                 continue;
             };
             let [start, duration] = fitted.absolute(display);
@@ -531,7 +539,7 @@ impl Schedule {
 
 #[cfg(test)]
 mod tests {
-    use crate::{font::Font, pages::source::Track};
+    use crate::{font::Font, row_layout::source::{Source, Track}};
     use serde_json::json;
 
     #[test]
@@ -548,13 +556,12 @@ PlayResY: 180
 Format: Start, End, Text
 Dialogue: 0:00:01.00,0:00:02.00,{\k25}AA|AA{\k25}A{\k25}A{\k25}A";
         let track: Track = serde_json::from_value(json!({
-            "source": source,
             "layout": {"size": 32},
             "transitions": {"entry": {"cycle": ([[-0.6,0.],[0.,-0.85],[0.,0.85],[0.6,0.]].map(|offset| json!({"type":"slide","offset":offset,"curve":"smooth"})))}, "entryDuration": 0.6}
         }))
         .unwrap();
         let plan = track
-            .prepare(&[&font], &[&font], |_, timing| timing)
+            .prepare(&Source::Ass(source.into()), &[&font], &[&font], &Default::default(), |_, _, timing| timing)
             .unwrap();
         let line = &plan.lines[0];
         let playback = line.schedule.playback(
@@ -604,11 +611,13 @@ PlayResY: 180
 Format: Start, End, Text
 Dialogue: 0:00:01.00,0:00:02.00,{\k50}A|AA{\k25}A{\k25}A";
         let track: Track = serde_json::from_value(json!({
-            "source": source, "layout": {"size": 32},
+            "layout": {"size": 32},
             "transitions": {"entry": "none", "exit": "spin_flip", "stagger": 0.5}
         }))
         .unwrap();
-        let plan = track.prepare(&[&font], &[&font], |_, _| [0.; 2]).unwrap();
+        let plan = track
+            .prepare(&Source::Ass(source.into()), &[&font], &[&font], &Default::default(), |_, _, _| [0.; 2])
+            .unwrap();
         let line = &plan.lines[0];
         assert_eq!(line.layout.body.cells.len(), 3);
         assert_eq!(line.layout.readings[0].row.cells.len(), 2);

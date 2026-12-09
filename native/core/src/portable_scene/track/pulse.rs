@@ -5,14 +5,46 @@ use crate::text_bounds::{
     arrival::{crossings, Arrival},
     measure, Cell,
 };
+use crate::timeline::Rate;
 use crate::transitions::preset::{Playback, PlaybackSet};
 use serde::Deserialize;
 
 #[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(untagged)]
 pub(super) enum Preset {
+    Named(Named),
+    Scale(Scale),
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Named {
     Utopia,
     Zoom,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Scale {
+    peak: f64,
+    peak_at: f64,
+}
+
+impl Preset {
+    pub(super) fn is_zoom(self) -> bool {
+        matches!(self, Self::Named(Named::Zoom))
+    }
+
+    pub(super) fn validate(self) -> Result<(), Error> {
+        let Self::Scale(scale) = self else {
+            return Ok(());
+        };
+        if !(scale.peak.is_finite() && scale.peak > 0. && 0. < scale.peak_at && scale.peak_at < 1.)
+        {
+            return Err("scale pulse requires a positive peak and a peakAt between 0 and 1".into());
+        }
+        Ok(())
+    }
 }
 
 fn notes(
@@ -22,8 +54,17 @@ fn notes(
     spans: &[[f64; 2]],
     wipe: &Wipe,
 ) {
-    let zoom = matches!(wipe.pulse, Some(Preset::Zoom));
-    for [first, duration, parameter] in crate::unit_timing::pulses::plan(spans, zoom) {
+    let Some(preset) = wipe.pulse else { return };
+    let zoom = preset.is_zoom();
+    let timings = if let Preset::Scale(scale) = preset {
+        spans
+            .iter()
+            .map(|&[start, end]| [start, end - start, scale.peak_at])
+            .collect()
+    } else {
+        crate::unit_timing::pulses::plan(spans, zoom)
+    };
+    for [first, duration, parameter] in timings {
         let start = rules.pulse_resume.map_or(first, |t| t.max(first));
         let stop = rules
             .pulse_end
@@ -31,7 +72,7 @@ fn notes(
         if start >= stop || !zoom && parameter == 0. {
             continue;
         }
-        let (effect, parameters) = if zoom {
+        let (effect, parameters, rate) = if zoom {
             let pivot = cell.local_center(style);
             (
                 "ZoomPulse",
@@ -48,6 +89,14 @@ fn notes(
                     duration,
                     f64::from(wipe.curve_level.max(1)),
                 ],
+                Rate::Linear,
+            )
+        } else if let Preset::Scale(scale) = preset {
+            let pivot = cell.local_center(style);
+            (
+                "ScalePulse",
+                vec![pivot[0], pivot[1], scale.peak, parameter],
+                Rate::Smooth,
             )
         } else {
             (
@@ -58,6 +107,7 @@ fn notes(
                     1.15,
                     parameter,
                 ],
+                Rate::Linear,
             )
         };
         rules.push(
@@ -68,7 +118,7 @@ fn notes(
                 duration: stop - start,
                 progress: [(start - first) / duration, (stop - start) / duration],
                 parameters,
-                rate: crate::timeline::Rate::Linear,
+                rate,
                 pivot: None,
             },
         );

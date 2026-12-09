@@ -1,7 +1,6 @@
 """Custom WGSL ShaderPaint (with live PaintInput) and WGSL ShaderMotion on one pipeline."""
 
 from pathlib import Path
-from typing import cast
 
 from kara_templater import (
     Brush,
@@ -49,19 +48,16 @@ def build(document: Document) -> Scene:
     scene.register_path("spark", VectorPath.star(5, 16.0, 7.0))
     scene.add(track)
 
-    # Query Rust layout_tracks to place ornaments directly beside each lyric line.
-    measured = scene.layout()
-    tracks = cast(list[dict[str, object]], measured["tracks"])
-    if tracks:
-        for line in cast(list[dict[str, object]], tracks[0]["lines"]):
-            display = cast(list[float], line["display"])
-            pos = cast(list[float], line["position"])
+    # Measure the scene to place ornaments directly beside each lyric line.
+    for track_layout in scene.layout().tracks:
+        for line in track_layout.lines:
+            start, end = line.display
             scene.add(
                 PathDraw(
                     shape="spark",
-                    start=display[0],
-                    end=display[1],
-                    position=Vec2(max(32.0, pos[0] - 28.0), pos[1] + 18.0),
+                    start=start,
+                    end=end,
+                    position=Vec2(max(32.0, line.origin.x - 28.0), line.origin.y + 18.0),
                     brush=Brush(color=Color.hex("#fde047"), border=1.5),
                     motion=Motion.shader("float_bob", parameters=(8.0,)),
                     materials=(

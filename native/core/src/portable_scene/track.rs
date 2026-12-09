@@ -1,9 +1,11 @@
-//! Compile a paginated timed ASS track with template-selected text paint.
+//! Compile a timed lyric track with template-selected text paint.
 pub(super) mod anchor;
 mod cues;
 mod effects;
 mod gradient;
+mod local_wipes;
 pub(super) mod morph;
+pub(super) mod measurement;
 mod ornaments;
 mod paint;
 mod pulse;
@@ -12,31 +14,17 @@ mod scanline;
 pub(super) mod selection;
 mod wipe;
 use super::shapes::{Source, Text};
-use super::{compile, response, white, Draw, Error, Font, Scene, Shape};
+use super::{white, Draw, Error, Font, Shape};
 use crate::highlights::paint::{opaque, Glow, Paint, Rim};
-use crate::pages::source::{Track, TrackLayout, TrackLine};
+use crate::row_layout::source::{Track, TrackLayout, TrackLine};
 use crate::ruby_layout::source::{PlacedCell, Style};
 use paint::Brush;
 use serde::Deserialize;
-use std::slice;
-
-fn reject_legacy_accents<'de, D: serde::Deserializer<'de>>(_: D) -> Result<(), D::Error> {
-    Err(serde::de::Error::custom(
-        "kara-templater 2.2: replace output.sungAccents with output.effects and a lyric span",
-    ))
-}
+use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Output {
-    #[serde(default)]
-    start: f64,
-    end: Option<f64>,
-    #[serde(default)]
-    source_fps: f64,
-    max_bytes: Option<usize>,
-    #[serde(default)]
-    overlay: bool,
     #[serde(default = "white")]
     color: u32,
     ruby_color: Option<u32>,
@@ -58,12 +46,14 @@ struct Output {
     highlight: Option<Highlight>,
     #[serde(default)]
     effects: Vec<effects::Effect>,
-    #[serde(
-        default,
-        rename = "sungAccents",
-        deserialize_with = "reject_legacy_accents"
-    )]
-    _legacy_accents: (),
+    #[serde(default)]
+    wipes: Vec<local_wipes::Wipe>,
+    #[serde(default)]
+    channel_styles: std::collections::BTreeMap<u8, paint::ChannelStyle>,
+    #[serde(skip)]
+    channel_colors: paint::GlyphColors,
+    #[serde(skip)]
+    wipe_bindings: local_wipes::Bindings,
     #[serde(default)]
     replacements: Vec<replacement::Replacement>,
     #[serde(skip)]
@@ -91,10 +81,28 @@ enum Highlight {
     Wipe(Box<wipe::Wipe>),
 }
 #[derive(Deserialize)]
+#[serde(try_from = "InputFields")]
 pub(super) struct Input {
-    #[serde(flatten)]
     track: Track,
     output: Output,
+}
+
+#[derive(Deserialize)]
+struct InputFields {
+    #[serde(flatten)]
+    track: serde_json::Map<String, serde_json::Value>,
+    output: Output,
+}
+
+impl TryFrom<InputFields> for Input {
+    type Error = serde_json::Error;
+
+    fn try_from(fields: InputFields) -> Result<Self, Self::Error> {
+        Ok(Self {
+            track: serde_json::from_value(serde_json::Value::Object(fields.track))?,
+            output: fields.output,
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -218,6 +226,7 @@ impl Role {
         let (brush, gradient) = self.face_paint(cell, line, waiting);
         let mut draw = self.draw(cell, line, display, brush);
         draw.gradient = gradient;
+        draw.wipe_waiting = waiting && self.after.is_some();
         draw
     }
     fn draw(&self, cell: &PlacedCell, line: &TrackLine, display: [f64; 2], brush: Brush) -> Draw {
@@ -244,8 +253,8 @@ impl Role {
         Draw {
             _nested: (),
             lyric_cell: Some((line.record, cell.slot, self.scanline && self.base.filled)),
+            wipe_waiting: false,
             fragment_clip: None,
-            local_paint_keys: None,
             ancestry: Default::default(),
             clock_start: None,
             layer_refs: None,
@@ -292,6 +301,11 @@ impl Role {
         }
     }
 }
+pub(super) struct TrackDraws {
+    pub materials: BTreeMap<String, crate::material::Definition>,
+    pub draws: Vec<Draw>,
+}
+
 impl Output {
     fn lower(
         mut self,
@@ -299,9 +313,9 @@ impl Output {
         feathers: [f64; 2],
         font_stacks: [Vec<usize>; 2],
         endpoints: &mut morph::Endpoints,
-        external_cues: bool,
+        track_id: Option<&str>,
         fonts: &[&Font],
-    ) -> Result<Scene, Error> {
+    ) -> Result<TrackDraws, Error> {
         let [body_fonts, reading_fonts] = font_stacks;
         if let Some(Highlight::Wipe(w)) = &self.highlight {
             if w.pulse.is_some() && !plan.vertical {
@@ -349,7 +363,11 @@ impl Output {
         if self.bindings.needs_refit(&plan) {
             self.bindings = effects::Bindings::prepare(&plan, &self.effects)?;
         }
-        let accents = paint::Accents::new(std::mem::take(&mut self.bindings.colors));
+        for (key, (fill, outline)) in std::mem::take(&mut self.bindings.colors) {
+            let paint = self.channel_colors.entry(key).or_default();
+            *paint = (fill.or(paint.0), outline.or(paint.1));
+        }
+        let accents = paint::Accents::new(std::mem::take(&mut self.channel_colors));
         let role =
             |style: &Style, color, outline_color, shadow: [f64; 2], after: Option<u32>, fonts| {
                 let base = Brush {
@@ -415,22 +433,35 @@ impl Output {
             }
         }
         let rewrites = replacement::Edits::prepare(&self.replacements, &plan, &body, fonts)?;
-        endpoints.capture(&plan, [&body, &reading], rims, glows, fonts)?;
+        endpoints.capture(track_id, &plan, [&body, &reading], rims, glows, fonts)?;
         let mut row_endpoints = morph::Endpoints::default();
-        let row_links: Vec<_> = plan.morphs.iter()
+        let row_links: Vec<_> = plan
+            .morphs
+            .iter()
             .filter(|m| m.window[1] > m.window[0])
-            .map(|m| morph::Link { source: m.source.clone(), target: m.target.clone() })
+            .map(|m| morph::Link {
+                source: morph::Target::local(m.source.clone()),
+                target: morph::Target::local(m.target.clone()),
+            })
             .collect();
         for link in &row_links {
             row_endpoints.request(link);
         }
-        row_endpoints.capture(&plan, [&body, &reading], rims, glows, fonts)?;
+        row_endpoints.capture(None, &plan, [&body, &reading], rims, glows, fonts)?;
         let mut bands = Vec::new();
         if let Some(Highlight::Wipe(w)) = &self.highlight {
             [body.feather, reading.feather] = feathers;
             if let Some(settings) = w.scanline.as_ref().filter(|_| !plan.vertical) {
                 for line in &plan.lines {
-                    bands.push(scanline::prepare(w, settings, line, &plan, rims, feathers)?);
+                    bands.push(scanline::prepare(
+                        w,
+                        settings,
+                        line,
+                        &plan,
+                        rims,
+                        feathers,
+                        &self.wipe_bindings,
+                    )?);
                 }
             }
         }
@@ -467,7 +498,7 @@ impl Output {
         for (index, line) in plan.lines.iter_mut().enumerate() {
             let phases = line
                 .schedule
-                .fitted_phases([line.occupancy.start, line.occupancy.end], line.display);
+                .fitted_phases(line.occupancy.singing, line.display);
             if let Some(preset) = plan.particle_preset.as_ref().filter(|_| phases.active()) {
                 line.particles.extend(preset.flights(
                     &line.layout,
@@ -519,36 +550,28 @@ impl Output {
                 draws.extend(std::mem::take(row).into_iter().flatten());
             }
         }
-        let mut stop: f64 = 0.;
         for (layer, (body, reading)) in layers.iter().enumerate() {
             let rim = !body.base.filled;
             for (index, line) in plan.lines.iter().enumerate() {
-                if !external_cues
-                    && line.cue_plan.empty()
-                    && line
-                        .layout
-                        .cues
-                        .as_array()
-                        .is_some_and(|markers| !markers.is_empty())
-                {
-                    return Err(
-                        "source track cue markers require a template to supply their visuals"
-                            .into(),
-                    );
-                }
                 rewrites.draw(line, body, layer + 1 == layers.len(), &mut draws);
-                stop = stop.max(line.display[1]);
                 let copies = if layer == backing {
                     decorations[index].as_mut_slice()
                 } else {
                     &mut []
                 };
                 if let Some(Highlight::Wipe(wipe)) = &self.highlight {
+                    let paint_layer = if layer + 1 == layers.len() {
+                        wipe::Layer::Face
+                    } else if rim {
+                        wipe::Layer::SecondaryOutline
+                    } else {
+                        wipe::Layer::Glow
+                    };
                     wipe.line(
                         &plan,
                         line,
-                        [body, reading],
-                        bands.get(index),
+                        ([body, reading], paint_layer),
+                        (bands.get(index), &self.wipe_bindings),
                         copies,
                         &mut draws,
                     )?;
@@ -604,11 +627,13 @@ impl Output {
         }
         for line in &plan.lines {
             for cue in &line.cue_plan.cues {
-                stop = stop.max(cue.lifetime[1]);
                 for (index, (role, _)) in layers.iter().enumerate() {
                     let face = index + 1 == layers.len();
                     cues::append(
-                        line, cue, role, face,
+                        line,
+                        cue,
+                        role,
+                        face,
                         [self.gradient.as_ref(), self.after_gradient.as_ref()],
                         &mut draws,
                     )?;
@@ -627,40 +652,21 @@ impl Output {
                 let definition = match name {
                     crate::material::GLOW_MIX => crate::material::Definition::glow_mix(),
                     crate::material::SCANLINE => crate::material::Definition::scanline(),
-                    _ => return Err("unknown track material".into()),
+                    _ => continue,
                 };
                 materials.insert(name.to_owned(), definition);
             }
         }
         self.bindings.apply(&mut draws);
         rewrites.apply(&mut draws);
-        Ok(Scene {
-            width: plan.width,
-            height: plan.height,
-            start: self.start,
-            end: Some(self.end.unwrap_or(stop)),
-            source_fps: self.source_fps,
-            max_bytes: self.max_bytes,
-            overlay: self.overlay,
-            reconcile_tracks: false,
-            definitions: Default::default(),
-            materials,
-            motions: Default::default(),
-            motion_layers: Vec::new(),
-            packed_paths: Vec::new(),
-            packed_clip_keys: Vec::new(),
-            packed_shape_draw_bytes: 0,
-            packed_paint_key_bytes: 0,
-            packed_motion_layer_bytes: 0,
-            packed_vector_shape_bytes: 0,
-            paint_keys: Vec::new(),
-            paths: Default::default(),
-            draws,
-        })
+        Ok(TrackDraws { materials, draws })
     }
 }
 
 pub(super) struct Prepared {
+    pub id: Option<String>,
+    pub layout_role: super::composition::LayoutRole,
+    pub frame: super::groups::LayoutFrame,
     pub plan: TrackLayout,
     feathers: [f64; 2],
     output: Output,
@@ -670,16 +676,15 @@ pub(super) struct Prepared {
 impl Prepared {
     pub fn lower(
         self,
-        external_cues: bool,
         fonts: &[&Font],
         endpoints: &mut morph::Endpoints,
-    ) -> Result<Scene, Error> {
+    ) -> Result<TrackDraws, Error> {
         self.output.lower(
             self.plan,
             self.feathers,
             [self.body_fonts, self.reading_fonts],
             endpoints,
-            external_cues,
+            self.id.as_deref(),
             fonts,
         )
     }
@@ -687,9 +692,11 @@ impl Prepared {
 impl Input {
     pub(super) fn prepare(
         mut self,
+        lyric_source: &crate::row_layout::source::Source,
         fonts: &[&Font],
         body_indices: Vec<usize>,
         ruby_indices: Vec<usize>,
+        paths: &std::collections::BTreeMap<String, Vec<crate::path::Contour>>,
     ) -> Result<Prepared, Error> {
         if body_indices.is_empty() {
             return Err("invalid source font stack".into());
@@ -742,34 +749,63 @@ impl Input {
                 .fold(0., f64::max),
             cue_clip_pad,
         )?;
+        if !self.output.channel_styles.is_empty() && self.output.highlight.is_none() {
+            return Err("channel styles require a track highlight".into());
+        }
         let wipe = match &mut self.output.highlight {
             Some(Highlight::Wipe(w)) => {
                 if w.curve_level > 5 {
                     return Err("zoom pulse curve level must be between 0 and 5".into());
                 }
-                self.track.zoom = matches!(w.pulse, Some(pulse::Preset::Zoom));
+                if let Some(pulse) = w.pulse {
+                    pulse.validate()?;
+                }
+                self.track.zoom = w.pulse.is_some_and(pulse::Preset::is_zoom);
                 w.reverse = w
                     .direction_override
                     .unwrap_or_else(|| self.track.reverse_wipe());
                 if w.edge_duration < 0. {
                     return Err("negative wipe edge duration".into());
                 }
-                if w.reading_units {
-                    self.track.reading_wipes(w.reverse);
+                match w.pacing {
+                    wipe::Pacing::Continuous => {}
+                    wipe::Pacing::Notes => self.track.note_wipes(),
+                    wipe::Pacing::Readings => self.track.reading_wipes(w.reverse),
                 }
                 Some(&**w)
             }
             _ => None,
         };
+        if !self.output.wipes.is_empty() && wipe.is_none() {
+            return Err("independent lyric wipes require WipeHighlight".into());
+        }
+        let mut windows = std::collections::BTreeMap::new();
+        let edge = wipe.map_or(0., |wipe| wipe.edge_duration);
+        for w in &self.output.wipes {
+            let id = w.line()?;
+            let [first, last] = w.window()?;
+            let [first, last] = [(first - edge).max(0.), last + edge];
+            let [start, end] = windows.entry(id).or_insert([first, last]);
+            *start = start.min(first);
+            *end = end.max(last);
+        }
         let plan = self
             .track
-            .prepare(&body, &reading, |layout, t| {
-                wipe.map_or(t, |w| w.reserve(layout, t))
+            .prepare(lyric_source, &body, &reading, paths, |id, layout, t| {
+                let [a, b] = wipe.map_or(t, |w| w.reserve(layout, t));
+                windows
+                    .get(id)
+                    .map_or([a, b], |[c, d]| [a.min(*c), b.max(*d)])
             })
             .map_err(Error::Message)?;
         let feathers = wipe.map_or(Ok([0.; 2]), |w| w.feathers(&plan))?;
         self.output.bindings = effects::Bindings::prepare(&plan, &self.output.effects)?;
+        self.output.channel_colors = paint::channel_colors(&plan, &self.output.channel_styles)?;
+        self.output.wipe_bindings = local_wipes::Bindings::prepare(&plan, &self.output.wipes)?;
         Ok(Prepared {
+            id: None,
+            layout_role: Default::default(),
+            frame: Default::default(),
             plan,
             feathers,
             output: self.output,
@@ -777,42 +813,4 @@ impl Input {
             reading_fonts: reading_indices,
         })
     }
-}
-
-/// # Safety
-/// Input spans len UTF-8 JSON bytes. The supplied font handles remain live until return.
-/// Free the status-prefixed Hook bytes with kara_free_bytes.
-#[no_mangle]
-pub unsafe extern "C" fn kara_export_ass_track(
-    ptr: *const u8,
-    len: usize,
-    out: *mut usize,
-    faces: *const &Font,
-    count: usize,
-    body_count: usize,
-) -> *mut u8 {
-    let result = (|| {
-        let input: Input = serde_json::from_slice(slice::from_raw_parts(ptr, len))
-            .map_err(|e| Error::Message(e.to_string()))?;
-        if body_count == 0 || body_count > count {
-            return Err("invalid source font stack".into());
-        }
-        let fonts = slice::from_raw_parts(faces, count);
-        let scene = input
-            .prepare(
-                fonts,
-                (0..body_count).collect(),
-                (body_count..count).collect(),
-            )?
-            .lower(false, fonts, &mut Default::default())?;
-        compile(
-            &scene,
-            &[],
-            fonts,
-            super::Output::Hook(None),
-            &Default::default(),
-            None,
-        )
-    })();
-    response(result, &mut *out)
 }

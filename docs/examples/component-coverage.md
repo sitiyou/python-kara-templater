@@ -72,7 +72,7 @@ The settings below include Python arguments such as `enter="wave_in"` and portab
 | Zoom on held note | [`pulse="zoom"`](../reference/tracks.md#wipehighlight) |
 | Wipe with a note pulse | [`Track / WipeHighlight`](../reference/tracks.md#wipehighlight) |
 | Two-colour fill and outline | [`Track / WipeHighlight`](../reference/tracks.md#wipehighlight) |
-| Outline flash at note onset | [`output.strokeFlash`](../reference/tracks.md#track) |
+| Outline flash at note onset | [`Track.stroke_flash`](../reference/tracks.md#track) |
 | Soft, tinted wipe front | [`WipeHighlight(feather=…)`](../reference/tracks.md#wipehighlight) |
 | Scanline | [`WipeHighlight / Scanline`](../reference/tracks.md#wipehighlight) |
 | Utopia pulse with scanline | [`WipeHighlight / Scanline`](../reference/tracks.md#wipehighlight) |
@@ -82,13 +82,13 @@ The settings below include Python arguments such as `enter="wave_in"` and portab
 
 | Card | Setting or type |
 | --- | --- |
-| Ripples | [`particles={"kind": "ripple"}`](../reference/tracks.md#track) |
-| Drifting stars | [`particles={"kind": "twinkle"}`](../reference/tracks.md#track) |
-| Pulsing stars | [`particles={"kind": "twinkle_classic"}`](../reference/tracks.md#track) |
-| Musical notes | [`particles={"kind": "note"}`](../reference/tracks.md#track) |
-| Petals | [`particles={"kind": "petal"}`](../reference/tracks.md#track) |
-| Open snowflakes | [`particles={"kind": "snow"}`](../reference/tracks.md#track) |
-| Solid snowflakes | [`particles={"kind": "snow_solid"}`](../reference/tracks.md#track) |
+| Ripples | [`particles=ParticlePreset("ripple")`](../reference/tracks.md#track) |
+| Drifting stars | [`particles=ParticlePreset("twinkle")`](../reference/tracks.md#track) |
+| Pulsing stars | [`particles=ParticlePreset("twinkle_classic")`](../reference/tracks.md#track) |
+| Musical notes | [`particles=ParticlePreset("note")`](../reference/tracks.md#track) |
+| Petals | [`particles=ParticlePreset("petal")`](../reference/tracks.md#track) |
+| Open snowflakes | [`particles=ParticlePreset("snow")`](../reference/tracks.md#track) |
+| Solid snowflakes | [`particles=ParticlePreset("snow_solid")`](../reference/tracks.md#track) |
 | Plain wipe | [`particles=None`](../reference/tracks.md#track) |
 
 ## Cues
@@ -125,7 +125,7 @@ The settings below include Python arguments such as `enter="wave_in"` and portab
 | Card | Setting or type |
 | --- | --- |
 | Alternating lyric rows | [`Track(rows=2)`](../reference/tracks.md#track) |
-| Custom timed lyric symbol | [`layout.guideSymbols`](../reference/tracks.md#track) |
+| Custom timed lyric symbol | [`Track.symbols`](../reference/tracks.md#track), [`LyricSymbol`](../reference/tracks.md#lyricsymbol) |
 | Scale lettering and a vector ring together | [`Group`](../reference/scenes.md#group) |
 
 ## Typography
@@ -158,7 +158,7 @@ The settings below include Python arguments such as `enter="wave_in"` and portab
 | Follow the waiting colour | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |
 | Follow the sung colour | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |
 | Gradient scanline | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |
-| Tinted wipe edge | [`output.highlight.frontColor`](../reference/tracks.md#wipehighlight) |
+| Tinted wipe edge | [`WipeHighlight.front_color`](../reference/tracks.md#wipehighlight) |
 
 ## Geometry
 

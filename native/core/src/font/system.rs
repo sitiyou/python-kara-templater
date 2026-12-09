@@ -946,57 +946,6 @@ pub unsafe extern "C" fn kara_system_primary_face(
     Box::into_raw(data.into_boxed_slice()) as *mut u8
 }
 
-/// # Safety
-/// `family_ptr` spans `family_len` UTF-8 bytes, `cps_ptr` spans `count` u32 codepoints.
-#[no_mangle]
-pub unsafe extern "C" fn kara_system_fallbacks(
-    family_ptr: *const u8,
-    family_len: usize,
-    bold: u32,
-    italic: u32,
-    cps_ptr: *const u32,
-    count: usize,
-    out: *mut usize,
-) -> *mut u8 {
-    let family_bytes = if family_len == 0 {
-        &[]
-    } else {
-        slice::from_raw_parts(family_ptr, family_len)
-    };
-    let Ok(family) = str::from_utf8(family_bytes) else {
-        return error_response("invalid font family UTF-8", &mut *out);
-    };
-    let cps = if count == 0 {
-        &[]
-    } else {
-        slice::from_raw_parts(cps_ptr, count)
-    };
-    let mut reg = global().lock().unwrap();
-    let Some(primary) = reg.select(family, bold != 0, italic != 0, 0) else {
-        return error_response("no usable font face", &mut *out);
-    };
-    let mut data = Vec::with_capacity(1 + count * 4);
-    data.push(0);
-    let mut chosen: HashMap<FaceKey, u32> = HashMap::new();
-    for &cp in cps {
-        if cp > 0x10ffff {
-            return error_response("invalid font selector", &mut *out);
-        }
-        let sel = if reg.covers(primary, cp) {
-            0
-        } else {
-            match reg.select(family, bold != 0, italic != 0, cp) {
-                Some(face) if face == primary => 0,
-                Some(face) => *chosen.entry(face).or_insert(cp),
-                None => return error_response("no usable font face", &mut *out),
-            }
-        };
-        data.extend_from_slice(&sel.to_le_bytes());
-    }
-    *out = data.len();
-    Box::into_raw(data.into_boxed_slice()) as *mut u8
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

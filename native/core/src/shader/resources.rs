@@ -32,8 +32,7 @@ pub(crate) fn encode_reply(
     let text_size = metadata.len() + fragment.len();
     let padding = text_size.next_multiple_of(4) - text_size;
     let metadata_size = metadata.len() + padding;
-    let mut bytes =
-        Vec::with_capacity(13 + metadata_size + fragment.len() + mask_size + data_size);
+    let mut bytes = Vec::with_capacity(13 + metadata_size + fragment.len() + mask_size + data_size);
     bytes.push(0);
     for size in [metadata_size, fragment.len(), mask_size] {
         bytes.extend(

@@ -1,7 +1,48 @@
 //! Complementary local rectangle masks across a row of countdown symbols.
-use super::{Point, Rect, Result};
+use super::{ClockPlan, Point, Rect, Result};
 use crate::path;
 use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, rc::Rc};
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct StepWipe {
+    path: String,
+    size: f64,
+    advance: f64,
+    pub(super) reserve: Point,
+    offset: Point,
+    feather: f64,
+}
+
+pub(crate) struct StepPlan {
+    pub(crate) shape: Rc<Vec<path::Contour>>,
+    pub(crate) advance: f64,
+    pub(crate) offset: Point,
+    pub(crate) feather: f64,
+    pub(crate) boundaries: Vec<f64>,
+}
+
+impl StepWipe {
+    pub(super) fn plan(
+        self,
+        clock: ClockPlan,
+        paths: &BTreeMap<String, Vec<path::Contour>>,
+    ) -> Result<StepPlan> {
+        if self.advance <= 0. || self.feather < 0. || self.reserve.iter().any(|v| *v <= 0.) {
+            return Err("invalid step wipe spacing, reservation or feather");
+        }
+        let path = paths.get(&self.path).ok_or("unregistered step wipe path")?;
+        let placed = path::guide::place(path, self.size, 0., self.advance)?;
+        Ok(StepPlan {
+            shape: Rc::new(placed.path),
+            advance: placed.advance,
+            offset: self.offset,
+            feather: self.feather,
+            boundaries: clock.steps,
+        })
+    }
+}
 
 #[derive(Default, Clone, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -23,6 +64,7 @@ enum Progress {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Wipe {
     pub shape: Option<String>,
+    pub path: Option<String>,
     size: Option<f64>,
     #[serde(default = "super::default_size_ratio")]
     size_ratio: f64,
@@ -83,7 +125,7 @@ impl Direction {
     }
 }
 impl Wipe {
-    pub fn plan(&self, default_count: usize) -> Result<Plan> {
+    pub fn plan(&self, default_count: usize, unit_path: Option<&[path::Contour]>) -> Result<Plan> {
         let count = self.count.unwrap_or(default_count);
         let [first, end] = self.lifetime;
         let host = self.host_size.unwrap_or(crate::DEFAULT_LYRIC_SIZE);
@@ -100,14 +142,18 @@ impl Wipe {
         let size = self
             .size
             .unwrap_or_else(|| (host * self.size_ratio + 0.5).floor().max(4.));
-        let ink = match self.ink {
-            Some(rect) => rect,
-            None => path::bounds(&path::icon::make(
+        let ink = match (self.ink, unit_path) {
+            (Some(rect), _) => rect,
+            (None, Some(contours)) => path::bounds(contours).map(|v| v * size),
+            (None, None) => path::bounds(&path::icon::make(
                 self.shape.as_deref().unwrap_or("circle"),
                 size,
                 size,
             )?),
         };
+        if ink.iter().any(|v| !v.is_finite()) {
+            return Err("wipe cue path must have finite bounds");
+        }
         let border = self
             .host_border
             .map_or(8., |b| (2. * b * (size / host) + 0.5).floor())

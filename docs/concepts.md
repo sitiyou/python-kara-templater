@@ -27,7 +27,7 @@ The document holds the script resolution and timed input. Each track selects a v
 A singer can read the next line while singing the current one. `Track.preview` gives the next line time on screen before its first note. `tail` controls its hold after singing. Inspect the fitted display interval when a crowded handoff leaves less room than requested.
 
 ```python
-print(scene.layout()["tracks"][0]["lines"][0]["display"])
+print(scene.layout().tracks[0].lines[0].display)
 ```
 
 ## Coordinates and fonts

@@ -66,6 +66,10 @@ enum Motion {
         outer: Box<Motion>,
         layers: Vec<KeyframeBounds>,
     },
+    Translated {
+        inner: Box<Motion>,
+        offsets: [f64; 4],
+    },
     Poses(Vec<Pose>, f64),
     Particle {
         shape: Pose,
@@ -155,6 +159,15 @@ pub(super) fn keyframes(outer: &[u8], layers: &[KeyframeBounds]) -> Vec<u8> {
     bytes
 }
 
+pub(super) fn translated(inner: &[u8], offsets: [f64; 4]) -> Vec<u8> {
+    let mut bytes = 4u32.to_le_bytes().to_vec();
+    for v in offsets {
+        bytes.extend(v.to_le_bytes());
+    }
+    bytes.extend(inner);
+    bytes
+}
+
 impl Motion {
     fn read(r: &mut Reader) -> Result<Self> {
         Ok(match r.u32()? {
@@ -208,6 +221,10 @@ impl Motion {
                     outer: Box::new(Self::read(r)?),
                 }
             }
+            4 => Self::Translated {
+                offsets: [real(r)?, real(r)?, real(r)?, real(r)?],
+                inner: Box::new(Self::read(r)?),
+            },
             _ => return Err("invalid mask motion"),
         })
     }
@@ -218,6 +235,15 @@ impl Motion {
                 let local = layers.iter().fold(rect, |rect, layer| layer.apply(rect));
                 outer.bounds(local, padding + 1.)
             }
+            Self::Translated {
+                inner,
+                offsets: [l, t, r, b],
+            } => inner.bounds(rect, padding + 1.).map(|rect| Rect {
+                l: rect.l + l,
+                t: rect.t + t,
+                r: rect.r + r,
+                b: rect.b + b,
+            }),
             Self::Poses(poses, extra) => {
                 let union = poses.iter().map(|m| m.bounds(rect)).reduce(Rect::union)?;
                 Some(union.expand(padding + extra, padding + extra))

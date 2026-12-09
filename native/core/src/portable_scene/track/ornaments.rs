@@ -69,7 +69,7 @@ pub(super) fn row(
 ) -> Result<Vec<Vec<Draw>>, Error> {
     let phases = line
         .schedule
-        .fitted_phases([line.occupancy.start, line.occupancy.end], line.display);
+        .fitted_phases(line.occupancy.singing, line.display);
     let styles: Vec<_> = crate::transitions::ornament::phases(phases.entry, phases.exit).collect();
     if styles.is_empty() {
         return Ok(Vec::new());

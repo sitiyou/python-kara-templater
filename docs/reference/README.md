@@ -2,11 +2,11 @@
 
 Public API surface for `kara-templater` (`kara_templater.__all__`).
 
-- [Scenes & Compilation](scenes.md) — `Scene`, `PreparedScene`, `LyricAnchor`, `MeasuredGlyph`, `MeasuredSpan`, `TextDraw`, `PathDraw`, `Transform`, `Group`, `compile_hook`, `layout_tracks`, `wasm_assets_dir`
-- [Tracks & Karaoke Highlights](tracks.md) — `Track`, `LyricSpan`, `LyricEffect`, `FragmentClip`, `LyricFragment`, `LyricReplacement`, `WipeHighlight`, `SwitchHighlight`, `Highlight`, `Scanline`
+- [Scenes & Compilation](scenes.md) — `Scene`, `PreparedScene`, `LineRef`, `LyricAnchor`, `LayoutReport`, `LayoutTrack`, `LayoutTransform`, `LayoutHandoff`, `LayoutConflict`, `LayoutLineLocation`, `MeasuredCountIn`, `MeasuredCue`, `MeasuredCuePart`, `MeasuredCueClip`, `MeasuredGlyph`, `SweepTiming`, `MeasuredLine`, `MeasuredSpan`, `MeasuredSyllable`, `TextDraw`, `PathDraw`, `Icon`, `Transform`, `Group`, `compile_hook`, `wasm_assets_dir`
+- [Tracks & Karaoke Highlights](tracks.md) — `Track`, `TrackRow`, `SoloLine`, `RowContinuity`, `RowFit`, `LyricSpan`, `LyricSymbol`, `LyricWipe`, `ChannelStyle`, `ParticlePreset`, `LyricEffect`, `FragmentClip`, `LyricFragment`, `LyricReplacement`, `WipeHighlight`, `ScalePulse`, `SwitchHighlight`, `Highlight`, `Scanline`
 - [Brushes, Gradients & WGSL Materials](paint.md) — `Brush`, `Gradient`, `DrawGradient`, `Glow`, `SecondaryOutline`, `Extrusion`, `ShaderPaint`, `PaintInput`, `MaterialClip`
 - [Motion, Keyframes & Presets](motion.md) — `Motion`, `Keyframe`, `ShaderMotion`, `TransitionPreset`, `PhaseMotion`, `Slide`, `four_way_in`, `TransitionKind`, `TransitionUnit`, `sample_keyframes`, `lerp_motion`, `fade_in_out`, `keyframes_from_points`
-- [ASS Input & Structured Lyrics](documents.md) — `Document`, `AssStyle`, `AssEvent`, `LyricSource`, `LyricUnit`, `LyricSegment`, `LyricCue`, `SourceFilter`
+- [ASS Input & Structured Lyrics](documents.md) — `Document`, `AssStyle`, `AssEvent`, `LyricSource`, `LyricUnit`, `LyricSegment`, `LyricCue`, `CueIcon`, `CuePath`, `CuePlacement`, `CuePreset`, `SignalCue`, `WipeCue`, `StepWipeCue`, `TextCue`, `BarsCue`, `VolumeCue`, `ChapterCue`, `CountInClock`, `SourceFilter`
 - [Desktop & Portable Fonts](fonts.md) — `FontSource`, `FontSpec`, `load_font`, `resolve_font`
 - [Vector Paths & Geometry](geometry.md) — `VectorPath`, `Contour`, `Vec2`, `Rect`
-- [Colors, Expressions & Curves](types.md) — `Color`, `LengthExpr`, `TimeExpr`, `EasingName`, `Curve`, `px`, `em`, `seconds`, `beats`
+- [Colors, Expressions & Curves](types.md) — `Color`, `LengthExpr`, `EasingName`, `Curve`, `px`, `em`

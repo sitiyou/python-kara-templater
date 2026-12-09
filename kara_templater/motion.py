@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from .types import Curve, EasingName, Vec2, encode_curve
@@ -12,7 +12,7 @@ from .types import Curve, EasingName, Vec2, encode_curve
 
 @dataclass(frozen=True, slots=True)
 class Keyframe:
-    """Pose keyframe at a time in scene seconds."""
+    """Pose keyframe at a time in scene seconds. The easing applies toward the next keyframe."""
 
     time: float
     x: float = 0.0
@@ -42,6 +42,11 @@ class Motion:
                 raise ValueError("shader motion duration must be positive")
         elif len(self.keyframes) < 2:
             raise ValueError("keyframe Motion requires at least 2 keyframes")
+
+    @classmethod
+    def from_relative_keyframes(cls, start: float, *keyframes: Keyframe) -> Motion:
+        """Place pose keyframes at offsets in seconds from a scene start time."""
+        return cls(tuple(replace(frame, time=start + frame.time) for frame in keyframes))
 
     @classmethod
     def shader(
@@ -76,7 +81,8 @@ class Motion:
 
         k0 = self.keyframes[0]
         base: dict[str, object] = {
-            "position": [k0.x, k0.y],
+            # Browser JSON drops the sign of zero coordinates.
+            "position": [k0.x + 0.0, k0.y + 0.0],
             "scale": [k0.scale_x, k0.scale_y],
             "rotation": k0.rotation,
             "opacity": k0.opacity,
@@ -95,7 +101,7 @@ class Motion:
                     "motion": {
                         "type": "tween",
                         "target": {
-                            "position": [nxt.x, nxt.y],
+                            "position": [nxt.x + 0.0, nxt.y + 0.0],
                             "scale": [nxt.scale_x, nxt.scale_y],
                             "rotation": nxt.rotation,
                             "opacity": nxt.opacity,
@@ -151,6 +157,14 @@ TransitionKind = Literal[
     "spin_flip",
     "scatter_out",
     "converge_out",
+    "sparkle",
+    "assemble_in",
+    "dissolve_out",
+    "ripple",
+    "note",
+    "petal",
+    "snow",
+    "snow_solid",
 ]
 
 TransitionUnit = Literal["preset", "character"]
@@ -219,6 +233,7 @@ class TransitionPreset:
     morph: float | None = None
     enter_by_line: Mapping[str, TransitionKind | PhaseMotion] | None = None
     exit_by_line: Mapping[str, TransitionKind | PhaseMotion] | None = None
+    fit: Literal["shrink", "exit_first", "preserve"] = "shrink"
 
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust transitions::preset::Preset wire format."""
@@ -246,6 +261,7 @@ class TransitionPreset:
             "entryUnit": self.enter_unit,
             "exitUnit": self.exit_unit,
             "seed": self.seed,
+            "fit": self.fit,
         }
 
 

@@ -1,7 +1,10 @@
 //! Resolve body ranges and their owned readings on the shaped lyric line.
-use super::Error;
+use super::{
+    measurement::{offset, LineMetrics},
+    Error,
+};
 use crate::ruby_layout::source::EventLayout;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -186,9 +189,25 @@ impl Span {
         target: &Target,
         clock_kind: &Clock,
     ) -> Result<Vec<(usize, [f64; 2])>, Error> {
+        self.select_cells(layout, target, clock_kind, false)
+    }
+
+    fn select_cells(
+        &self,
+        layout: &EventLayout,
+        target: &Target,
+        clock_kind: &Clock,
+        include_spacing: bool,
+    ) -> Result<Vec<(usize, [f64; 2])>, Error> {
         let mut selected = Vec::new();
         for range in self.ranges(layout, target)? {
-            selected.extend(self.select_range(layout, target, clock_kind, range)?);
+            selected.extend(self.cells_in_range(
+                layout,
+                target,
+                clock_kind,
+                range,
+                include_spacing,
+            )?);
         }
         Ok(selected)
     }
@@ -198,7 +217,18 @@ impl Span {
         layout: &EventLayout,
         target: &Target,
         clock_kind: &Clock,
+        range: [usize; 2],
+    ) -> Result<Vec<(usize, [f64; 2])>, Error> {
+        self.cells_in_range(layout, target, clock_kind, range, false)
+    }
+
+    fn cells_in_range(
+        &self,
+        layout: &EventLayout,
+        target: &Target,
+        clock_kind: &Clock,
         [a, b]: [usize; 2],
+        include_spacing: bool,
     ) -> Result<Vec<(usize, [f64; 2])>, Error> {
         if self.reading.is_some() && matches!(target, Target::Body)
             || self.reading_occurrence.is_some() && self.reading.is_none()
@@ -221,7 +251,7 @@ impl Span {
                 timing.first().ok_or("untimed lyric unit")?[0],
                 timing.last().unwrap()[1],
             ];
-            if clock[0] == clock[1] && c.text.trim().is_empty() {
+            if !include_spacing && clock[0] == clock[1] && c.text.trim().is_empty() {
                 continue; // An untimed separator contributes spacing but no ink.
             }
             selected.push((c.slot, clock));
@@ -289,24 +319,65 @@ impl Span {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::portable_scene) struct Query {
     span: Span,
     #[serde(default)]
     target: Target,
+    #[serde(default)]
+    include_spacing: bool,
+    sweep: Option<super::local_wipes::Target>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GlyphMetrics<'a> {
+    text: &'a str,
+    role: &'static str,
+    origin: [f64; 2],
+    bounds: [f64; 4],
+    ink: Option<[f64; 4]>,
+    baseline: f64,
+    local_center: [f64; 2],
+    timing: [f64; 2],
+    body_range: [usize; 2],
+    sweeps: Option<Vec<[f64; 3]>>,
+}
+
+#[derive(Serialize)]
+pub(in crate::portable_scene) struct SpanMetrics<'a> {
+    line: LineMetrics<'a>,
+    bounds: [f64; 4],
+    timing: [f64; 2],
+    glyphs: Vec<GlyphMetrics<'a>>,
 }
 
 impl Query {
-    pub(in crate::portable_scene) fn measure(
+    pub(in crate::portable_scene) fn measure<'a>(
         &self,
-        plan: &super::TrackLayout,
-    ) -> Result<serde_json::Value, Error> {
+        track: &'a super::Prepared,
+    ) -> Result<SpanMetrics<'a>, Error> {
+        let plan = &track.plan;
         let mut lines = plan.lines.iter().filter(|line| self.span.matches(line));
         let line = lines.next().ok_or("no lyric line matches measurement")?;
         if lines.next().is_some() {
             return Err("measurement must select exactly one lyric line".into());
         }
         let layout = &line.layout;
-        let selected = self.span.select(layout, &self.target, &Clock::Syllable)?;
+        let selected =
+            self.span
+                .select_cells(layout, &self.target, &Clock::Syllable, self.include_spacing)?;
+        let mut sweep = self
+            .sweep
+            .map(|target| {
+                let Some(super::Highlight::Wipe(wipe)) = track.output.highlight.as_ref() else {
+                    return Err(Error::Message(
+                        "sweep measurement needs WipeHighlight".into(),
+                    ));
+                };
+                super::wipe::BodySweep::new(wipe, plan, line, &track.output.wipe_bindings, target)
+            })
+            .transpose()?;
         let readings: Vec<_> = layout
             .readings
             .iter()
@@ -328,8 +399,8 @@ impl Query {
                 (c, false, unit)
             };
             let [dx, dy] = line.position;
-            let canvas = |[x, y, w, h]: [f64; 4]| [x + dx, y + dy, w, h];
-            let [x, y, w, h] = canvas(cell.bounds);
+            let bounds = offset(cell.bounds, line.position);
+            let [x, y, w, h] = bounds;
             limits = [
                 limits[0].min(x),
                 limits[1].min(y),
@@ -337,16 +408,35 @@ impl Query {
                 limits[3].max(y + h),
             ];
             timing = [timing[0].min(t[0]), timing[1].max(t[1])];
-            let [cx, cy, cw, ch] = cell.bounds;
-            glyphs.push(serde_json::json!({"text":cell.text,"role":if body {"body"} else {"ruby"},
-                "bounds":[x,y,w,h],"ink":cell.ink.map(canvas),"baseline":cell.baseline + dy,
-                "localCenter":[cx+cw/2.-cell.position[0],cy+ch/2.-cell.position[1]],
-                "timing":t,"bodyRange":if body { [cell.start,cell.end] } else {layout.range(unit)}
-            }));
+            let style = if body { &plan.style } else { &plan.ruby_style };
+            let sweeps = sweep
+                .as_mut()
+                .filter(|_| body)
+                .map(|s| s.crossings(cell, unit))
+                .transpose()?;
+            glyphs.push(GlyphMetrics {
+                text: &cell.text,
+                role: if body { "body" } else { "ruby" },
+                origin: [cell.position[0] + dx, cell.position[1] + dy],
+                bounds,
+                ink: cell.ink.map(|ink| offset(ink, line.position)),
+                baseline: cell.baseline + dy,
+                local_center: cell.glyph_local_center(style),
+                timing: t,
+                body_range: if body {
+                    [cell.start, cell.end]
+                } else {
+                    layout.range(unit)
+                },
+                sweeps,
+            });
         }
         let [x, y, r, b] = limits;
-        Ok(
-            serde_json::json!({"line":line.id,"bounds":[x,y,r-x,b-y],"timing":timing,"display":line.display,"glyphs":glyphs}),
-        )
+        Ok(SpanMetrics {
+            line: LineMetrics::new(line, track.id.as_deref(), false),
+            bounds: [x, y, r - x, b - y],
+            timing,
+            glyphs,
+        })
     }
 }

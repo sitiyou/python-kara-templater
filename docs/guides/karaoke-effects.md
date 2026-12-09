@@ -70,12 +70,12 @@ A Python `Track` with no transitions cuts at its display boundaries. Adding `Tra
 | `tilt_pop` | — | Tilted, overshooting character entry (entry only) |
 | `tracking_in` | `converge_out` | Spread letters settle in; letters pull toward the line centre |
 | `wave_in` | `scatter_out` | Staggered upward wave; seeded radial scatter |
-| `stretch_in` | `stretch_out` | Horizontal glyph stretch with five fading outline echoes in `shine` |
+| `stretch_in` | `stretch_out` | Horizontal glyph stretch with five fading outline echoes |
 | `glow_in` | `glow_out` | Synchronous glow with horizontal echoes and a sharp core layer |
 
 ## Timing decorations and particles
 
-Use `Track.particles` to add seeded stars or petals at note onsets. Choose `size` relative to the glyph and use `maxParticles` to cap the count per line. See [particles and echoes](particles.md).
+Use `Track.particles` to add seeded stars or petals at note onsets. Choose `size` relative to the glyph and use `ParticlePreset.max_particles` to cap the count per line. See [particles and echoes](particles.md).
 
 ## Combinations and output
 

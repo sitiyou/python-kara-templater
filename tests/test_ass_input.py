@@ -1,10 +1,13 @@
 """Behavioral tests for ASS parsing, structured LyricSource, SourceFilter, and window inference."""
 
 from pathlib import Path
-from typing import cast
+
+import pytest
 
 import kara_templater as kt
 from kara_templater import (
+    BarsCue,
+    ChapterCue,
     Color,
     Document,
     LyricSegment,
@@ -14,7 +17,6 @@ from kara_templater import (
     SourceFilter,
     Track,
     WipeHighlight,
-    layout_tracks,
 )
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
@@ -32,6 +34,44 @@ def test_parse_and_load_ass_document():
     assert len(doc.styles) >= 1
     assert len(doc.events) >= 1
     assert doc.raw_ass.strip().startswith("[Script Info]")
+
+
+def test_ass_count_in_comments_do_not_bind_or_suppress_track_cues():
+    source = (EXAMPLES / "karaoke.ass").read_text(encoding="utf-8")
+    marked = source.replace(r"{\k", r'{kara:v1 cue id="" preset=unknown}{\k', 1)
+    assert marked != source
+    cue = ChapterCue(BarsCue(steps=1, step_duration_hint=.1))
+    document = Document.parse(source)
+    clean = Scene(width=document.width, height=document.height).add(Track(document, chapter_cue=cue))
+    legacy = Scene(width=document.width, height=document.height).add(Track(Document.parse(marked), chapter_cue=cue))
+    assert clean.layout().tracks[0].lines[0].count_ins
+    assert clean.compile_hook() == legacy.compile_hook()
+
+
+def test_ass_dimensions_use_parser_values_and_reject_invalid_sizes():
+    default_size = Document.parse("[Script Info]\n")
+    assert (default_size.width, default_size.height) == (384, 288)
+    with pytest.raises(ValueError, match="ASS script dimensions"):
+        Document.parse("[Script Info]\nPlayResX: -1280\nPlayResY: 720\n")
+
+
+def test_chapter_starts_follow_source_order_and_keep_lyric_timing():
+    notes = (LyricUnit(0, 1, (LyricSegment(1.137, 1.654, "ほし"),)),)
+    lines = [
+        LyricSource("intro", 1.137, 1.654, "星", notes, chapter="original", midi_channel=2),
+        LyricSource("first", 2, 3, "声", ()),
+        LyricSource("next", 4, 5, "風", (), chapter="old-break"),
+        LyricSource("last", 6, 7, "雪", ()),
+    ]
+    source = Document.from_lyrics(lines, width=1280, height=720, bpm=120, channel_colors={2: Color.hex("ABCDEF")})
+    song = source.with_chapter_starts({"last": "coda", "first": "verse"})
+    assert tuple(line.chapter for line in song.lyric_sources) == ("original", "verse", "verse", "coda")
+    assert source.lyric_sources == tuple(lines)
+    assert song.lyric_sources[0] == lines[0]
+    assert song.lyric_sources[2].start == lines[2].start
+    assert (song.width, song.height, song.bpm, song.channel_colors) == (1280, 720, 120, source.channel_colors)
+    with pytest.raises(ValueError, match="unknown chapter start line IDs: removed"):
+        source.with_chapter_starts({"removed": "verse"})
 
 
 def test_structured_lyric_sources_compile_without_ass():
@@ -52,13 +92,14 @@ def test_structured_lyric_sources_compile_without_ass():
         source=doc,
         font="sans-serif",
         size=48.0,
-        highlight=WipeHighlight(color=Color.hex("#38bdf8"), reading_units=True),
+        highlight=WipeHighlight(color=Color.hex("#38bdf8"), pacing="readings"),
     )
-    layout = layout_tracks([track])
-    tracks = cast(list[dict[str, object]], layout["tracks"])
+    scene = Scene(width=1280, height=720).add(track)
+    layout = scene.layout()
+    tracks = layout.tracks
     assert len(tracks) == 1
-    assert len(cast(list[object], tracks[0]["lines"])) == 1
-    hook = Scene(width=1280, height=720).add(track).compile_hook()
+    assert len(tracks[0].lines) == 1
+    hook = scene.compile_hook()
     assert b"//!HOOK MAIN" in hook
 
 
@@ -78,12 +119,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 Dialogue: 0,0:00:00.50,0:00:02.00,Lead,,0,0,0,,{\\k50}One {\\k50}two
 Dialogue: 0,0:00:03.00,0:00:04.50,Chorus,,0,0,0,,{\\k50}Three {\\k50}four
 """
-    full_layout = layout_tracks([Track(source=ass, font="sans-serif")])
-    filtered_layout = layout_tracks(
-        [Track(source=ass, font="sans-serif", select=SourceFilter(styles=("Lead",)))]
-    )
-    full_lines = cast(list[object], cast(list[dict[str, object]], full_layout["tracks"])[0]["lines"])
-    filt_lines = cast(list[object], cast(list[dict[str, object]], filtered_layout["tracks"])[0]["lines"])
+    full_layout = Scene(width=1280, height=720).add(Track(source=ass, font="sans-serif")).layout()
+    filtered_layout = Scene(width=1280, height=720).add(
+        Track(source=ass, font="sans-serif", select=SourceFilter(styles=("Lead",))),
+    ).layout()
+    full_lines = full_layout.tracks[0].lines
+    filt_lines = filtered_layout.tracks[0].lines
     assert len(full_lines) == 2
     assert len(filt_lines) == 1
 

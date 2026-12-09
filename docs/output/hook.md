@@ -17,6 +17,8 @@ The example forces a 60 fps constant-rate timeline, so the frame-number fallback
 
 A high estimated rendering cost produces a warning with the peak timestamp. Export still writes the Hook. Check that passage at the intended resolution and on the playback device to judge its actual speed.
 
+`Scene(overlay=True)` lets a transparent compositor render only the occupied part of the canvas at native resolution. The Hook exposes `OVERLAY_*` parameters when there is an occupied subregion. A compositor that uses this region supplies the full canvas size. Use `PreparedScene.export_hook(overlay=...)` to override the setting for one window. This export option is independent of the [overlay track role](../guides/tracks.md), which controls layout.
+
 ## Compile in a browser
 
 Save the scene and its resolved fonts on desktop, including each face index for a collection. The following code continues from the scene in the [quickstart](../getting-started.md).
@@ -62,6 +64,11 @@ The Wasm binding logs rendering-cost warnings to the console. Pass `{onWarning: 
 
 ### Edit a track in JavaScript
 
+Portable scene JSON uses `schemaVersion: 1` and camelCase field names. Use
+`Scene.export_portable()` to write the scene and load it with the matching
+Wasm build. If you construct a scene object in JavaScript, include
+`schemaVersion: 1` at its root.
+
 Before calling `exportDraws`, edit a portable track’s `layout.track` options or its `output` paint. This example exports a new Hook using the loaded faces.
 
 ```js
@@ -76,7 +83,11 @@ Packed colours use `0xRRGGBBAA`, with ASS transparency in the low byte. Python�
 
 #### Rows and handoffs
 
-Tracks paginate by default. Use `layout.track.policy: "strict"` for continuous row rotation or `"available"` to search for a free lane starting at the next row. Both use a single row and native glyph advances by default. Set `rows`, `gap` (distance between row origins), `position`, per-row `offsets`, or `alignment`. Alignment accepts `"left"`, `"center"`, `"right"`, `"alternating"`, or one alignment per row.
+Tracks alternate two rows by default. Set `layout.track.rows`, `anchor`, `align` or `rowStep` to change row placement. Use `resetOnChapter: false` to continue alternating across chapters and `centerUnpairedLastLine: false` to keep ordinary alignment for an unpaired chapter-ending line. In `linePlacements`, map source IDs to `{kind: "row", row, align}` to stay in the track's rows, or `{kind: "solo", anchor, align, region}` for independent placement. Solo lines do not advance the row cycle.
+
+Use `{kind: "row", startSection: true}` to restart the row cycle at a line. `rowContinuity` applies within each section; set `rowContinuity: {holdUnpairedRows: false}` to let rows left from a previous set use their ordinary tails at the end of the section.
+
+For an independent sweep, add an entry to `output.wipes` with a lyric `span`, a scene-second `time` pair, a packed `color`, and a `target` of `"fill"` or `"outline"`. [Independent lyric wipes](../guides/effects.md#sweep-the-same-line-on-independent-clocks)
 
 #### Entry, exit and note ornaments
 
@@ -101,11 +112,16 @@ Use `output.replacements` for timed edits. Each entry supplies `span`, `text`, `
 
 Use `layout.track.particles` for ornaments at note onsets. For example, `{particles: {kind: "twinkle", size: 0.3, colors: [0xFFCC5500]}}` emits stars at each body glyph. Supported kinds are `ripple`, `note`, `petal`, `snow`, `snow_solid`, `twinkle` and `twinkle_classic`. Size is a fraction of the glyph em and defaults to 0.4. Omit `colors` to use the sung text color. Set `rate` in particles per second to override the default count per note. Rings keep their fixed stagger. Entrances and exits also support `sparkle`, `ripple`, `note`, `petal`, `snow` and `snow_solid`. Use `assemble_in` or `dissolve_out` for fragments. The `layout.track.particles.maxParticles` limit covers all bursts on one line and defaults to 512.
 
+Set `layout.track.transitions.fit: "preserve"` to require the authored entrance and exit durations. They can shrink by default. `layout.track.tail` requests display padding and `layout.track.particles.reserveLifetime` reserves the full duration of note-triggered particles.
+
 #### Cue geometry and timing
 
-Bind a lyric cue marker by its preset name in `layout.track.cues`. For a marker named `intro`, use `{size: 100, track: {bpm: 120, cues: {intro: {type: "bars"}}}}`. The `bars`, `volume` and `signal` presets use the host font size and tempo to size and time the count-in. A structured song can supply `bpm` directly, and Python preserves `Document.bpm`. All five presets take `steps` (default 3) and `step_duration_hint` in seconds (default 1). The hint is exact without BPM and snaps to the closest power-of-two beat multiple with BPM. [Count-in timing](../guides/text-and-cues.md) Inline cues reserve room for body text and readings. Set `keepSpace: false` to close the gap when the cue ends. Independent cues accept a canvas `position: [x, y]` or a `lineEdge` of `"above"` or `"below"`. Use `shape: "star"` to select a signal lamp and `slide: [x, y]` to move it as it fades. To add a count-in to the first line of each chapter, set `layout.track.chapterCue` to the preset name. The compiler skips lines with an existing marker or insufficient lead time. Set `reverseTiming: true` on the layout to assign timing windows in reverse body order and hide that line’s readings. Set `before`, `after` or `outlineColor` with packed 0xRRGGBBAA colors, where AA is ASS transparency.
+Define a preset in `layout.track.cues`, then bind it by lyric line ID in `layout.track.lineCues`. For example, set `cues: {bars: {type: "bars"}}` and `lineCues: {"verse-1": [{id: "intro", preset: "bars", placement: "inline"}]}`. Add a chapter count-in with `layout.track.chapterCue: {preset: {type: "wipe"}, placement: "inline"}`. At a chapter opening with both cues, the chapter countdown leads into the line countdown. The chapter cue is skipped if there is only enough time for the line cue. See [Count-in timing](../guides/text-and-cues.md) for steps, tempo, placement and `endOffset`. Set `keepSpace: false` on a preset to close its inline gap when the cue ends. The `signal` and `wipe` presets accept `shape: "custom"` and a registered path name in `path`. Set `before`, `after` or `outlineColor` with packed 0xRRGGBBAA colors, where AA is ASS transparency. Set `reverseTiming: true` on the layout to assign timing windows in reverse body order and hide that line’s readings.
 
 Use `type: "text"` for measured labels centered within a shared box. It displays 3, 2, 1 by default. Set `labels` to supply a string for each step, `fontSize` in script pixels, or `fonts` to index the track’s body font stack. Use `type: "wipe"` to sweep one or more icons. Set `progress: "stepped"` to advance at each step’s start, or pass local seconds and normalized positions in `front: [[0, 0], [0.5, 1], [1, 0]]`. Two keys at the same time create a jump.
+
+Use `stepDurationHint` for the preferred step length in seconds. Use
+`type: "stepWipe"` to draw a registered `path` one stroke per step.
 
 #### Custom guide symbols
 

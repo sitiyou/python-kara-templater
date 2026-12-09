@@ -5,14 +5,16 @@
 ## 沿歌词发射粒子
 
 ```python
-from kara_templater import Color, Document, Scene, Track, WipeHighlight
+from kara_templater import Color, Document, ParticlePreset, Scene, Track, WipeHighlight
 song = Document.load("examples/karaoke.ass")
 lead = Track(source=song, highlight=WipeHighlight(color=Color.hex("#68d8ff")),
-             particles={"kind": "twinkle", "size": 0.4, "seed": 4, "maxParticles": 512})
+             particles=ParticlePreset("twinkle", seed=4))
 scene = Scene(width=song.width, height=song.height).add(lead)
 ```
 
 将 `kind` 设为 `ripple` 可看光环，`petal` 为花瓣，`snow` 为雪花。默认大小是字形 em 的 0.4 倍。星光和花瓣按音符时长和 `rate` 计算起音时发射的数量。涟漪按固定间隔出现。可以对比短音和长音各自触发的粒子。
+
+给 `ParticlePreset` 设置 `reserve_lifetime=True`，可为音头触发的每段粒子动画保留行位。
 
 ## 绘制独立粒子
 

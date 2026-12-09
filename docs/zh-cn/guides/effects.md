@@ -3,8 +3,16 @@
 ## 高亮与着色
 
 `SwitchHighlight` 在音节起点切换填充色，`WipeHighlight` 沿整形后的文字
-扫色。添加 `Scanline` 可在扫色前沿绘制色带。用 `feather` 柔化色彩边界，用 `pulse`
-设置起音动效。具体参数见[高亮参考](../../reference/tracks.md)。
+扫色。`Scanline` 在当前计时单元的起音时绘制色带，并随该单元的字形缩放。
+注音沿用自己的计时。用 `feather` 柔化扫色前沿，用 `front_color` 为前沿着色。
+`pulse` 给字形加起音动效，`Track.stroke_flash` 在起音时闪亮描边。
+具体参数见[高亮参考](../../reference/tracks.md)。
+
+`pulse=ScalePulse(peak=1.1, peak_at=0.35)` 会在字形演唱时间的 35% 处平滑放大到
+原尺寸的 110%，并在该段演唱结束时恢复原尺寸。
+
+同行交接空间不足时，`TransitionPreset(fit="exit_first")` 优先留出前句的退场时长，
+后句的入场使用剩余时间。
 
 轨道的 `Gradient` 用 0–1 的归一化轴放置色标。`Glow` 和
 `SecondaryOutline` 分别添加柔和光晕与第二层描边。若唱后需要另一套着色，
@@ -23,15 +31,15 @@ effects = (
 
 词组重复时，用 `occurrence=2` 选择第二处。共享注音时，从完整正文词组选取读音。可以在同一选区上叠加材质和动作。`LyricSpan()` 选整轨，`LyricSpan(chapter="coda")` 选指定章节。给默认效果设置 `binding="halo"`，后续规则可用同名绑定及 `mode="replace"` 或 `mode="remove"` 替换或停用选区上的效果。各规则按声明顺序生效。
 
-动作的默认时钟 `syllable` 从各自音节起音开始。`span` 从词组起音开始，`release` 从词组收音开始，`display` 从歌词行实际出现时开始。用 `scene.measure(track, {"word": word})["word"]` 读取选区的画布边界、正文、注音与各自时钟。字形的 `local_center` 可直接用于局部遮罩。
+动作的默认时钟 `syllable` 从各自音节起音开始。`span` 从词组起音开始，`release` 从词组收音开始，`display` 从歌词行实际出现时开始。用 `scene.measure(track, {"word": word})["word"]` 读取轨道排版坐标下的选区边界、正文、注音与各自时钟。字形的 `local_center` 可直接用于局部遮罩。
+
+要在一个词收音前 40 ms 开始切片或移动，给规则设置 `relative_to=word, clock="release", clock_offset=-0.04`。在这个时点之前，仍由原轨道正常绘制该字。
 
 用 `occurrence="all"` 选中所有互不重叠的匹配项。默认会检查选区是否切开字簇或共享注音。希望扩大到完整字簇和注音归属范围时，传入 `boundary="expand"`。用 `hit.readings_for(cell)` 可以取得一个正文字形对应的注音，包括和相邻字共用的注音。
 
-把 `anchor=LyricAnchor(word)` 传给与歌词轨同层的 `Group`，该组就会跟随词组首字。组内坐标以字形中心为原点。要跟随注音或另一个字形，可以指定 `target="ruby"` 或从 0 起算的 `cell`。同一个装饰加上 `detach_at`，便会在指定的场景秒数取位，随后独立运动。出生时的姿态须能在编译时求值，遇到只能在 GPU 上运行的自定义动作会报错。[可运行示例](../../../examples/phrase_overrides.py)
+把 `anchor=LyricAnchor(word)` 传给与歌词轨同层的 `Group`，该组就会跟随词组首字。组内坐标以字形中心为原点。要跟随注音或另一个字形，可以指定 `target="ruby"` 或从 0 起算的 `cell`。同一句在多条同层轨道中显示时，用 `LyricAnchor(word, track="harmony")` 按 ID 指定轨道。同一个装饰加上 `detach_at`，便会在指定的场景秒数取位，随后独立运动。出生时的姿态须能在编译时求值，遇到只能在 GPU 上运行的自定义动作会报错。 [可运行示例](../../../examples/phrase_overrides.py)
 
 **从 2.1 迁移。** 原先写在 `SungAccent` 里的颜色现由 `Track.effects` 中的 `LyricEffect` 提供。选好词组与注音后，按需给出 `sung_fill` 和 `sung_outline`。原先的转场字符串 `"four_way_in"` 改为调用公开配方 `four_way_in()`。
-
-要在一个词收音前 40 ms 开始切片或移动，给规则设置 `relative_to=word, clock="release", clock_offset=-0.04`。在这个时点之前，仍由原轨道正常绘制该字。
 
 ### 临时换字和后缀重排
 
@@ -46,15 +54,21 @@ rewrite = LyricReplacement(title, "リライター", at="release", duration=0.6,
 
 词组收音后，片假名显示 0.6 秒。这段时间内，后面的正文、注音和标点一起按实测宽差移动。到时恢复原词和原位。默认的 `layout="slot"` 把新词放进原字宽，后文留在原位。替换为空字符串就能暂时隐藏文字。例如选中 `title.slice(7, 8)`，设 `relative_to=title, offset=-0.3, duration=0.2`，就能在整词开唱前短暂删去末字。同一时段对同一字位重复换字会报错。
 
+用 `reflow_duration` 指定后续文字缓动到新位置的秒数。`motion` 控制新文字自己的入场和退场，`materials` 可绘制新文字的填充、描边或阴影，材质时钟以替换开始为零点。
+
 ### 按注音分段调整正文扫色
 
-每段注音在自己的计时区间内扫色。多段注音共用一次正文扫色时，默认的 `reading_units=False` 会让正文从第一段开始到最后一段结束匀速扫完，段间休止也会继续推进。设为 `reading_units=True` 时，按每段的注音字数分配正文扫色距离，并在休止时停住。注音计时保持相同。
+每段注音在自己的计时区间内扫色。多个计时片段共用一次正文扫色时，`pacing="continuous"` 从第一段开始到最后一段结束匀速扫完，`pacing="notes"` 为每个片段分配等长的扫色距离，`pacing="readings"` 按每段的注音字数分配。后两种方式在休止时停住，三种方式均沿用原注音计时。
 
 ```text
 {\k30}世|せ{\k40}界|か{\k20}#|い
 ```
 
-「か」唱完时，「界」的 60 厘秒已经过了 40 厘秒，默认扫过三分之二。设为 `True` 时，「か」和「い」各一个假名，所以正文扫到一半。横排中，多个正文字共用一段注音时，`True` 也可以调整扫色经过字形交界处的位置。
+「か」唱完时，「界」的 60 厘秒已经过了 40 厘秒，默认扫过三分之二。设为 `"notes"` 或 `"readings"` 时，正文扫到一半。横排中，多个正文字共用一段注音时，`"readings"` 还可以调整扫色经过字形交界处的位置。
+
+要让其他效果跟随扫色时钟，可对横排歌词调用 `Scene.measure(track, spans, sweep="fill")`。正文的 `sweeps` 逐次给出扫色进入字形、到达中心和扫完的绝对秒数 `enter`、`center`、`complete`。时刻取自羽化和字形运动之前的扫色前沿。填色和描边各用独立时钟时，可用 `sweep="outline"` 查询描边。
+
+用 `span.body_ink_bounds().center` 将效果放在正文可见字面的中央。该几何范围排除了注音和空白。测量结果的 `timing` 仍对应原先选中的字形。
 
 ## 排版与入退场
 
@@ -67,9 +81,9 @@ rewrite = LyricReplacement(title, "リライター", at="release", duration=0.6,
 可用预设见[动作参考](../../reference/motion.md)。
 
 多声部可为每个声部添加一条 `Track`，用 `SourceFilter` 按样式、说话人、
-特效字段或章节筛选歌词。需要分区时，为各轨道指定 `region`。编译 Hook 时
-默认协调轨道交接。用 `scene.layout()["conflicts"]` 检查无法通过调整显示时间
-消解的重叠。参见[双轨示例](../../../examples/bilingual_tracks.py)。
+特效字段或章节筛选歌词。需要分区时，为各轨道指定 `region`。场景协调摆位固定的轨道
+之间的交接，轨道可以分属不同组。用 `scene.layout().conflicts` 检查调整显示时间后仍重叠的歌词。导出 Hook 时，
+未解决的冲突会报错并给出两句歌词的 ID 和冲突时段。参见[双轨示例](../../../examples/bilingual_tracks.py)。
 
 ## 让每排歌词依次变形
 
@@ -79,15 +93,34 @@ rewrite = LyricReplacement(title, "リライター", at="release", duration=0.6,
 track = Track(
     source=lyrics,
     rows=2,
-    section_gap=5.0,
     transitions=TransitionPreset(enter="wave_in", exit="char_drip", morph=0.35),
 )
 scene.add(track)
 ```
 
-轨道按实际排好的行号，在每段内配对。章节切换或演唱间隔超过 `section_gap` 时开始新段；设为零可关闭按间隔分段。旧句会保持到变形开始，新句通常在预览起点定形。如果上一句还在唱，排版器会先推迟新句预览；剩余时间不足时缩短变形，两句演唱首尾相接时直接切换。同排两句的必需演唱时间重叠时会报告排版错误。
+轨道默认按实际行号在同一章内配对。设为 `reset_on_chapter=False` 时可以跨章节配对。旧句会保持到变形开始，新句通常在预览起点定形。如果上一句还在唱，排版器会先推迟新句预览；剩余时间不足时缩短变形，两句演唱首尾相接时直接切换。同排两句的必需演唱时间重叠时会报告排版错误。
 
-用 `scene.layout()["tracks"][0].get("morphs", [])` 查看每次交接的前后两句 ID 和实际起止秒数。起止相同表示直接切换。手动指定字形或路径的用法见[形状与变形](geometry.md)。
+用 `scene.layout().tracks[0].morphs` 查看每次交接的前后两句 ID 和实际起止秒数。起止相同表示直接切换。跨轨交接不会为变形预留位置，变形可以按编排与其他轨道重叠。手动指定字形或路径的用法见[形状与变形](geometry.md)。
+
+## 在同一行设置独立扫色
+
+使用 `WipeHighlight` 时，把 `LyricWipe` 加入 `Track.wipes`，给选中的唱句或词组指定独立扫色。起止时间用场景秒。两个声部扫到同一个字时，可以一个扫填充，另一个扫描边。其余文字仍按音节扫色。
+
+```python
+from kara_templater import Color, LyricSpan, LyricWipe, Track, WipeHighlight
+
+phrase = LyricSpan(line="line-42")
+lead = Track(
+    source=lyrics,
+    highlight=WipeHighlight(Color.hex("#FF9E3D")),
+    wipes=(
+        LyricWipe(phrase, 10.0, 12.0, Color.hex("#FF9E3D")),
+        LyricWipe(phrase, 10.5, 12.5, Color.hex("#5ECEFF"), target="outline"),
+    ),
+)
+```
+
+辉光跟随填充扫色，二重描边跟随主描边扫色，两层各自保留原来的笔宽和配色。启用 `scanline` 或 `front_color` 后，光效只跟随填充前沿；独立描边不会再生成一道光。整个字的缩放脉冲仍跟随演唱时间。
 
 ## 在指定时间变形矢量路径
 

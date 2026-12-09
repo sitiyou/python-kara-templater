@@ -7,6 +7,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Self
 
+CuePlacement = Literal["inline", "independent"]
+CueIcon = Literal["circle", "square", "rounded", "petal", "star", "note8", "note16", "notepair"]
+
+
 DEFAULT_LYRIC_SIZE = 72.0
 
 EasingName = Literal[
@@ -76,6 +80,30 @@ class Color:
     def with_alpha(self, alpha: int) -> Color:
         """Return a copy with a new 0..255 alpha value."""
         return Color(self.r, self.g, self.b, alpha)
+
+    def lerp(self, other: Color, fraction: float) -> Color:
+        """Interpolate sRGB and alpha channels with a fraction clamped to 0..1."""
+        fraction = max(0.0, min(1.0, _finite(fraction, "color interpolation fraction")))
+        return Color(
+            round(self.r + (other.r - self.r) * fraction),
+            round(self.g + (other.g - self.g) * fraction),
+            round(self.b + (other.b - self.b) * fraction),
+            round(self.a + (other.a - self.a) * fraction),
+        )
+
+    def lighten(self, fraction: float) -> Color:
+        """Interpolate toward white without changing alpha."""
+        return self.lerp(Color(255, 255, 255, self.a), fraction)
+
+    def scale_rgb(self, factor: float) -> Color:
+        """Multiply the sRGB channels, clamping them to 0..255 and preserving alpha."""
+        factor = _finite(factor, "RGB scale")
+        return Color(
+            round(max(0.0, min(255.0, self.r * factor))),
+            round(max(0.0, min(255.0, self.g * factor))),
+            round(max(0.0, min(255.0, self.b * factor))),
+            self.a,
+        )
 
     def to_u32(self) -> int:
         """Pack as 0xRRGGBBTT where TT is ASS transparency (0 = opaque, 255 = transparent)."""
@@ -205,23 +233,6 @@ class LengthExpr:
         return {"field": "Glyph.font_size", "steps": [["multiply", self.value]]}
 
 
-@dataclass(frozen=True, slots=True)
-class TimeExpr:
-    """Portable duration expression in seconds or multiples of the current note duration."""
-
-    value: float
-    unit: Literal["s", "beats"] = "s"
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "value", _finite(self.value, "time"))
-
-    def to_portable(self) -> float | dict[str, object]:
-        """Serialize to the native Rust portable_scene wire format."""
-        if self.unit == "s":
-            return self.value
-        return {"field": "Note.duration", "steps": [["multiply", self.value]]}
-
-
 def px(value: float) -> LengthExpr:
     """Express a length in script pixels."""
     return LengthExpr(value, "px")
@@ -230,16 +241,6 @@ def px(value: float) -> LengthExpr:
 def em(value: float) -> LengthExpr:
     """Express a length relative to the active font size."""
     return LengthExpr(value, "em")
-
-
-def seconds(value: float) -> TimeExpr:
-    """Express a duration in seconds."""
-    return TimeExpr(value, "s")
-
-
-def beats(value: float) -> TimeExpr:
-    """Multiply the current note duration by the given value."""
-    return TimeExpr(value, "beats")
 
 
 Curve = EasingName | Sequence[tuple[float, float]]

@@ -10,7 +10,7 @@ import warnings
 from collections.abc import Sequence
 from pathlib import Path
 from struct import pack, unpack_from
-from typing import cast
+from typing import Any, Literal, TypedDict, cast
 
 try:
     import orjson
@@ -42,6 +42,11 @@ _size = ctypes.c_size_t
 _size_p = ctypes.POINTER(_size)
 _u32 = ctypes.c_uint32
 
+
+class _PortableFace(ctypes.Structure):
+    _fields_ = [("data", _ptr), ("length", _size), ("index", _u32)]
+
+
 _lib.kara_free_bytes.argtypes = [_ptr, _size]
 _lib.kara_free_bytes.restype = None
 
@@ -70,16 +75,12 @@ _lib.kara_system_primary_face.argtypes = [
 ]
 _lib.kara_system_primary_face.restype = _ptr
 
-_lib.kara_system_fallbacks.argtypes = [
-    ctypes.c_char_p,
-    _size,
-    _u32,
-    _u32,
-    ctypes.POINTER(_u32),
-    _size,
-    _size_p,
-]
-_lib.kara_system_fallbacks.restype = _ptr
+_lib.kara_portable_fonts.argtypes = [ctypes.c_char_p, _size, _size, _size_p, ctypes.POINTER(_ptr)]
+_lib.kara_portable_fonts.restype = _ptr
+_lib.kara_portable_font_views.argtypes = [_ptr, _size_p]
+_lib.kara_portable_font_views.restype = ctypes.POINTER(_PortableFace)
+_lib.kara_free_portable_fonts.argtypes = [_ptr]
+_lib.kara_free_portable_fonts.restype = None
 
 _lib.kara_document.argtypes = [ctypes.c_char_p, _size, _size_p]
 _lib.kara_document.restype = _ptr
@@ -126,14 +127,16 @@ _lib.kara_compile_prepared.restype = _ptr
 _lib.kara_free_scene.argtypes = [_ptr]
 _lib.kara_free_scene.restype = None
 
-_lib.kara_layout_tracks.argtypes = [
+_lib.kara_layout_scene.argtypes = [
     ctypes.c_char_p,
     _size,
     _size_p,
     ctypes.POINTER(_ptr),
     _size,
+    ctypes.c_char_p,
+    _size,
 ]
-_lib.kara_layout_tracks.restype = _ptr
+_lib.kara_layout_scene.restype = _ptr
 
 _lib.kara_translate.argtypes = [ctypes.c_char_p, _size, _size_p]
 _lib.kara_translate.restype = _ptr
@@ -156,7 +159,7 @@ def _take_bytes(ptr: int | None, length: int) -> bytes:
         if status == 0:
             return ctypes.string_at(body, size)
         if status == 2 and size >= 4:
-            (warning_size,) = unpack_from("<I", ctypes.string_at(body + size - 4, 4))
+            warning_size = int.from_bytes(ctypes.string_at(body + size - 4, 4), "little")
             payload_size = size - 4 - warning_size
             if payload_size >= 0:
                 warning = ctypes.string_at(body + payload_size, warning_size).decode("utf-8")
@@ -292,25 +295,75 @@ def system_face_bytes(
     return Path(path_str).read_bytes(), int(index), path_str
 
 
-def system_fallbacks(
-    family: str,
-    codepoints: Sequence[int],
-    *,
-    bold: bool = False,
-    italic: bool = False,
-) -> list[int]:
-    """Return per-codepoint selector codepoints (0 = covered by primary face)."""
-    if not codepoints:
-        return []
-    raw = family.encode("utf-8")
-    arr = (_u32 * len(codepoints))(*codepoints)
-    out = _size(0)
-    ptr = _lib.kara_system_fallbacks(
-        raw, len(raw), int(bold), int(italic), arr, len(codepoints), ctypes.byref(out)
+class _ShapeFontBinding(TypedDict):
+    kind: Literal["shape"]
+    index: int
+    fonts: list[int]
+
+
+class _TextFontBinding(TypedDict):
+    kind: Literal["text"]
+    indices: list[int]
+    fonts: list[int]
+
+
+class _TrackFontBinding(TypedDict):
+    kind: Literal["track"]
+    indices: list[int]
+    fonts: list[int] | None
+    ruby: list[int]
+
+
+def _apply_font_bindings(
+    scene: dict[str, object],
+    bindings: list[_ShapeFontBinding | _TextFontBinding | _TrackFontBinding],
+) -> None:
+    for binding in bindings:
+        if binding["kind"] == "shape":
+            definitions = cast(dict[str, Any], scene["definitions"])
+            definitions["shapes"][binding["index"]]["fonts"] = binding["fonts"]
+            continue
+        draws = cast(list[dict[str, Any]], scene["draws"])
+        *groups, leaf = binding["indices"]
+        for index in groups:
+            draws = draws[index]["group"]["draws"]
+        draw = draws[leaf]
+        if binding["kind"] == "text":
+            shape = draw["text"] if "text" in draw else draw["path"]
+            shape["fonts"] = binding["fonts"]
+        else:
+            track = draw["track"]
+            if binding["fonts"] is not None:
+                track["fonts"] = binding["fonts"]
+            if binding["ruby"]:
+                track["rubyFonts"] = binding["ruby"]
+
+
+def portable_fonts(payload: bytes, caller_count: int) -> tuple[dict[str, object], list[tuple[bytes, int]]]:
+    """Resolve the scene using the native font resolver and return its font resources."""
+    size, handle = _size(0), _ptr()
+    ptr = _lib.kara_portable_fonts(
+        payload, len(payload), caller_count, ctypes.byref(size), ctypes.byref(handle),
     )
-    buf = _take_bytes(ptr, out.value)
-    count = len(codepoints)
-    return list(unpack_from(f"<{count}I", buf, 0))
+    try:
+        bindings = cast(
+            list[_ShapeFontBinding | _TextFontBinding | _TrackFontBinding],
+            _loads(_take_bytes(ptr, size.value)),
+        )
+        if not handle.value:
+            raise RuntimeError("native core returned a null font handle")
+        count = _size(0)
+        views = _lib.kara_portable_font_views(handle, ctypes.byref(count))
+        fonts = [
+            (ctypes.string_at(face.data, face.length), int(face.index))
+            for face in views[:count.value]
+        ]
+    finally:
+        if handle.value:
+            _lib.kara_free_portable_fonts(handle)
+    resolved = cast(dict[str, object], _loads(payload))
+    _apply_font_bindings(resolved, bindings)
+    return resolved, fonts
 
 
 def parse_ass_document(text: str) -> dict[str, object]:
@@ -345,11 +398,15 @@ def write_draws(payload: bytes, faces: Sequence[FontFace], fd: int) -> None:
     _take_bytes(ptr, out.value)
 
 
-def layout_tracks(payload: bytes, faces: Sequence[FontFace] = ()) -> dict[str, object]:
-    """Measure and lay out one or more lyric tracks in Rust."""
+def layout_scene(
+    payload: bytes, faces: Sequence[FontFace] = (), *, request: bytes = b"",
+) -> dict[str, object]:
+    """Inspect the same lyric schedule used by the scene compiler."""
     arr, count = _face_array(faces)
     out = _size(0)
-    ptr = _lib.kara_layout_tracks(payload, len(payload), ctypes.byref(out), arr, count)
+    ptr = _lib.kara_layout_scene(
+        payload, len(payload), ctypes.byref(out), arr, count, request, len(request),
+    )
     return cast(dict[str, object], _loads(_take_bytes(ptr, out.value)))
 
 

@@ -1,4 +1,4 @@
-include native/core/Cargo.toml native/Cargo.toml native/Cargo.lock native/core/wrapper.mjs native/core/test.mjs
+include native/core/Cargo.toml native/core/build.rs native/Cargo.toml native/Cargo.lock native/core/wrapper.mjs native/core/test.mjs
 recursive-include native/core/src *.rs *.glsl
 recursive-include native/core/shaders *.wgsl *.glsl
 include native/font-geometry/Cargo.toml

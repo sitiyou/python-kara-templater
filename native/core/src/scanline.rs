@@ -3,7 +3,7 @@
 pub(crate) mod paint;
 pub(crate) mod row;
 pub(crate) mod strips;
-use super::timeline::seconds;
+use super::timeline::{seconds, Rate};
 
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -15,16 +15,21 @@ struct Pulse {
 }
 
 enum Shape {
-    Linear { peak_at: f64, peak: f64 },
+    Scale { peak_at: f64, peak: f64, rate: Rate },
     Zoom { note: f64, exponent: f64 },
 }
 
 impl Pulse {
     fn read([kind, start, duration, peak_time, a, b]: [f64; 6]) -> Result<Self> {
         let shape = match kind {
-            0. if a > 0. && a < 1. && b > 0. => Shape::Linear {
+            0. | 2. if a > 0. && a < 1. && b > 0. => Shape::Scale {
                 peak_at: a,
                 peak: b,
+                rate: if kind == 0. {
+                    Rate::Linear
+                } else {
+                    Rate::Smooth
+                },
             },
             1. if a > 0. && b >= 1. => Shape::Zoom {
                 note: a,
@@ -50,13 +55,17 @@ impl Pulse {
             0.
         };
         let scale = match self.shape {
-            Shape::Linear { peak_at, peak } => {
+            Shape::Scale {
+                peak_at,
+                peak,
+                rate,
+            } => {
                 let weight = if p <= peak_at {
                     p / peak_at
                 } else {
                     (1. - p) / (1. - peak_at)
                 };
-                1. + (peak - 1.) * weight
+                1. + (peak - 1.) * rate.at(weight)
             }
             Shape::Zoom { note, exponent } => {
                 let time = p * self.duration;

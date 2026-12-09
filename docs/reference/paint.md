@@ -145,6 +145,9 @@ PaintInput(
 Apply registered ShaderPaint using seconds relative to the draw's start.
 
 If both `duration` and `end` are omitted, the clip runs to the draw's end.
+On a lyric wipe, `wipe_mix` sets the waiting-side strength; it increases
+through the feather to full strength on the sung side. `None` applies the
+material at full strength throughout its time window.
 
 ```python
 MaterialClip(
@@ -154,6 +157,7 @@ MaterialClip(
     end: float | None = None,
     arguments: tuple[MaterialArg, ...] = (),
     target: Literal['fill', 'outline', 'shadow', 'all'] = 'fill',
+    wipe_mix: float | None = None,
 )
 ```
 

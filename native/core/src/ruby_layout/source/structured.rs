@@ -1,8 +1,9 @@
 //! Full-precision body units and independent reading strings supplied by a template.
 use super::{measure, EventLayout, Font, Projected, Request};
 use crate::lyrics;
+use crate::source_records::select::{Metadata, MidiChannel};
 use serde::Deserialize;
-use serde_json::json;
+use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 pub(crate) struct Song {
@@ -15,6 +16,7 @@ fn default_style() -> String {
     "Default".into()
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Line {
     #[serde(default = "default_style")]
     pub style: String,
@@ -25,10 +27,9 @@ pub(crate) struct Line {
     pub id: String,
     pub display: [f64; 2],
     pub chapter: Option<String>,
+    midi_channel: Option<MidiChannel>,
     text: String,
     units: Vec<Unit>,
-    #[serde(default)]
-    cues: Vec<Cue>,
 }
 #[derive(Deserialize)]
 struct Unit {
@@ -39,11 +40,15 @@ struct Unit {
     segments: Vec<Segment>,
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Segment {
     time: [f64; 2],
     reading: Option<String>,
     #[serde(default)]
     mode: Mode,
+    color_channel: Option<u8>,
+    #[serde(rename = "midiChannel")]
+    _midi_channel: Option<MidiChannel>,
 }
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -54,7 +59,7 @@ enum Mode {
     Spill,
 }
 impl Mode {
-    fn name(self) -> &'static str {
+    fn name(&self) -> &'static str {
         match self {
             Self::Join => "join",
             Self::Break => "break",
@@ -62,18 +67,29 @@ impl Mode {
         }
     }
 }
-#[derive(Deserialize)]
-struct Cue {
-    id: String,
-    preset: String,
-    #[serde(default)]
-    offset: usize,
-    placement: Option<String>,
-}
-
 impl Line {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn append_font_text(&self, text: &mut String) {
+        text.push_str(&self.text);
+        for reading in self.units.iter().flat_map(|unit| &unit.segments)
+            .filter_map(|segment| segment.reading.as_deref()) {
+            text.push_str(reading);
+        }
+    }
+
+    pub(crate) fn metadata(&self) -> Metadata<'_> {
+        Metadata {
+            id: &self.id,
+            style: &self.style,
+            actor: &self.actor,
+            effect: &self.effect,
+            chapter: self.chapter.as_deref(),
+            midi_channel: self.midi_channel,
+        }
+    }
+
     pub(crate) fn layout(
-        self,
+        &self,
         options: &Request,
         fonts: &[&Font],
         reading_fonts: &[&Font],
@@ -84,13 +100,14 @@ impl Line {
         let mut projection = lyrics::Body {
             size,
             slices: vec![[0, size, 0, size]],
-            ..Default::default()
+            units: Vec::new(),
         };
         let mut labels = Vec::new();
         let mut repeat = Vec::new();
+        let mut color_channels = BTreeMap::new();
         let mut index = 0;
         let mut cursor = 0;
-        for unit in self.units {
+        for unit in &self.units {
             let [first, stop] = unit.range;
             if cursor != first || first > stop || stop > size {
                 return Err("structured lyric units must partition the body in code points".into());
@@ -98,7 +115,7 @@ impl Line {
             cursor = stop;
             let mut spans = Vec::new();
             let mut readings = Vec::new();
-            for segment in unit.segments {
+            for segment in &unit.segments {
                 let [start, end] = segment.time;
                 if start < 0. || end < start {
                     return Err("invalid structured lyric timing".into());
@@ -108,7 +125,10 @@ impl Line {
                     .as_ref()
                     .map(|r| (0, r.chars().count(), segment.mode.name()));
                 spans.push(((index, first, stop, start, end), ruby));
-                readings.push(segment.reading);
+                if let Some(channel) = segment.color_channel {
+                    color_channels.insert(index, channel);
+                }
+                readings.push(segment.reading.clone());
                 index += 1;
             }
             projection.units.push((first, stop, spans));
@@ -118,32 +138,16 @@ impl Line {
         if cursor != size {
             return Err("structured lyric units must cover the body".into());
         }
-        let mut cues = Vec::new();
-        for cue in self.cues {
-            let placement = cue.placement.as_deref().unwrap_or("inline");
-            if cue.id.is_empty()
-                || cue.preset.is_empty()
-                || cue.offset > size
-                || !matches!(placement, "inline" | "independent")
-                || [&cue.id, &cue.preset]
-                    .iter()
-                    .any(|v| v.contains(['{', '}', '\\', '\r', '\n']))
-            {
-                return Err("invalid structured lyric cue".into());
-            }
-            cues.push(json!([cue.id, cue.preset, cue.offset, placement]));
-            projection.cues.push(cue.offset);
-        }
         measure(
             request,
             fonts,
             reading_fonts,
             Projected {
-                body_text: self.text,
+                body_text: self.text.clone(),
                 readings: labels,
                 projection,
                 repeat,
-                cues: json!(cues),
+                color_channels,
             },
         )
     }

@@ -23,11 +23,14 @@ fn one_second() -> f64 {
 }
 
 #[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Clock {
     #[serde(default = "three_steps")]
     steps: usize,
     #[serde(default = "one_second")]
     step_duration_hint: f64,
+    #[serde(default)]
+    end_offset: f64,
 }
 
 struct ClockPlan {
@@ -46,6 +49,10 @@ impl Clock {
         let hint = self.step_duration_hint;
         if count == 0 || !hint.is_finite() || hint <= 0. {
             return Err("cue steps and step_duration_hint must be positive");
+        }
+        let trigger = trigger + self.end_offset;
+        if !trigger.is_finite() {
+            return Err("cue end time must be finite");
         }
         let step = if let Some(bpm) = bpm {
             if !bpm.is_finite() || bpm <= 0. {

@@ -6,6 +6,7 @@ libplacebo Hooks.
 | Area | Source | Responsibility |
 | --- | --- | --- |
 | Python authoring | [`kara_templater/`](../../kara_templater/) | `Document` reads ASS or holds structured lyrics. `Track` configures lyric layout and effects. `Scene` collects tracks, draws, groups, paths, and WGSL programs, then calls the Rust compiler through `_core.py`. |
+| Portable compilation | [`compiler.py`](../../kara_templater/compiler.py) | Compile serialized scenes and retain native data for windowed exports. The public package loads authoring and measurement types when a caller requests them. |
 | Layout and scene compiler | [`native/core/`](../../native/core/) | Parse timed lyrics, shape and place body text and ruby, coordinate track handoffs, and expand scenes into compiled draw records. Start at `src/portable_scene.rs` and `src/portable_scene/`. |
 | Font handling | [`native/core/src/font/`](../../native/core/src/font/) and [`native/font-geometry/`](../../native/font-geometry/) | Shape and rasterize OpenType faces. Desktop system font discovery uses `fontdb`. WebAssembly uses supplied font bytes and collection indices. |
 | WGSL | [`native/wgsl/`](../../native/wgsl/) | Validate WGSL and translate custom paint and motion to GLSL via Naga. |
@@ -16,3 +17,17 @@ Use `Scene.layout()` for Rust-measured coordinates and display windows during
 authoring. Use `Scene.prepare()` to retain compiled scene data across export
 windows and `Scene.export_portable()` to resolve desktop fonts for WebAssembly.
 See the [scene reference](../reference/scenes.md) for the API.
+
+Layout inspection and Hook compilation use the same handoff scheduler. It
+projects fixed group placements to the canvas and fits track display windows
+within group lifetimes. Tracks in spatially animated groups and tracks declared
+as overlays keep their internal row schedules and may overlap other tracks.
+Row morphs are drawn in their scheduled windows without reserving cross-track space.
+
+Tracks that share the same `Document` write one entry to the scene's
+`lyricSources` array. Each track references it by index with `sourceRef` and
+keeps its own selection, paint, timing, and layout settings. The compiler
+decodes shared sources once and borrows their lyrics during track preparation.
+The desktop compiler and `Scene.export_portable()` both resolve font stacks
+from this source model. The portable bundle carries the resulting face bytes
+and indices for WebAssembly.

@@ -15,6 +15,31 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
 
 
+def test_portable_compilation_loads_only_the_compiler_in_a_fresh_process():
+    run = subprocess.run(
+        [sys.executable, "-c", """
+import sys
+from typing import get_type_hints
+
+from kara_templater import compile_hook
+
+scene = {"schemaVersion": 1, "width": 64, "height": 36, "draws": [
+    {"first": 0, "stop": 1, "path": {"rectangle": [20, 20]}},
+]}
+assert b"//!HOOK MAIN" in compile_hook(scene)
+for module in ("scene", "track", "cues", "layout"):
+    assert f"kara_templater.{module}" not in sys.modules
+
+from kara_templater import LayoutReport, Scene, WipeCue
+
+assert get_type_hints(Scene.layout)["return"] is LayoutReport
+assert WipeCue().to_portable()["type"] == "wipe"
+"""],
+        capture_output=True, text=True, check=False,
+    )
+    assert run.returncode == 0, run.stderr
+
+
 def test_default_lyric_sizes_ignore_ass_styles():
     song = Document.load(EXAMPLES / "multi_reading.ass")
     implicit = Scene(width=song.width, height=song.height).add(Track(source=song))

@@ -58,7 +58,9 @@ fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {
 
 默认的 `clock="syllable"` 从各个演唱单元的起音开始，注音沿用各自字形的时间。设为 `clock="span"` 时，整个选区共用从首个单元起音到末个单元收音的时钟。材质偏移和运动关键帧都以这个起点为零，以秒为单位。省略材质时长时，进度在收音达到 1，此后保持到字形离场；显式指定时长则在结束时恢复原轨道着色。
 
-直线或带状切片可用 `FragmentClip`，法向量使用字形局部坐标。渲染器保留投影落在 `[minimum, maximum)` 内的像素，其余像素在计算字形覆盖率前跳过。任一端留空表示该侧不限。仅用几何裁剪时传 `mask=None`。也可叠加已注册的 `MaterialClip` 做自定义光影，或者用它定义完整切片。该材质须设 `target="all"`，从零开始并省略时长。碎片从效果起点接替所选字形，带上描边与阴影，运动与已有动画叠加。同一字形只接受一组碎片。
+用 `MaterialClip("wash", wipe_mix=0)` 让材质随轨道扫色显现。设为 `0.4` 时，待唱侧先应用 40% 的材质强度，再沿已有的羽化过渡到完全应用。覆在字形上的半透明扫线以待唱底色绘制，因此使用待唱侧的材质强度。效果仍按自己的时钟起动。绘制项没有扫色时，材质按完全强度应用。
+
+直线或带状切片可用 `FragmentClip`，法向量使用字形局部坐标。渲染器保留投影落在 `[minimum, maximum)` 内的像素，其余像素在计算字形覆盖率前跳过。任一端留空表示该侧不限。仅用几何裁剪时传 `mask=None`。也可叠加已注册的 `MaterialClip` 做自定义光影，或者用它定义完整切片。该材质须设 `target="all"`，从零开始并省略时长和 `wipe_mix`。碎片从效果起点接替所选字形，带上描边与阴影，运动与已有动画叠加。同一字形只接受一组碎片。
 
 下面在局部坐标 `x = 16` 处切成两片，将结果传给 `Track.effects`。
 
@@ -86,7 +88,7 @@ shatter = LyricEffect(LyricSpan.text("verse-1", "water"), fragments=(left, right
 `sample_keyframes(fn, start, end)` 生成声明式动画。
 
 可用 `scene.layout()` 基于实测的歌词排版摆放装饰。[WGSL 示例](../../../examples/wgsl_material.py)
-使用每行的 `position` 和 `display` 区间，确定矢量装饰的位置和显示时段。
+使用每行的 `origin` 和 `display` 区间，确定矢量装饰的位置和显示时段。
 
 ## 在 WebAssembly 中编译同一场景
 

@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import KW_ONLY, dataclass, replace
 from typing import Literal
 
+import kara_templater
+
 from .ass import Document, LyricSource, SourceFilter
+from .cues import LyricCue
 from .motion import Motion, TransitionPreset
 from .paint import Brush, Glow, Gradient, MaterialClip, SecondaryOutline
+from .particles import ParticlePreset
+from .path import VectorPath
 from .types import DEFAULT_LYRIC_SIZE, Color, FontSpec, LengthExpr, Rect, Vec2
+
+Alignment = Literal["left", "center", "right"]
+Anchor = Literal["top", "center", "bottom"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +75,18 @@ class SwitchHighlight:
 
 
 @dataclass(frozen=True, slots=True)
+class ScalePulse:
+    """Scale a lyric glyph around its center within its sung interval."""
+
+    peak: float = 1.1
+    peak_at: float = 0.5
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize the peak scale and its fractional position within the note."""
+        return {"peak": self.peak, "peakAt": self.peak_at}
+
+
+@dataclass(frozen=True, slots=True)
 class WipeHighlight:
     """Continuous karaoke wipe highlight with optional feather, tilt, scanline, and pulse."""
 
@@ -78,18 +98,19 @@ class WipeHighlight:
     ruby_feather: float | LengthExpr | None = None
     angle: float | None = None
     reverse: bool | None = None
-    reading_units: bool = False
+    pacing: Literal["continuous", "notes", "readings"] = "continuous"
     edge_duration: float = 0.02
-    pulse: Literal["utopia", "zoom"] | None = None
+    pulse: Literal["utopia", "zoom"] | ScalePulse | None = None
     curve_level: int = 1
     scanline: Scanline | None = None
+    front_color: Color | None = None
 
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust portable_scene wipe wire format."""
         out: dict[str, object] = {
             "type": "wipe",
             "color": self.color.to_u32(),
-            "readingUnits": self.reading_units,
+            "pacing": self.pacing,
             "edgeDuration": self.edge_duration,
             "curveLevel": self.curve_level,
         }
@@ -114,9 +135,11 @@ class WipeHighlight:
         if self.reverse is not None:
             out["reverse"] = self.reverse
         if self.pulse is not None:
-            out["pulse"] = self.pulse
+            out["pulse"] = self.pulse.to_portable() if isinstance(self.pulse, ScalePulse) else self.pulse
         if self.scanline is not None:
             out["scanline"] = self.scanline.to_portable()
+        if self.front_color is not None:
+            out["frontColor"] = self.front_color.to_u32()
         return out
 
 
@@ -149,7 +172,7 @@ class LyricSpan:
         return replace(self, reading=phrase, reading_occurrence=occurrence)
 
     def to_portable(self) -> dict[str, object]:
-        return {
+        optional = {
             "line": self.line,
             "chapter": self.chapter,
             "phrase": self.phrase,
@@ -157,7 +180,10 @@ class LyricSpan:
             "bounds": self.bounds,
             "reading": self.reading,
             "readingOccurrence": self.reading_occurrence,
+        }
+        return {
             "boundary": self.boundary,
+            **{key: value for key, value in optional.items() if value is not None},
         }
 
     @classmethod
@@ -174,6 +200,26 @@ class LyricSpan:
 
 
 @dataclass(frozen=True, slots=True)
+class LyricWipe:
+    """Sweep a selected phrase with its own scene time and paint channel."""
+
+    span: LyricSpan
+    start: float
+    end: float
+    color: Color
+    target: Literal["fill", "outline"] = "fill"
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize an independent lyric sweep."""
+        return {
+            "span": self.span.to_portable(),
+            "time": [self.start, self.end],
+            "color": self.color.to_u32(),
+            "target": self.target,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class FragmentClip:
     """Keep the half-open interval of a glyph's local projection onto a normal."""
 
@@ -184,12 +230,15 @@ class FragmentClip:
 
     def to_portable(self) -> dict[str, object]:
         """Encode the local dot-product clip for a lyric fragment."""
-        return {
+        out: dict[str, object] = {
             "normal": [self.normal.x, self.normal.y],
             "origin": [self.origin.x, self.origin.y],
-            "minimum": self.minimum,
-            "maximum": self.maximum,
         }
+        if self.minimum is not None:
+            out["minimum"] = self.minimum
+        if self.maximum is not None:
+            out["maximum"] = self.maximum
+        return out
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,10 +283,12 @@ class LyricEffect:
             "clock": self.clock,
             "clockOffset": self.clock_offset,
             "target": self.target,
-            "relativeTo": self.relative_to.to_portable() if self.relative_to else None,
-            "binding": self.binding,
             "mode": self.mode,
         }
+        if self.relative_to is not None:
+            out["relativeTo"] = self.relative_to.to_portable()
+        if self.binding is not None:
+            out["binding"] = self.binding
         if self.sung_fill is not None:
             out["sungFill"] = self.sung_fill.to_u32()
         if self.sung_outline is not None:
@@ -266,31 +317,157 @@ class LyricReplacement:
     offset: float = 0.0
     duration: float | None = None
     layout: Literal["slot", "reflow"] = "slot"
+    reflow_duration: float = 0.0
     relative_to: LyricSpan | None = None
     motion: Motion | None = None
     brush: Brush | None = None
+    materials: tuple[MaterialClip, ...] = ()
 
     def to_portable(self) -> dict[str, object]:
-        return {
+        out: dict[str, object] = {
             "span": self.span.to_portable(),
             "text": self.text,
             "at": self.at,
-            "relativeTo": self.relative_to.to_portable() if self.relative_to else None,
             "offset": self.offset,
-            "duration": self.duration,
             "layout": self.layout,
-            "motion": self.motion.to_portable() if self.motion else None,
-            "brush": {**self.brush.to_portable(), "opacity": self.brush.opacity}
-            if self.brush
-            else None,
+            "reflowDuration": self.reflow_duration,
+            "materials": [clip.to_portable() for clip in self.materials],
+        }
+        if self.relative_to is not None:
+            out["relativeTo"] = self.relative_to.to_portable()
+        if self.duration is not None:
+            out["duration"] = self.duration
+        if self.motion is not None:
+            out["motion"] = self.motion.to_portable()
+        if self.brush is not None:
+            out["brush"] = {**self.brush.to_portable(), "opacity": self.brush.opacity}
+        return out
+
+
+@dataclass(frozen=True, slots=True)
+class TrackRow:
+    """Override a line's slot or alignment, or start a new row section."""
+
+    row: int | None = None
+    align: Alignment | None = None
+    offset: Vec2 = Vec2()
+    start_section: bool = False
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize a placement that stays in the track's rows."""
+        out: dict[str, object] = {"kind": "row", "offset": self.offset.to_list()}
+        if self.row is not None:
+            out["row"] = self.row
+        if self.align is not None:
+            out["align"] = self.align
+        if self.start_section:
+            out["startSection"] = True
+        return out
+
+
+@dataclass(frozen=True, slots=True)
+class SoloLine:
+    """Place a single lyric independently, centered in its region by default."""
+
+    anchor: Anchor = "center"
+    align: Alignment = "center"
+    region: Rect | None = None
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize a placement that leaves the track's row cycle untouched."""
+        out: dict[str, object] = {"kind": "solo", "anchor": self.anchor, "align": self.align}
+        if self.region is not None:
+            out["region"] = self.region.to_list()
+        return out
+
+
+@dataclass(frozen=True, slots=True)
+class RowContinuity:
+    """Join handoffs within a section and hold its remaining rows through the close."""
+
+    chapters: tuple[str, ...] | None = None
+    hold_unpaired_rows: bool = True
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize the selected chapters and closing-row policy."""
+        out: dict[str, object] = {}
+        if self.chapters is not None:
+            out["chapters"] = list(self.chapters)
+        if not self.hold_unpaired_rows:
+            out["holdUnpairedRows"] = False
+        return out
+
+
+@dataclass(frozen=True, slots=True)
+class RowFit:
+    """Balance alternating pairs horizontally and fit their clearance to visible neighbors."""
+
+    balance: bool = True
+    clearance: float | LengthExpr | None = None
+
+    def to_portable(self) -> dict[str, object]:
+        """Request a fit based on the measured two-row layout."""
+        out: dict[str, object] = {}
+        if not self.balance:
+            out["balance"] = False
+        if self.clearance is not None:
+            out["clearance"] = (
+                self.clearance.to_portable()
+                if isinstance(self.clearance, LengthExpr)
+                else self.clearance
+            )
+        return out
+
+
+@dataclass(frozen=True, slots=True)
+class ChannelStyle:
+    """Override the sung paint for a lyric color channel."""
+
+    sung_fill: Color | None = None
+    sung_outline: Color | None = None
+    ruby_sung_fill: Color | None = None
+    ruby_sung_outline: Color | None = None
+
+    def to_portable(self) -> dict[str, int]:
+        """Serialize the paint fields explicitly set for this channel."""
+        return {
+            field: color.to_u32()
+            for field, color in (
+                ("sungFill", self.sung_fill),
+                ("sungOutline", self.sung_outline),
+                ("rubySungFill", self.ruby_sung_fill),
+                ("rubySungOutline", self.ruby_sung_outline),
+            )
+            if color is not None
         }
 
 
 @dataclass(frozen=True, slots=True)
-class Track:
-    """Vocal lyric track. The body em defaults to 72 canvas pixels and the ruby em to half the body size."""
+class LyricSymbol:
+    """Draw a vector glyph in place of a timed lyric character."""
 
-    source: Document | Sequence[LyricSource] | str | Mapping[str, object]
+    path: VectorPath
+    advance: float = 1.0
+    size: float | None = None
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize the glyph, with its path and advance in em units."""
+        out: dict[str, object] = {"path": self.path.to_portable(), "advance": self.advance}
+        if self.size is not None:
+            out["size"] = self.size
+        return out
+
+
+@dataclass(frozen=True, slots=True)
+class Track:
+    """Vocal lyric track with an optional scene-unique ID.
+
+    The body em defaults to 72 canvas pixels and the ruby em to half the body size.
+    Pass all options after the lyric source by keyword.
+    """
+
+    source: Document | Sequence[LyricSource] | str
+    _: KW_ONLY
     size: float = DEFAULT_LYRIC_SIZE
     font: str | FontSpec | None = None
     ruby_font: str | FontSpec | None = None
@@ -305,8 +482,8 @@ class Track:
     vertical: bool = False
     right_to_left: bool = False
     palt: bool = False
-    rows: int | None = None
-    anchor: Literal["top", "center", "bottom"] = "bottom"
+    rows: int = 2
+    anchor: Anchor = "bottom"
     region: Rect | None = None
     lane_gap: float = 0.30
     preview: float = 5.0
@@ -332,32 +509,62 @@ class Track:
     bpm: float | None = None
     fonts: tuple[int, ...] | None = None
     ruby_fonts: tuple[int, ...] = ()
-    include_targets: bool = False
-    cues: Mapping[str, Mapping[str, object]] | None = None
-    particles: Mapping[str, object] | None = None
-    section_gap: float = 4.0
+    cues: Mapping[str, kara_templater.CuePreset] | None = None
+    chapter_cue: kara_templater.ChapterCue | None = None
+    particles: ParticlePreset | None = None
     effects: tuple[LyricEffect, ...] = ()
     replacements: tuple[LyricReplacement, ...] = ()
-    row_policy: Literal["pages", "strict", "available"] = "pages"
-    row_alignment: Literal["left", "center", "right", "alternating"] | None = None
-    row_gap: float | None = None
+    wipes: tuple[LyricWipe, ...] = ()
+    channel_styles: Mapping[int, ChannelStyle] | None = None
+    align: Alignment | None = None
+    row_step: float | None = None
+    row_reference: Literal["baseline", "top"] = "baseline"
+    row_offsets: Mapping[int, Vec2] | None = None
+    reset_on_chapter: bool = True
+    center_unpaired_last_line: bool = True
+    line_placements: Mapping[str, TrackRow | SoloLine] | None = None
+    row_continuity: RowContinuity | None = None
+    row_fit: RowFit | None = None
     ruby_gap: float | None = None
     reserved_border: float | None = None
-    row_offsets: tuple[Vec2, ...] = ()
-    bottom_align_rows: bool = False
+    space_width_percent: int | None = None
+    min_outline_gap: float | None = None
+    symbols: Mapping[str, LyricSymbol] | None = None
+    stroke_flash: bool = False
+    id: str | None = None
+    layout_role: Literal["vocal", "overlay"] = "vocal"
+    line_cues: Mapping[str, tuple[LyricCue, ...]] | None = None
+
+    def __post_init__(self) -> None:
+        if self.id is not None and (not isinstance(self.id, str) or not self.id.strip()):
+            raise ValueError("track ID must be a nonblank string")
+        if self.layout_role not in ("vocal", "overlay"):
+            raise ValueError("track layout_role must be vocal or overlay")
+
+    def with_line_placement(
+        self,
+        lines: str | Sequence[str],
+        placement: TrackRow | SoloLine,
+    ) -> Track:
+        """Replace the placement override for one or more source line IDs."""
+        ids = (lines,) if isinstance(lines, str) else lines
+        if not ids or not all(ids):
+            raise ValueError("line placement requires source line IDs")
+        return replace(self, line_placements={**(self.line_placements or {}), **dict.fromkeys(ids, placement)})
 
     def to_portable(
         self, *, width: int = 1920, height: int = 1080
     ) -> dict[str, object]:
         """Serialize to the native Rust portable_scene wire format."""
+        return self._portable_layer({"source": self._portable_source(width, height)})
+
+    def _portable_source(self, width: int, height: int) -> object:
         src: object
         if isinstance(self.source, Document):
             src = self.source.to_portable()
         elif isinstance(self.source, str):
             src = self.source
-        elif isinstance(self.source, Mapping):
-            src = dict(self.source)
-        else:
+        elif isinstance(self.source, Sequence):
             src_dict: dict[str, object] = {
                 "width": width,
                 "height": height,
@@ -366,6 +573,11 @@ class Track:
             if self.bpm is not None:
                 src_dict["bpm"] = self.bpm
             src = src_dict
+        else:
+            raise TypeError(f"Unsupported lyric source {type(self.source).__name__}")
+        return src
+
+    def _portable_layer(self, source: Mapping[str, object]) -> dict[str, object]:
         layout: dict[str, object] = {
             "size": self.size,
             "border": self.border,
@@ -392,26 +604,38 @@ class Track:
             "anchor": self.anchor,
             "laneGap": self.lane_gap,
             "preview": self.preview,
-            "includeTargets": self.include_targets,
         }
         if self.ruby_gap is not None:
             layout["rubyGap"] = self.ruby_gap
+        if self.space_width_percent is not None:
+            layout["spaceWidthPercent"] = self.space_width_percent
+        if self.min_outline_gap is not None:
+            layout["minOutlineGap"] = self.min_outline_gap
         if self.reserved_border is not None:
             layout["reservedBorder"] = self.reserved_border
-        if self.row_policy != "pages":
-            track_opts["policy"] = self.row_policy
-        if self.bottom_align_rows:
-            track_opts["bottomAlignRows"] = True
+        if self.symbols:
+            layout["guideSymbols"] = {key: symbol.to_portable() for key, symbol in self.symbols.items()}
+        if self.align is not None:
+            track_opts["align"] = self.align
+        if self.row_step is not None:
+            track_opts["rowStep"] = self.row_step
+        if self.row_reference != "baseline":
+            track_opts["rowReference"] = self.row_reference
         if self.row_offsets:
-            track_opts["offsets"] = [offset.to_list() for offset in self.row_offsets]
-        if self.row_alignment is not None:
-            track_opts["alignment"] = self.row_alignment
-        if self.row_gap is not None:
-            track_opts["gap"] = self.row_gap
-        if self.section_gap != 4.0:
-            track_opts["sectionGap"] = self.section_gap
-        if self.rows is not None:
-            track_opts["rows"] = self.rows
+            track_opts["rowOffsets"] = {str(row): offset.to_list() for row, offset in self.row_offsets.items()}
+        if not self.reset_on_chapter:
+            track_opts["resetOnChapter"] = False
+        if not self.center_unpaired_last_line:
+            track_opts["centerUnpairedLastLine"] = False
+        if self.line_placements:
+            track_opts["linePlacements"] = {
+                line: placement.to_portable() for line, placement in self.line_placements.items()
+            }
+        if self.row_continuity is not None:
+            track_opts["rowContinuity"] = self.row_continuity.to_portable()
+        if self.row_fit is not None:
+            track_opts["rowFit"] = self.row_fit.to_portable()
+        track_opts["rows"] = self.rows
         if self.region is not None:
             track_opts["region"] = self.region.to_list()
         if self.tail is not None:
@@ -425,9 +649,15 @@ class Track:
         if self.bpm is not None:
             track_opts["bpm"] = self.bpm
         if self.cues:
-            track_opts["cues"] = {k: dict(v) for k, v in self.cues.items()}
+            track_opts["cues"] = {name: cue.to_portable() for name, cue in self.cues.items()}
+        if self.line_cues:
+            track_opts["lineCues"] = {
+                id: [marker.to_portable() for marker in markers] for id, markers in self.line_cues.items()
+            }
+        if self.chapter_cue is not None:
+            track_opts["chapterCue"] = self.chapter_cue.to_portable()
         if self.particles:
-            track_opts["particles"] = dict(self.particles)
+            track_opts["particles"] = self.particles.to_portable()
         layout["track"] = track_opts
 
         output: dict[str, object] = {
@@ -454,6 +684,12 @@ class Track:
             output["replacements"] = [r.to_portable() for r in self.replacements]
         if self.effects:
             output["effects"] = [effect.to_portable() for effect in self.effects]
+        if self.wipes:
+            output["wipes"] = [wipe.to_portable() for wipe in self.wipes]
+        if self.channel_styles:
+            output["channelStyles"] = {
+                str(channel): style.to_portable() for channel, style in self.channel_styles.items()
+            }
         if self.glow is not None:
             output["glow"] = self.glow.to_portable()
         if self.after_glow is not None:
@@ -462,12 +698,18 @@ class Track:
             output["secondaryOutline"] = self.secondary_outline.to_portable()
         if self.after_secondary_outline is not None:
             output["afterSecondaryOutline"] = self.after_secondary_outline.to_portable()
+        if self.stroke_flash:
+            output["strokeFlash"] = True
 
         entry: dict[str, object] = {
-            "source": src,
+            **source,
             "layout": layout,
             "output": output,
         }
+        if self.id is not None:
+            entry["id"] = self.id
+        if self.layout_role == "overlay":
+            entry["layoutRole"] = "overlay"
         if self.fonts is not None:
             entry["fonts"] = list(self.fonts)
         if self.ruby_fonts:

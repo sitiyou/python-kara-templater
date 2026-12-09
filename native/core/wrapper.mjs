@@ -86,11 +86,15 @@ export async function loadCore(wasmBytes, {onWarning = message => console.warn(m
     if (count === 0) return fn(0, 0);
     const words = Math.max(1, Math.ceil((count * 4) / 8));
     const ptr = exports.kara_alloc(words);
-    const view = new DataView(memory.buffer);
-    for (let i = 0; i < count; i++) {
-      view.setUint32(ptr + i * 4, faces[i].handle, true);
-    }
     try {
+      const view = new DataView(memory.buffer);
+      for (let i = 0; i < count; i++) {
+        const face = faces[i];
+        if (!(face instanceof FontFace) || !face.handle) {
+          throw new Error("expected an open FontFace from this core");
+        }
+        view.setUint32(ptr + i * 4, face.handle, true);
+      }
       return fn(ptr, count);
     } finally {
       exports.kara_free(ptr, words);
@@ -111,8 +115,9 @@ export async function loadCore(wasmBytes, {onWarning = message => console.warn(m
   class PreparedScene {
     constructor(scene, faces = []) {
       const payload = allocBytes(packScenePayload(scene));
-      const handleSlot = exports.kara_alloc(1);
+      let handleSlot;
       try {
+        handleSlot = exports.kara_alloc(1);
         withFontTable(faces, (facesPtr, count) => {
           withOutLen((lenSlot) =>
             exports.kara_prepare_draws(payload.ptr, payload.len, lenSlot, facesPtr, count, handleSlot)
@@ -121,11 +126,12 @@ export async function loadCore(wasmBytes, {onWarning = message => console.warn(m
         this.handle = new DataView(memory.buffer).getUint32(handleSlot, true);
       } finally {
         freeBytes(payload);
-        exports.kara_free(handleSlot, 1);
+        if (handleSlot !== undefined) exports.kara_free(handleSlot, 1);
       }
     }
 
     compile(options = {}, resources = false) {
+      if (!this.handle) throw new Error("prepared scene is closed");
       const optBytes = allocBytes(encoder.encode(JSON.stringify(options)));
       try {
         return withOutLen((lenSlot) =>
@@ -171,37 +177,20 @@ export async function loadCore(wasmBytes, {onWarning = message => console.warn(m
         freeBytes(payload);
       }
     },
-    exportTrack(input, bodyFaces, rubyFaces = []) {
-      const jsonBytes = allocBytes(encoder.encode(JSON.stringify(input)));
-      const allFaces = [...bodyFaces, ...rubyFaces];
+  layoutScene(scene, faces = [], { includeSyllables = false } = {}) {
+      const payload = allocBytes(packScenePayload(scene));
+      let request;
       try {
-        return withFontTable(allFaces, (facesPtr, count) =>
-          withOutLen((lenSlot) =>
-            exports.kara_export_ass_track(
-              jsonBytes.ptr,
-              jsonBytes.len,
-              lenSlot,
-              facesPtr,
-              count,
-              bodyFaces.length
-            )
-          )
-        );
-      } finally {
-        freeBytes(jsonBytes);
-      }
-    },
-    layoutTracks(tracks, faces, { reconcile = true } = {}) {
-      const jsonBytes = allocBytes(encoder.encode(JSON.stringify({ tracks, reconcile })));
-      try {
+        if (includeSyllables) request = allocBytes(encoder.encode('{"type":"layout","syllables":true}'));
         const body = withFontTable(faces, (facesPtr, count) =>
           withOutLen((lenSlot) =>
-            exports.kara_layout_tracks(jsonBytes.ptr, jsonBytes.len, lenSlot, facesPtr, count)
+            exports.kara_layout_scene(payload.ptr, payload.len, lenSlot, facesPtr, count, request?.ptr ?? 0, request?.len ?? 0)
           )
         );
         return JSON.parse(decoder.decode(body));
       } finally {
-        freeBytes(jsonBytes);
+        freeBytes(payload);
+        if (request) freeBytes(request);
       }
     },
     translateWgsl(wgsl, namespace = "kara_effect_user", entry = "main") {
