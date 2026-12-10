@@ -2,9 +2,8 @@
 id = "scanline-and-glow"
 components = ["sweep-feather", "glow"]
 title = "Scanline and glow"
-category = "Timing"
-summary = "A soft band follows the colour boundary. On the held note, compare the halo on each side."
-details = "Pause halfway through the last syllable. The two halos share the same blur radius. Adjust the band width or strength to see how much it obscures the letters."
+summary = "Make the current singing position easy to follow on held notes with a soft scanline and two glow colours."
+details = "Start with this example when the sweep front needs to stay visible during a held note. Set the waiting and sung glow colours, then tune the scanline width and strength for your font size."
 guide = "guides/karaoke-effects/"
 accent = "#c5a2ff"
 still = 2.0
@@ -15,101 +14,66 @@ scanline_strength = "Strength"
 scanline_color = "Colour"
 [demo.zh-cn]
 title = "扫描线与辉光"
-category = "计时"
-summary = "柔和的色带跟随扫色边界。暂停在长音中段，比较前沿两侧的光晕。"
-details = "停在最后一个音节的中间，观察唱前和唱后两种光晕如何过渡。试着调节扫描线的宽度和强度，比较文字的清晰度。"
+summary = "用柔边扫描线标出长音唱到哪里，用两种辉光区分唱前与唱后。"
+details = "长音里需要清楚指示走字位置时，可以从这套模板出发。先定唱前和唱后的辉光色，再按正文字号调节扫描线的宽度和强度。"
 [demo.zh-cn.labels]
 scanline_width = "宽度"
 scanline_softness = "柔边"
 scanline_strength = "强度"
 scanline_color = "颜色"
-
-[[demo]]
-id = "sweep-particles"
-components = ["highlight-none", "decoration-twinkle"]
-title = "Note-onset sparkles"
-category = "Ornaments"
-summary = "Short bursts mark the beginning of each note. The wipe continues across the held note."
-details = "Each note starts a burst. The fixed seed gives the same flight paths when you replay the scene or seek back to a note."
-guide = "guides/particles/"
-accent = "#a4ecdf"
-still = 2.0
-[demo.zh-cn]
-title = "起音星光"
-category = "装饰"
-summary = "每个音节起点触发星光，长音上继续走字。"
-details = "每次起音都会产生一批星光。脚本固定了随机种子，重播和向后拖动时可以对照同一批星光的轨迹。"
-
-[[demo]]
-id = "pulse-and-drift"
-components = ["highlight-utopia", "exit-slide-out"]
-title = "Pulse and slide"
-category = "Motion"
-summary = "The sung glyphs pulse on the beat, then slide out together."
-details = "Scrub across the attacks at 1.2 and 1.4 seconds, then inspect the horizontal slide after the final note."
-guide = "tutorials/custom-animation/"
-accent = "#aaa9ff"
-still = 2.0
-[demo.zh-cn]
-title = "音节脉冲与滑出"
-category = "动态"
-summary = "歌词随音节起点轻弹，收音后整行滑出。"
-details = "拖过 1.2 秒和 1.4 秒的起音，观察文字放大和回落，再看最后一个音节之后整行如何滑出。"
-
-[[demo]]
-id = "wgsl-ribbon"
-components = ["shader-paint", "material-effect"]
-title = "Adjustable WGSL ribbon"
-category = "Materials"
-summary = "Pause and change the band colour, width, softness or strength."
-details = "Pause with the band over a letter. Change one control at a time, then reset the parameters to compare with the initial rendering."
-guide = "guides/wgsl-and-extensions/"
-accent = "#b6acff"
-still = 2.0
-[demo.labels]
-scanline_width = "Width"
-scanline_softness = "Softness"
-scanline_strength = "Strength"
-scanline_color = "Colour"
-[demo.zh-cn]
-title = "可调 WGSL 色带"
-category = "材质"
-summary = "暂停后可调节色带的颜色、宽度、柔边和强度。"
-details = "停在色带经过字形的时刻。一次调整一个参数，然后用重置按钮与初始画面对照。"
-[demo.zh-cn.labels]
-scanline_width = "宽度"
-scanline_softness = "柔边"
-scanline_strength = "强度"
-scanline_color = "颜色"
-
-[[demo]]
-id = "gradient-paint"
-components = ["linear-gradient", "shader-motion"]
-title = "Moving gradient"
-category = "Materials"
-summary = "The local gradient moves with the text as the shader changes its vertical position."
-details = "The gradient is defined in local pixels. Watch the edge of one letter through a complete motion cycle; its colour travels with the glyph."
-guide = "guides/materials/"
-accent = "#9fe5ff"
-still = 2.0
-[demo.zh-cn]
-title = "浮动渐变"
-category = "材质"
-summary = "着色器让文字上下浮动，渐变随文字一起移动。"
-details = "渐变按局部像素定义。盯住同一字母的边缘看完一次上下浮动，颜色与字形保持对齐。"
 
 [[demo]]
 id = "gradient-outline-wipe"
 components = ["lyric-gradient", "secondary-outline"]
 title = "Gradient and outline wipe"
-category = "Timing"
-summary = "The sung gradient and second outline keep the letters distinct as the wipe crosses them."
-details = "The second outline sits outside the primary stroke. On a held note, inspect the boundary between the unsung fill and the sung gradient."
+summary = "Give sung lyrics a distinct gradient and keep the letter edges clear with two outlines."
+details = "Start with this example for footage that varies in brightness. Choose the waiting fill and sung gradient, then check the two outline colours and widths against the brightest and darkest shots."
 guide = "guides/materials/"
 accent = "#39ccfa"
 still = 2.0
 [demo.zh-cn]
 title = "渐变与描边走字"
-category = "计时"
-summary = "扫色经过时，唱后渐变和第二层描边勾出字形。"
-details = "第二层描边位于主描边外侧。在长音上暂停，查看唱前填充与唱后渐变之间的边界。"
+summary = "用渐变突出已唱文字，用双层描边让字形在明暗画面上保持清楚。"
+details = "画面明暗变化较大时，可以从这套模板出发。先选待唱颜色和唱后渐变，再用最亮和最暗的镜头核对两层描边的颜色与宽度。"
+
+[[demo]]
+id = "lollipop"
+components = ["lyric-gradient", "secondary-outline", "type-shadow"]
+title = "Lollipop"
+summary = "Round candy lettering with a cream rim and a hard pink shadow. Blue sweeps into strawberry pink, with a small bounce on each note."
+details = "Use this for bright pop and character songs. Start with Zen Maru Gothic Black or another heavy rounded face. Keep the cream rim and offset shadow when changing the candy colours. Adjust the note bounce last."
+guide = "guides/materials/"
+accent = "#ff8fc5"
+still = 1.42
+[demo.zh-cn]
+title = "棒棒糖"
+summary = "厚圆字配奶油白边和粉色硬阴影，走字从汽水蓝扫成草莓粉，字跟着音符轻弹。"
+details = "适合甜系流行歌和角色歌。先用 Zen Maru Gothic Black 这类粗圆体定下字形，换配色时保留白边与偏移阴影形成的贴纸感，最后调弹动幅度。"
+
+[[demo]]
+id = "coral-italic"
+components = ["type-italic", "type-shadow", "highlight-scanline", "entry-slide-in"]
+title = "Coral italic"
+summary = "Slanted bold type with a burgundy shadow and a narrow coral sweep. The line slides in and out on the same axis."
+details = "Use this for fast, forward-driving vocals. Keep the sweep aligned with the slant of the letters. Check the brightest shots when adjusting the burgundy shadow and the narrow bright edge."
+guide = "guides/karaoke-effects/"
+accent = "#ff825f"
+still = 1.56
+[demo.zh-cn]
+title = "珊瑚斜体"
+summary = "粗斜体压一层酒红影，珊瑚色沿字的斜向扫过，唱句横向滑入滑出。"
+details = "适合有推进感的快歌与摇滚。让扫色倾角跟字形呼应，再用亮镜头检查酒红影与细亮边是否还能把斜体轮廓托出来。"
+
+[[demo]]
+id = "porcelain-mincho"
+components = ["type-family", "type-soft-shadow", "lyric-gradient", "sweep-feather"]
+title = "Porcelain Mincho"
+summary = "Ivory Mincho lettering with a soft offset shadow and a jade gradient that washes gently through the strokes."
+details = "Use this for ballads and scene-led edits. Keep the sharp serifs above the blurred shadow, and soften the jade sweep to suit the thinner strokes. Adjust the shadow first on mid-tone footage."
+guide = "guides/karaoke-effects/"
+accent = "#86d8bf"
+still = 1.72
+[demo.zh-cn]
+title = "青瓷明朝"
+summary = "象牙白明朝体叠一层柔焦阴影，青瓷渐变缓缓晕进细笔画，整句轻淡入退。"
+details = "适合抒情歌和氛围镜头。把模糊留在阴影层，保住明朝体的衬线。先在中间亮度的镜头上调阴影，再按细笔画调走字的柔边。"

@@ -89,9 +89,9 @@ Read a row’s measured position, place a rectangle behind it, then add bars and
 
 Place a backplate before the text in a group, or register a material and apply it to an individual draw. [Scene objects](../guides/objects.md) · [Colour and materials](../guides/materials.md)
 
-### Gallery combinations
+### Common effect combinations
 
-Build on the same timed phrase to compare two settings, then export the combination as a Hook.
+Start your own subtitles from a runnable example in the gallery. Adapt its styling to your lyrics and footage. Open a component preview to inspect a specific behavior.
 
 ## Run a gallery combination
 
@@ -99,14 +99,15 @@ Build on the same timed phrase to compare two settings, then export the combinat
 python -m examples.component_previews gradient-outline-wipe build/gradient.hook
 ```
 
-| Example | What to watch |
+| Example | When to use it |
 | --- | --- |
-| `scanline-and-glow` | Pause halfway through the last syllable. The two halos share the same blur radius. Adjust the band width or strength to see how much it obscures the letters. |
-| `sweep-particles` | Each note starts a burst. The fixed seed gives the same flight paths when you replay the scene or seek back to a note. |
-| `pulse-and-drift` | Scrub across the attacks at 1.2 and 1.4 seconds, then inspect the horizontal slide after the final note. |
-| `wgsl-ribbon` | Pause with the band over a letter. Change one control at a time, then reset the parameters to compare with the initial rendering. |
-| `gradient-paint` | The gradient is defined in local pixels. Watch the edge of one letter through a complete motion cycle; its colour travels with the glyph. |
-| `gradient-outline-wipe` | The second outline sits outside the primary stroke. On a held note, inspect the boundary between the unsung fill and the sung gradient. |
+| `scanline-and-glow` | Make the singing position easy to follow during a held note. Tune the scanline width and strength for your font size. |
+| `gradient-outline-wipe` | Highlight sung text with a gradient while keeping edges legible across bright and dark shots. Adapt both outline colours to the footage. |
+| `lollipop` | A heavy rounded face, cream rim, hard shadow and a blue-to-pink sweep. Start here for candy-sticker lettering. |
+| `coral-italic` | Slanted bold type, a burgundy shadow and a narrow coral sweep. Start here for forward-driving vocals. |
+| `porcelain-mincho` | Ivory Mincho, a blurred shadow and a jade gradient. Start here for a soft, quiet look with legible fine strokes. |
+
+Download the script from a lettering example and pass it to `--effect` to apply the style to your own timed ASS file. The gallery page includes the command.
 
 ## Next steps
 

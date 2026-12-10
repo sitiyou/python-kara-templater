@@ -48,4 +48,4 @@ node site/check-previews.mjs
 本地编辑时可运行 `npm --prefix site run dev`。修改 Markdown 后重启开发服务器，
 以便重新生成站点内容。针对指定域名和路径构建时，可设置 `DOCS_SITE` 和 `DOCS_BASE`。
 
-卡片渲染使用带 libplacebo 的 FFmpeg、Vulkan 驱动、DejaVu Sans 和 Noto Sans CJK JP。仅需上传 `build/docs-site/dist/`。预览用的字体、场景、Worker 与 Wasm 都在其中。
+卡片渲染使用带 libplacebo 的 FFmpeg、Vulkan 驱动和[文档预览字体](documentation-site.md#本地构建与预览)。仅需上传 `build/docs-site/dist/`。预览用的字体、场景、Worker 与 Wasm 都在其中。

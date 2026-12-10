@@ -90,8 +90,6 @@ class GalleryCards extends HTMLElement {
     this.lifecycle = new AbortController();
     const {signal} = this.lifecycle;
 
-    const filters = this.querySelector(".gallery-filters");
-    const cards = [...this.querySelectorAll("[data-category]")];
     const motion = this.querySelector("[data-motion]");
     const preference = matchMedia("(prefers-reduced-motion: reduce)");
     let autoplay = !preference.matches;
@@ -169,26 +167,6 @@ class GalleryCards extends HTMLElement {
       observer.observe(element);
     }
     setAutoplay(autoplay);
-
-    if (filters) {
-      filters.hidden = false;
-      filters.addEventListener("click", (event) => {
-        const button = event.target.closest("[data-filter]");
-        if (!button) return;
-        const category = button.dataset.filter;
-        for (const item of filters.querySelectorAll("button")) {
-          item.setAttribute("aria-pressed", String(item === button));
-        }
-        for (const card of cards) {
-          card.hidden = category !== "All" && card.dataset.category !== category;
-          if (card.hidden) {
-            const preview = previews.get(card.querySelector(".card-preview"));
-            preview.visible = false;
-            preview.video.pause();
-          }
-        }
-      }, {signal});
-    }
 
     signal.addEventListener("abort", () => {
       observer.disconnect();

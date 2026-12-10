@@ -1,6 +1,6 @@
 # 组件预览与画廊搭配
 
-可以在同一句歌词上对比同组预设，也可以单独查看某个图形的效果。画廊可以观察多项设置搭配后的效果。下表列出每项效果对应的参数与类型。
+打开组件预览可以查看单项效果。画廊收录可直接改用的常用特效组合示例。下表列出每个组件对应的参数与类型。
 
 ## 对比单个组件
 
@@ -67,6 +67,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 卡片 | 参数或类型 |
 | --- | --- |
 | 匀速走字 | [`WipeHighlight`](../../reference/tracks.md#wipehighlight) |
+| 同一个词，两声部走字 | [`LyricWipe`](../../reference/tracks.md#lyricwipe) |
 | 起音时整音节换色 | [`SwitchHighlight`](../../reference/tracks.md#switchhighlight) |
 | Utopia | [`pulse="utopia"`](../../reference/tracks.md#wipehighlight) |
 | 长音渐进缩放 | [`pulse="zoom"`](../../reference/tracks.md#wipehighlight) |
@@ -125,6 +126,8 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 卡片 | 参数或类型 |
 | --- | --- |
 | 交替放置歌词行 | [`Track(rows=2)`](../../reference/tracks.md#track) |
+| 同槽歌词变形 | [`TransitionPreset(morph=…)`](../../reference/motion.md#transitionpreset) |
+| 换字后重排歌词 | [`LyricReplacement(layout="reflow")`](../../reference/tracks.md#lyricreplacement) |
 | 带时间轴的自定义歌词符号 | [`Track.symbols`](../../reference/tracks.md#track)、[`LyricSymbol`](../../reference/tracks.md#lyricsymbol) |
 | 文字与矢量图形一起缩放 | [`Group`](../../reference/scenes.md#group) |
 
@@ -166,6 +169,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 卡片 | 参数或类型 |
 | --- | --- |
 | 快速字形转场 | [`Transform`](../../reference/scenes.md#transform) |
+| 切分并移开指定字形 | [`LyricFragment`](../../reference/tracks.md#lyricfragment) |
 | 保持端点字形 | [`PathDraw`](../../reference/scenes.md#pathdraw) |
 | 矩形遮罩逐渐揭示文字 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |
 | 沿路径行进的拖尾 | [`VectorPath / ShaderPaint`](../../reference/geometry.md#vectorpath) |

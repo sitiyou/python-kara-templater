@@ -214,6 +214,17 @@ title = "Converge"
 zh = "向中心合拢"
 
 [[component]]
+id = "independent-wipes"
+group = "highlight"
+api = "LyricWipe"
+reference = "tracks#lyricwipe"
+title = "Two voices share one word"
+zh = "同一个词，两声部走字"
+details = "The lead sweeps the gold fill of 重ねて. The answer comes in 0.54 seconds later and sweeps the cyan outline on its own clock."
+zh_details = "主唱扫过「重ねて」的金色字面。应答晚 0.54 秒进入，按自己的时钟扫过青色描边。"
+still = 2.43
+
+[[component]]
 id = "highlight-none"
 group = "highlight"
 api = "WipeHighlight"
@@ -792,12 +803,45 @@ title = "Copies trailing the original motion"
 zh = "沿原始动作拖出的延时副本"
 
 [[component]]
+id = "same-row-morph"
+group = "layout"
+api = "TransitionPreset(morph=…)"
+reference = "motion#transitionpreset"
+title = "Morph between lyrics in one row"
+zh = "同槽歌词变形"
+details = "After 星の声 finishes, its body glyphs and ruby turn into 風の音 in the same row before the next note."
+zh_details = "「星の声」唱完后，正文和注音在原排变成「風の音」，并在下一句起音前归位。"
+still = 2.12
+
+[[component]]
 id = "karaoke-rows"
 group = "layout"
 api = "Track(rows=2)"
 reference = "tracks#track"
 title = "Alternating lyric rows"
 zh = "交替放置歌词行"
+
+[[component]]
+id = "replacement-reflow"
+group = "layout"
+api = "LyricReplacement(layout=\"reflow\")"
+reference = "tracks#lyricreplacement"
+title = "Reflow a line after replacing a word"
+zh = "换字后重排歌词"
+details = "When HOSHI becomes ほし, its natural width leaves room for the following text and ruby to slide left together."
+zh_details = "HOSHI 换成 ほし 时，假名保持自然字宽，后续文字和注音一同滑入腾出的空间。"
+still = 1.60
+
+[[component]]
+id = "lyric-fragments"
+group = "geometry"
+api = "LyricEffect(fragments=…)"
+reference = "tracks#lyricfragment"
+title = "Clip and move selected glyph pieces"
+zh = "切分并移开指定字形"
+details = "At the end of the held note in 裂く, its body glyphs separate along a diagonal. The final 光 keeps its own sweep."
+zh_details = "「裂く」的长音结束后，正文沿斜线分开，接着「光」按自己的时轴走字。"
+still = 2.52
 
 [[component]]
 id = "vector-guide"

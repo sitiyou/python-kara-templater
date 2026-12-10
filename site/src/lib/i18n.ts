@@ -52,15 +52,14 @@ export interface UiStrings {
     description: string;
     eyebrow: string;
     lede: string;
-    allFilter: string;
-    filterAria: string;
     moreLink: string;
     breadcrumbHome: string;
-    howItWorks: string;
+    adaptTitle: string;
     readGuide: string;
     viewSource: string;
     runTitle: string;
     runIntro: string;
+    runInput: string;
     rubyFontNote: string;
     downloadLabel: string;
     sourceTitle: string;
@@ -202,18 +201,17 @@ export function getUi(locale: Locale): UiStrings {
       },
       gallery: {
         title: "特效画廊",
-        description: "浏览经过渲染检查的卡拉 OK 特效组合。",
+        description: "可直接用于卡拉 OK 歌词的字体风格与特效组合。",
         eyebrow: "WebGL 2",
-        lede: "看入场、走字、退场和装饰如何配合。点开可拖动时间轴、查看用到的组件并下载源码。",
-        allFilter: "全部",
-        filterAria: "按特效分类筛选",
+        lede: "浏览字体、扫色、阴影和动效搭配出的歌词风格。打开喜欢的示例，下载 Python 源码用于自己的计时歌词。",
         moreLink: "更多示例与长篇动效研究",
         breadcrumbHome: "特效画廊",
-        howItWorks: "原理",
+        adaptTitle: "怎样改用",
         readGuide: "指南",
         viewSource: "源码",
         runTitle: "本地导出",
         runIntro: "下载并运行脚本，即可导出供 mpv 和 FFmpeg 使用的 .hook 文件。",
+        runInput: "用自己的计时 ASS 字幕",
         rubyFontNote: "建议安装 Noto Sans CJK JP 以完整匹配日文字形。",
         downloadLabel: "下载",
         sourceTitle: "源码",
@@ -383,18 +381,17 @@ export function getUi(locale: Locale): UiStrings {
     },
     gallery: {
       title: "Effect gallery",
-      description: "Explore karaoke effect combinations checked in the renderer.",
+      description: "Reusable type styles and effects for karaoke lyrics.",
       eyebrow: "WebGL 2",
-      lede: "See how entrances, wipes, exits, and ornaments work together. Open a recipe to scrub the timeline, see the components it uses, and download the Python source.",
-      allFilter: "All",
-      filterAria: "Filter by effect category",
+      lede: "Browse lyric styles made from type, colour sweeps, shadows and motion. Download the Python source for a style you like and try it on your own timed lyrics.",
       moreLink: "More examples & motion studies",
       breadcrumbHome: "Gallery",
-      howItWorks: "How it works",
+      adaptTitle: "Adapt this example",
       readGuide: "Guide",
       viewSource: "Source",
       runTitle: "Export locally",
       runIntro: "Download the script and run this command to export a .hook file for mpv or FFmpeg.",
+      runInput: "Use your own timed ASS lyrics",
       rubyFontNote: "Install Noto Sans CJK JP to match the Japanese preview glyphs.",
       downloadLabel: "Download",
       sourceTitle: "Source",

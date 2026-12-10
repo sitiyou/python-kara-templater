@@ -30,12 +30,15 @@ jobs:
         with:
           python-version: "3.14"
       - uses: astral-sh/setup-uv@v7
-      - name: Install Rust toolchain
+      - name: Install build tools and preview fonts
         run: |
           rustup default 1.87.0
           rustup target add wasm32-unknown-unknown
           sudo apt-get update
           sudo apt-get install -y ffmpeg mesa-vulkan-drivers fonts-dejavu-core fonts-noto-cjk
+          mkdir -p "$HOME/.local/share/fonts"
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf -o "$HOME/.local/share/fonts/ZenMaruGothic-Black.ttf"
+          fc-cache "$HOME/.local/share/fonts"
       - name: Build library and verify documentation
         env:
           KARA_SKIP_WASM: "1"

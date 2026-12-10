@@ -292,20 +292,16 @@ def render(
     return cache
 
 
-def recipe_source(slug: str) -> str:
+def recipe_source(slug: str, *, as_template: bool = False) -> str:
     """Package the actual preview builder as a standalone, editable example."""
     recipe = examples.GALLERY[slug]
-    helpers = ""
-    if recipe not in {
-        examples.ribbon_scene,
-        examples.moving_gradient,
-    }:
-        helpers = (
-            inspect.getsource(examples.sample_line)
-            + "\n\n"
-            + inspect.getsource(examples.sample_track)
-        )
-    body = helpers + "\n\n" + inspect.getsource(recipe)
+    body = inspect.getsource(recipe)
+    for helper in (examples.lettering_sample, examples.sample_track, examples.sample_line):
+        names = {node.id for node in ast.walk(ast.parse(body)) if isinstance(node, ast.Name)}
+        if helper.__name__ in names:
+            body = inspect.getsource(helper) + "\n\n" + body
+    if as_template:
+        body += f"\n\nbuild = {recipe.__name__}\n"
     body += f'\n\nif __name__ == "__main__":\n    {recipe.__name__}().export("build/{slug}.hook")\n'
     # Retain declarations from the original example, including transitive colour constants.
     names = {n.id for n in ast.walk(ast.parse(body)) if isinstance(n, ast.Name)}
@@ -360,7 +356,8 @@ def main() -> None:
     fonts = runtime / "fonts"
     fonts.mkdir()
     shutil.copyfile(ROOT / "tests/fonts/LICENSE", fonts / "DejaVu-LICENSE.txt")
-    shutil.copyfile(ROOT / "site/public-licenses/Noto-OFL.txt", fonts / "Noto-OFL.txt")
+    for name in ("Noto-OFL.txt", "ZenMaruGothic-OFL.txt"):
+        shutil.copyfile(ROOT / "site/public-licenses" / name, fonts / name)
     font_files: dict[tuple[str, int, str], str] = {}
 
     def stage_scene(example: Scene, dest: Path) -> None:
@@ -449,13 +446,15 @@ def main() -> None:
     for demo in gallery:
         slug = demo["id"]
         folder = ASSETS / "previews" / slug
-        example = examples.GALLERY[slug]()
+        builder = examples.GALLERY[slug]
+        example = builder()
         media = render(slug, example, demo["still"])
         stage_scene(example, folder)
         for name in ("card.jpg", "card.mp4"):
             shutil.copyfile(media / name, folder / name)
         filename = slug.replace("-", "_") + ".py"
-        code = recipe_source(slug)
+        as_template = "document" in inspect.signature(builder).parameters
+        code = recipe_source(slug, as_template=as_template)
         (folder / filename).write_text(code, encoding="utf-8")
         demo.update(
             width=examples.WIDTH,
@@ -464,6 +463,10 @@ def main() -> None:
             code=code,
             command=f"python {filename}",
         )
+        if as_template:
+            demo["inputCommand"] = (
+                f"python -m kara_templater lyrics.ass build/lyrics.hook --effect {filename}"
+            )
         for cid in demo["components"]:
             cards[cid].setdefault("gallery", slug)
     (BUILD / "components.json").write_text(

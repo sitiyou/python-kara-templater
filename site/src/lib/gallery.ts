@@ -4,7 +4,6 @@ import {assetUrl, type Locale, url} from "./i18n";
 export interface DemoTranslation {
   title?: string;
   short?: string;
-  category?: string;
   summary?: string;
   details?: string;
   labels?: Record<string, string>;
@@ -15,7 +14,6 @@ export interface Demo {
   components?: string[];
   title: string;
   short?: string;
-  category: string;
   summary: string;
   details: string;
   source: string;
@@ -26,13 +24,13 @@ export interface Demo {
   height: number;
   code: string;
   command: string;
+  inputCommand?: string;
   labels?: Record<string, string>;
   "zh-cn"?: DemoTranslation;
 }
 
 export interface LocalizedDemo extends Demo {
   shortTitle: string;
-  rawCategory: string;
 }
 
 export const demos: Demo[] = entries;
@@ -44,10 +42,8 @@ export function localizeDemo(demo: Demo, locale: Locale): LocalizedDemo {
   const title = tr?.title ?? demo.title;
   return {
     ...demo,
-    rawCategory: demo.category,
     title,
     shortTitle: tr?.short ?? demo.short ?? title,
-    category: tr?.category ?? demo.category,
     summary: tr?.summary ?? demo.summary,
     details: tr?.details ?? demo.details,
     labels,

@@ -37,8 +37,6 @@ const related = components.length
 				) : (
 					<a href={url(demo.guide, locale)}>{ui.gallery.readGuide}</a>
 				)}
-				<span aria-hidden="true">/</span>
-				<span>{demo.category}</span>
 				<span class="example-spec">{demo.width}×{demo.height}</span>
 			</p>
 		</div>
@@ -48,8 +46,8 @@ const related = components.length
 		</div>
 
 		<div class="example-cards">
-			<section class="example-panel" aria-labelledby="how-it-works">
-				<h2 id="how-it-works">{ui.gallery.howItWorks}</h2>
+			<section class="example-panel" aria-labelledby="adapt-example">
+				<h2 id="adapt-example">{ui.gallery.adaptTitle}</h2>
 				<p>{demo.details}</p>
 				{components.length > 0 && (
 					<ul aria-label={ui.components.title}>
@@ -78,6 +76,12 @@ const related = components.length
 				<h2 id="run-locally">{ui.gallery.runTitle}</h2>
 				<p>{ui.gallery.runIntro}</p>
 				<Code lang="sh" code={demo.command} />
+				{demo.inputCommand && (
+					<>
+						<p>{ui.gallery.runInput}</p>
+						<Code lang="sh" code={demo.inputCommand} />
+					</>
+				)}
 				<a
 					class="cta-secondary example-download"
 					href={`${previewUrl(demo)}${demo.source}`}
@@ -105,7 +109,6 @@ const related = components.length
 						href={url(`gallery/${item.id}/`, locale)}
 						style={`--sample-accent:${item.accent}`}
 					>
-						<span class="gallery-category">{item.category}</span>
 						<strong>{item.title}</strong>
 						<p>{item.summary}</p>
 					</a>

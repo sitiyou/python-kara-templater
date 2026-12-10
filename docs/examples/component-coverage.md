@@ -1,6 +1,6 @@
 # Component previews and gallery combinations
 
-Compare related presets on the same lyric or inspect a drawing in its own preview. Use the gallery to see which settings work together. The table gives the settings and entry points for each effect.
+Open a component preview to see a specific effect. Use the gallery's runnable combinations as starting points for karaoke templates. The tables give the settings and entry points for each component.
 
 ## Compare one component
 
@@ -67,6 +67,7 @@ The settings below include Python arguments such as `enter="wave_in"` and portab
 | Card | Setting or type |
 | --- | --- |
 | Steady colour wipe | [`WipeHighlight`](../reference/tracks.md#wipehighlight) |
+| Two voices share one word | [`LyricWipe`](../reference/tracks.md#lyricwipe) |
 | Change colour at note onset | [`SwitchHighlight`](../reference/tracks.md#switchhighlight) |
 | Utopia | [`pulse="utopia"`](../reference/tracks.md#wipehighlight) |
 | Zoom on held note | [`pulse="zoom"`](../reference/tracks.md#wipehighlight) |
@@ -125,6 +126,8 @@ The settings below include Python arguments such as `enter="wave_in"` and portab
 | Card | Setting or type |
 | --- | --- |
 | Alternating lyric rows | [`Track(rows=2)`](../reference/tracks.md#track) |
+| Morph between lyrics in one row | [`TransitionPreset(morph=…)`](../reference/motion.md#transitionpreset) |
+| Reflow a line after replacing a word | [`LyricReplacement(layout="reflow")`](../reference/tracks.md#lyricreplacement) |
 | Custom timed lyric symbol | [`Track.symbols`](../reference/tracks.md#track), [`LyricSymbol`](../reference/tracks.md#lyricsymbol) |
 | Scale lettering and a vector ring together | [`Group`](../reference/scenes.md#group) |
 
@@ -166,6 +169,7 @@ The settings below include Python arguments such as `enter="wave_in"` and portab
 | Card | Setting or type |
 | --- | --- |
 | Fast glyph transition | [`Transform`](../reference/scenes.md#transform) |
+| Clip and move selected glyph pieces | [`LyricFragment`](../reference/tracks.md#lyricfragment) |
 | Hold the endpoint | [`PathDraw`](../reference/scenes.md#pathdraw) |
 | Animated rectangular reveal | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |
 | Moving path trail | [`VectorPath / ShaderPaint`](../reference/geometry.md#vectorpath) |

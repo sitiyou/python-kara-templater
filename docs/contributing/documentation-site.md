@@ -91,7 +91,7 @@ Use GitHub alert syntax for callouts; the site converts them into Starlight asid
 
 ## Build and preview locally
 
-Install the [development tools](setup.md), Node.js 22.23.4 or later, DejaVu Sans, Noto Sans CJK JP, and FFmpeg with libplacebo, libx264 and Vulkan.
+Install the [development tools](setup.md), Node.js 22.23.4 or later, DejaVu Sans, Noto Sans CJK JP, Noto Serif CJK JP, and FFmpeg with libplacebo, libx264 and Vulkan. Install the same [Zen Maru Gothic Black font used in CI](https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf) to build the Lollipop preview.
 
 ```sh
 uv run --no-sync python -m tools.check_docs
@@ -108,7 +108,7 @@ The output in `build/docs-site/dist/` is static. Serve that directory locally to
 ## Choose where to put a preview
 
 - Use the **component library** to show one visible behavior or compare its variants on the same input. A glyph transition can use `PathDraw` to hold the endpoints and `Transform` to animate the change. Together they demonstrate one transition.
-- Use the **gallery** for a reusable recipe where different effects work together toward a visual goal. Explain what each effect contributes. For example, pair a scanline that marks the moving sweep front with glow that makes the boundary visible across the lettering.
+- Use the **gallery** for runnable lyric styles. Name the look and explain how the typeface, edge treatment, sung colour, and movement work together. For example, a rounded face, a pale rim, a hard offset shadow, and a small bounce combine to give Lollipop the look of candy stickers.
 
 ## Add a combination to the gallery
 

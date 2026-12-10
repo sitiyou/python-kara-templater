@@ -91,7 +91,7 @@ README、指南、API 参考和示例都以当前检出的代码为准。接口�
 
 ## 本地构建与预览
 
-安装[开发工具](setup.md)、Node.js 22.23.4 或更新版本、DejaVu Sans、Noto Sans CJK JP，以及支持 libplacebo、libx264 和 Vulkan 的 FFmpeg。
+安装[开发工具](setup.md)、Node.js 22.23.4 或更新版本、DejaVu Sans、Noto Sans CJK JP、Noto Serif CJK JP，以及支持 libplacebo、libx264 和 Vulkan 的 FFmpeg。构建棒棒糖预览还需要安装[持续集成使用的 Zen Maru Gothic Black](https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf)。
 
 ```sh
 uv run --no-sync python -m tools.check_docs
@@ -108,7 +108,7 @@ npm --prefix site run preview
 ## 选择预览放在哪里
 
 - 用**组件库**展示一个可见效果，或在相同文字和计时下对照它的不同设置。字形转场用 `PathDraw` 保持两端字形，用 `Transform` 变形，合起来展示的是一次转场。
-- 用**画廊**展示多个效果如何配合完成一个视觉目标，并提供可复用的配方。说明每个效果在组合里的作用。例如，让扫描线标出移动的扫色前沿，再用辉光衬出文字上的唱前和唱后边界。
+- **画廊**收录可直接改用的歌词风格。给风格命名，说明字形、边缘、扫色和动效如何搭配。例如棒棒糖由粗圆字、浅色包边、硬边偏移阴影和轻弹叠出糖果贴纸的质感。
 
 ## 向画廊添加效果组合
 

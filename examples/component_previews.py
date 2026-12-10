@@ -11,8 +11,10 @@ from kara_templater import (
     Brush,
     Color,
     CueIcon,
+    Document,
     DrawGradient,
     Extrusion,
+    FragmentClip,
     Glow,
     Gradient,
     Group,
@@ -20,17 +22,21 @@ from kara_templater import (
     Keyframe,
     LyricCue,
     LyricEffect,
+    LyricFragment,
+    LyricReplacement,
     LyricSegment,
     LyricSource,
     LyricSpan,
     LyricSymbol,
     LyricUnit,
+    LyricWipe,
     MaterialClip,
     Motion,
     PaintInput,
     ParticlePreset,
     PathDraw,
     Rect,
+    ScalePulse,
     Scanline,
     Scene,
     SecondaryOutline,
@@ -50,6 +56,7 @@ from kara_templater import (
     WipeCue,
     WipeHighlight,
     four_way_in,
+    resolve_font,
 )
 from kara_templater.particles import ParticleKind
 
@@ -290,13 +297,182 @@ def moving_gradient(text: str = "Sing in color") -> Scene:
     )
 
 
+def replacement_reflow() -> Scene:
+    """Move the suffix and its ruby when a narrower word takes over."""
+    line = sample_line(("HOSHI", .92), ("を", .33), ("探|さが", .44), ("す", .65), start=.55)
+    edit = LyricReplacement(
+        LyricSpan.text(line.id, "HOSHI"), "ほし", at="release",
+        layout="reflow", reflow_duration=.35,
+    )
+    track = replace(sample_track(line), size=58, preview=.45, tail=.35,
+                    highlight=WipeHighlight(color=GOLD), replacements=(edit,))
+    return Scene(width=WIDTH, height=HEIGHT, end=3.25).add(track)
+
+
+def independent_wipes() -> Scene:
+    """Time a lead and a delayed answer on different parts of the same ink."""
+    line = sample_line(("声|こえ", .38), ("を", .22), ("重|かさ", .42), ("ね", .28), ("て", .8), start=0.8)
+    word = LyricSpan.text(line.id, "重ねて")
+    lead = LyricWipe(word, 1.4, 2.9, GOLD)
+    reply = LyricWipe(word, 1.94, 3.15, CYAN, target="outline")
+    track = replace(
+        sample_track(line), size=57, preview=0.7, border=3.6, bold=True,
+        outline_color=Color.hex("#334561"),
+        highlight=WipeHighlight(color=GOLD, feather=3),
+        wipes=(lead, reply),
+    )
+    return Scene(width=WIDTH, height=HEIGHT, end=3.53).add(track)
+
+
+def lyric_fragments() -> Scene:
+    """Split the selected ink after a held note."""
+    line = sample_line(("闇|やみ", .28), ("を", .20), ("裂|さ", .31), ("く", .90), ("光|ひかり", .88), start=.66)
+    word = LyricSpan.text(line.id, "裂く")
+    track = replace(sample_track(line), size=56, preview=.55, tail=.32, bold=True,
+                    highlight=WipeHighlight(color=GOLD, feather=3))
+    measured = Scene(width=WIDTH, height=HEIGHT).add(track).measure(track, {"word": word})["word"]
+    tilt = .14
+    fragments = []
+    for cell in measured.body:
+        halves = []
+        for side in (-1, 1):
+            clip = FragmentClip(Vec2(tilt, 1), origin=cell.local_center,
+                                maximum=0 if side < 0 else None, minimum=0 if side > 0 else None)
+            slide = Motion((Keyframe(0, easing="ease_out"),
+                            Keyframe(.15, x=side * 12, y=side * 8, rotation=side * 5, easing="smooth"),
+                            Keyframe(.62, x=side * 24, y=side * 20, rotation=side * 9, opacity=0)))
+            halves.append(LyricFragment(None, slide, clip=clip))
+        fragments.append(LyricEffect(cell.body_span, target="body", relative_to=word,
+                                     clock="release", fragments=tuple(halves)))
+    fragments.append(LyricEffect(
+        word, target="ruby", relative_to=word, clock="release",
+        motion=Motion((Keyframe(0), Keyframe(.22), Keyframe(.62, opacity=0))),
+    ))
+    return Scene(width=WIDTH, height=HEIGHT, end=3.45).add(replace(track, effects=tuple(fragments)))
+
+
+def same_row_morph() -> Scene:
+    """Morph between two phrases in their shared row."""
+    first = sample_line(("星|ほし", .35), ("の", .18), ("声|こえ", .37), start=1.0)
+    second = sample_line(("風|かぜ", .39), ("の", .22), ("音|おと", .37), start=3.1, line_id="second")
+    track = replace(sample_track(first, second), size=60, preview=.82, tail=.36,
+                    transitions=TransitionPreset(enter="tracking_in", exit="char_fade", morph=.38))
+    return Scene(width=WIDTH, height=HEIGHT, end=4.3).add(track)
+
+
+def lettering_sample(document: Document | None) -> tuple[Scene, Track, float]:
+    """Keep the preview text fixed while allowing the style to take timed lyrics."""
+    if document is None:
+        line = sample_line(
+            ("星|ほし", .35), ("の", .18), ("声|こえ", .52),
+            ("が", .20), ("響|ひび", .55), ("く", .68), start=.50,
+        )
+        return (
+            Scene(width=WIDTH, height=HEIGHT, end=3.65),
+            Track(source=(line,), anchor="center", rows=1, size=62,
+                  ruby_size=24, preview=.5, tail=.56),
+            1.0,
+        )
+    width, height = document.width, document.height
+    size = 30 * min(width / WIDTH, height / HEIGHT)
+    return (
+        Scene(width=width, height=height),
+        Track(source=document, size=size, ruby_size=size * 24 / 62, tail=.56),
+        size / 62,
+    )
+
+
+def lollipop(document: Document | None = None) -> Scene:
+    """Round candy lettering with a cream rim, a hard shadow and a light note bounce."""
+    font = "Zen Maru Gothic Black"
+    if resolve_font(font).get("match") == "fallback":
+        raise ValueError(f"Install {font} to use the Lollipop style")
+    scene, base, px = lettering_sample(document)
+    track = replace(
+        base,
+        font=font,
+        spacing=2.5 * px,
+        color=Color.hex("#a9edff"),
+        gradient=Gradient(((0, Color.hex("#a9edff")), (1, Color.hex("#4676cf")))),
+        after_gradient=Gradient(((0, Color.hex("#ffd4ec")), (1, Color.hex("#ed4e98")))),
+        border=4.2 * px,
+        ruby_border=1.5 * px,
+        outline_color=Color.hex("#fff4db"),
+        secondary_outline=SecondaryOutline(1.3 * px, Color.hex("#653658")),
+        shadow=Vec2(4.5 * px, 6.5 * px),
+        shadow_color=Color.hex("#a95580"),
+        highlight=WipeHighlight(color=Color.hex("#ffaacb"), feather=3 * px,
+                                pulse=ScalePulse(peak=1.09, peak_at=.27)),
+        transitions=TransitionPreset(enter="rise", enter_duration=.26, exit_duration=.24),
+    )
+    return scene.add(track)
+
+
+def coral_italic(document: Document | None = None) -> Scene:
+    """An italic sans with a fine coral scan front and quick horizontal motion."""
+    scene, base, px = lettering_sample(document)
+    track = replace(
+        base,
+        font="Noto Sans CJK JP",
+        bold=True,
+        italic=True,
+        color=Color.hex("#e3ebf3"),
+        outline_color=Color.hex("#45202d"),
+        border=1.7 * px,
+        shadow=Vec2(3.5 * px, 3.5 * px),
+        shadow_color=Color.hex("#853247"),
+        highlight=WipeHighlight(
+            color=Color.hex("#ff825f"),
+            angle=19,
+            feather=3 * px,
+            scanline=Scanline(color=Color.hex("#fff1c8"), width=8 * px, softness=2 * px),
+        ),
+        transitions=TransitionPreset(enter="slide_in", exit="slide_out",
+                                     enter_duration=.21, exit_duration=.23),
+    )
+    return scene.add(track)
+
+
+def porcelain_mincho(document: Document | None = None) -> Scene:
+    """A pale Mincho face, a shaded jade sweep and a soft offset shadow."""
+    scene, base, px = lettering_sample(document)
+    ink = Color.hex("#f8f1dc")
+    jade = Color.hex("#7bd8c9")
+    track = replace(
+        base,
+        font="Noto Serif CJK JP",
+        bold=True,
+        color=ink,
+        outline_color=Color.hex("#152d37"),
+        border=1.1 * px,
+        ruby_border=.65 * px,
+        highlight=WipeHighlight(color=jade, feather=12 * px),
+        after_gradient=Gradient(((0, Color.hex("#d5fff1")), (1, Color.hex("#4da99d")))),
+        transitions=TransitionPreset(enter_duration=.34, exit_duration=.45),
+    )
+    clear = Color.hex("#00000000")
+    shadow = replace(
+        track,
+        layout_role="overlay",
+        color=clear,
+        ruby_color=clear,
+        outline_color=clear,
+        ruby_outline_color=clear,
+        highlight=None,
+        after_gradient=None,
+        shadow=Vec2(3 * px, 7 * px),
+        shadow_color=Color.hex("#050c16"),
+        blur=7 * px,
+    )
+    return scene.add(shadow, track)
+
+
 GALLERY = {
     "scanline-and-glow": scanline_and_glow,
-    "sweep-particles": onset_sparkles,
-    "pulse-and-drift": pulse_and_slide,
-    "wgsl-ribbon": ribbon_scene,
-    "gradient-paint": moving_gradient,
     "gradient-outline-wipe": gradient_outline,
+    "lollipop": lollipop,
+    "coral-italic": coral_italic,
+    "porcelain-mincho": porcelain_mincho,
 }
 
 
@@ -594,6 +770,18 @@ def draw_study(effect: str) -> Scene:
 def build(effect: str) -> Scene:
     if effect == "type-soft-shadow":
         return soft_shadow_comparison()
+    if effect == "sweep-particles":
+        return onset_sparkles()
+    if effect == "pulse-and-drift":
+        return pulse_and_slide()
+    if effect == "replacement-reflow":
+        return replacement_reflow()
+    if effect == "independent-wipes":
+        return independent_wipes()
+    if effect == "lyric-fragments":
+        return lyric_fragments()
+    if effect == "same-row-morph":
+        return same_row_morph()
     if effect == "cue-placement":
         return cue_placement()
     if effect == "scatter-out":
