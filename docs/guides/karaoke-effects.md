@@ -73,10 +73,10 @@ scene.export("build/soft-shadow.hook")
 
 `layout_role="overlay"` lets the shadow occupy the same lyric slot. Use `shadow` to adjust its position and `blur` to soften its edge.
 
-Export the [component preview](../examples/component-coverage.md#typography) to compare both shadows on the same timed lyric.
+Export the [component preview](../examples/component-coverage.md#typography) to see the soft shadow behind the lyrics and ruby during the wipe.
 
 ```sh
-python -m examples.component_previews type-soft-shadow build/soft-shadow-comparison.hook
+python -m examples.component_previews type-soft-shadow build/soft-shadow-preview.hook
 ```
 
 ## Entry and exit transitions

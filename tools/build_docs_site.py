@@ -405,7 +405,7 @@ def main() -> None:
         example = examples.build(cid)
         assert example.end is not None
         # Outgoing glyphs are clearest early in the fade or scatter.
-        fraction = 0.22 if card["group"] == "exit" or cid == "scatter-out" else 0.5
+        fraction = 0.22 if card["group"] == "exit" else 0.5
         still = card.get(
             "still", example.start + fraction * (example.end - example.start)
         )
@@ -413,7 +413,7 @@ def main() -> None:
             still = example.start
         animated = (
             card["group"] != "typography"
-            and not cid.startswith("cue-icon-")
+            and cid != "cue-icons"
             and cid != "extrusion"
         )
         media = render(

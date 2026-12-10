@@ -56,6 +56,8 @@ api = "enter=\"tracking_in\""
 reference = "motion#transitionpreset"
 title = "Close letter spacing"
 zh = "字距收拢"
+details = "Wide letter spacing tightens smoothly into the normal layout."
+zh_details = "宽字距平滑收拢为正常排版，适合电影感片尾。"
 
 [[component]]
 id = "entry-stretch-in"
@@ -67,21 +69,23 @@ zh = "拉伸入场"
 
 [[component]]
 id = "entry-glow-in"
-still = 0.33
 group = "entry"
 api = "enter=\"glow_in\""
 reference = "motion#transitionpreset"
 title = "Glow in"
 zh = "辉光入场"
+still = 0.33
 
 [[component]]
 id = "entry-utopia"
-still = 0.68
 group = "entry"
 api = "enter=\"utopia\""
 reference = "motion#transitionpreset"
 title = "Utopia"
 zh = "Utopia"
+details = "Each glyph drops in smoothly with a gentle fade before singing starts."
+zh_details = "每个字在开唱前依次轻落并淡入归位。"
+still = 0.68
 
 [[component]]
 id = "entry-char-fade"
@@ -98,24 +102,26 @@ api = "enter=\"char_drip\""
 reference = "motion#transitionpreset"
 title = "Character shear"
 zh = "逐字倾斜"
+details = "Glyphs shear downward one by one into their baseline positions."
+zh_details = "文字逐字带倾角滑落到基线位置。"
 
 [[component]]
 id = "entry-tilt-pop"
-still = 0.65
 group = "entry"
 api = "enter=\"tilt_pop\""
 reference = "motion#transitionpreset"
 title = "Tilt and pop"
 zh = "倾斜弹入"
+still = 0.65
 
 [[component]]
 id = "entry-spin-flip"
-still = 0.65
 group = "entry"
 api = "enter=\"spin_flip\""
 reference = "motion#transitionpreset"
 title = "Spin flip"
 zh = "旋转翻转"
+still = 0.65
 
 [[component]]
 id = "exit-none"
@@ -172,6 +178,8 @@ api = "exit=\"utopia\""
 reference = "motion#transitionpreset"
 title = "Utopia (exit after each sung unit)"
 zh = "Utopia（唱完即退）"
+details = "Each syllable exits right after it finishes singing instead of waiting for the whole line."
+zh_details = "每个音节唱完后立刻各自退场，无需等待整行唱完。"
 
 [[component]]
 id = "exit-char-fade"
@@ -239,6 +247,8 @@ api = "SwitchHighlight"
 reference = "tracks#switchhighlight"
 title = "Change colour at note onset"
 zh = "起音时整音节换色"
+details = "Snaps the whole syllable to the sung colour at onset—ideal for rhythm games and upbeat tracks."
+zh_details = "起音瞬间整音节直接切色，适合音游剪辑与强节奏快歌。"
 
 [[component]]
 id = "highlight-utopia"
@@ -247,6 +257,8 @@ api = "pulse=\"utopia\""
 reference = "tracks#wipehighlight"
 title = "Utopia"
 zh = "Utopia"
+details = "Each syllable pops briefly at onset while the colour wipes across."
+zh_details = "走字扫过时，每个音节在起音处轻弹一下。"
 
 [[component]]
 id = "highlight-zoom-pulse"
@@ -255,10 +267,12 @@ api = "pulse=\"zoom\""
 reference = "tracks#wipehighlight"
 title = "Zoom on held note"
 zh = "长音渐进缩放"
+details = "Gradually scales up held notes to emphasize sustained vocals."
+zh_details = "在长音期间渐进放大字形，突出拖音张力。"
 
 [[component]]
 id = "decoration-ripple"
-group = "decoration"
+group = "particles"
 api = "Track(particles=ParticlePreset('ripple'), ...)"
 reference = "tracks#track"
 title = "Ripples"
@@ -266,7 +280,7 @@ zh = "涟漪"
 
 [[component]]
 id = "decoration-twinkle"
-group = "decoration"
+group = "particles"
 api = "Track(particles=ParticlePreset('twinkle'), ...)"
 reference = "tracks#track"
 title = "Drifting stars"
@@ -274,7 +288,7 @@ zh = "漂移星光"
 
 [[component]]
 id = "decoration-twinkle-classic"
-group = "decoration"
+group = "particles"
 api = "Track(particles=ParticlePreset('twinkle_classic'), ...)"
 reference = "tracks#track"
 title = "Pulsing stars"
@@ -282,7 +296,7 @@ zh = "呼吸星光"
 
 [[component]]
 id = "decoration-note"
-group = "decoration"
+group = "particles"
 api = "Track(particles=ParticlePreset('note'), ...)"
 reference = "tracks#track"
 title = "Musical notes"
@@ -290,7 +304,7 @@ zh = "音符"
 
 [[component]]
 id = "decoration-petal"
-group = "decoration"
+group = "particles"
 api = "Track(particles=ParticlePreset('petal'), ...)"
 reference = "tracks#track"
 title = "Petals"
@@ -298,7 +312,7 @@ zh = "花瓣"
 
 [[component]]
 id = "decoration-snow"
-group = "decoration"
+group = "particles"
 api = "Track(particles=ParticlePreset('snow'), ...)"
 reference = "tracks#track"
 title = "Open snowflakes"
@@ -306,7 +320,7 @@ zh = "镂空雪花"
 
 [[component]]
 id = "decoration-snow-solid"
-group = "decoration"
+group = "particles"
 api = "Track(particles=ParticlePreset('snow_solid'), ...)"
 reference = "tracks#track"
 title = "Solid snowflakes"
@@ -384,8 +398,8 @@ id = "type-family"
 group = "typography"
 api = "Track.font"
 reference = "tracks#track"
-title = "Sans and serif"
-zh = "无衬线与衬线字体"
+title = "Serif lettering"
+zh = "衬线字体"
 
 [[component]]
 id = "type-size"
@@ -400,16 +414,16 @@ id = "type-bold"
 group = "typography"
 api = "bold"
 reference = "tracks#track"
-title = "Regular and bold"
-zh = "常规字重与粗体"
+title = "Bold lettering"
+zh = "粗体"
 
 [[component]]
 id = "type-italic"
 group = "typography"
 api = "italic"
 reference = "tracks#track"
-title = "Upright and italic"
-zh = "正体与斜体"
+title = "Italic lettering"
+zh = "斜体"
 
 [[component]]
 id = "type-spacing"
@@ -450,8 +464,8 @@ api = "Track.shadow + Track.blur"
 reference = "tracks#track"
 title = "Soft offset shadow"
 zh = "柔和的偏移阴影"
-details = "The left shadow has a hard edge. The right shadow is blurred on a separate track so the lyrics and ruby stay sharp."
-zh_details = "左侧是硬边阴影。右侧单独模糊阴影层，歌词和注音依然清晰。"
+details = "A separate blurred shadow track sits behind crisp lyrics and ruby readings so the foreground strokes stay sharp."
+zh_details = "将模糊留在独立的阴影层，让前景歌词与注音笔画保持清晰锐利。"
 
 [[component]]
 id = "sweep-color"
@@ -516,6 +530,8 @@ api = "Scanline(reading_only=True)"
 reference = "tracks#scanline"
 title = "Scanline on ruby only"
 zh = "扫描线只走注音"
+details = "Restricts the moving scanline band to ruby readings while keeping the body clean."
+zh_details = "扫描线仅扫过上方注音（振假名），正文保持干净走字。"
 
 [[component]]
 id = "transform"
@@ -524,6 +540,8 @@ api = "Keyframe.rotation"
 reference = "motion#keyframe"
 title = "Rock around a pivot"
 zh = "绕支点左右摇摆"
+details = "Rotates around the marked centre pivot using keyframe angles."
+zh_details = "围绕画面中心标注的支点做关键帧左右摇摆。"
 still = 1.0
 
 [[component]]
@@ -538,12 +556,12 @@ zh_details = "逐字配对轮廓，让「光る夜空」在 0.35 秒内变成「
 
 [[component]]
 id = "path-draw"
-still = 2.35
 group = "geometry"
 api = "PathDraw"
 reference = "scenes#pathdraw"
 title = "Hold the endpoint"
 zh = "保持端点字形"
+still = 2.35
 
 [[component]]
 id = "shader-paint"
@@ -569,15 +587,6 @@ reference = "paint#drawgradient"
 title = "Local gradient"
 zh = "局部渐变"
 
-
-[[component]]
-id = "default-recipe"
-group = "highlight"
-api = "Track / WipeHighlight"
-reference = "tracks#wipehighlight"
-title = "Wipe with a note pulse"
-zh = "带起音脉冲的走字"
-
 [[component]]
 id = "duotone"
 group = "highlight"
@@ -585,6 +594,8 @@ api = "Track / WipeHighlight"
 reference = "tracks#wipehighlight"
 title = "Two-colour fill and outline"
 zh = "填充与描边双色走字"
+details = "Sweeps both the fill and primary outline to separate sung colours."
+zh_details = "走字时同时切换填充色与主描边色，形成双色层次。"
 
 [[component]]
 id = "stroke-flash"
@@ -593,14 +604,8 @@ api = "Track.stroke_flash"
 reference = "tracks#track"
 title = "Outline flash at note onset"
 zh = "起音时描边闪光"
-
-[[component]]
-id = "soft-front"
-group = "highlight"
-api = "WipeHighlight(feather=…)"
-reference = "tracks#wipehighlight"
-title = "Soft, tinted wipe front"
-zh = "带边缘染色的羽化走字"
+details = "Flashes the glyph outline bright at each note attack for crisp beat feedback."
+zh_details = "每次起音瞬间点亮描边闪光，增强踩点反馈。"
 
 [[component]]
 id = "cue-wipe-stepped"
@@ -611,28 +616,14 @@ title = "Stepped color wipe"
 zh = "分步扫色"
 
 [[component]]
-id = "cue-icon-circle"
+id = "cue-icons"
 group = "cues"
-api = "Track.cues"
+api = "Icon('circle' | 'star' | 'petal')"
 reference = "tracks#track"
-title = "Circle icon"
-zh = "圆形图标"
-
-[[component]]
-id = "cue-icon-star"
-group = "cues"
-api = "Track.cues"
-reference = "tracks#track"
-title = "Star icon"
-zh = "星形图标"
-
-[[component]]
-id = "cue-icon-petal"
-group = "cues"
-api = "Track.cues"
-reference = "tracks#track"
-title = "Petal icon"
-zh = "花瓣图标"
+title = "Cue icon shapes"
+zh = "导唱图标样式"
+details = "Displays the three built-in countdown icon shapes—circle, star, and petal."
+zh_details = "展示内置的三种导唱倒数图标：圆形、星形与花瓣。"
 
 [[component]]
 id = "text-cue"
@@ -689,6 +680,8 @@ api = "Motion / Keyframe"
 reference = "motion#keyframe"
 title = "Scale pulse around a pivot"
 zh = "绕支点缩放弹动"
+details = "Scales around the marked centre pivot and returns to baseline."
+zh_details = "围绕中心支点放大弹动后回落至原尺寸。"
 
 [[component]]
 id = "curve-in"
@@ -697,6 +690,8 @@ api = "Motion / Keyframe"
 reference = "motion#keyframe"
 title = "Curved entrance"
 zh = "沿曲线入场"
+details = "Follows the shown parabolic arc into its resting position."
+zh_details = "沿参考虚线所示的抛物线弧度滑入归位。"
 
 [[component]]
 id = "drift-out"
@@ -705,14 +700,6 @@ api = "Motion / Keyframe"
 reference = "motion#keyframe"
 title = "Drift, shrink and fade"
 zh = "漂移、缩小并淡出"
-
-[[component]]
-id = "scatter-out"
-group = "motion"
-api = "TransitionPreset(exit=\"scatter_out\")"
-reference = "motion#transitionpreset"
-title = "Seeded glyph scatter"
-zh = "逐字散开，轨迹可复现"
 
 [[component]]
 id = "tween"
@@ -729,6 +716,8 @@ api = "Motion / Keyframe"
 reference = "motion#keyframe"
 title = "Motion along a curve"
 zh = "沿曲线路径移动"
+details = "Drives an object smoothly along the sampled cubic Bezier guide path."
+zh_details = "沿采样三次贝塞尔参考路径平滑移动对象。"
 
 [[component]]
 id = "lyric-highlights"
@@ -763,22 +752,6 @@ title = "Animated WGSL material"
 zh = "动态 WGSL 材质"
 
 [[component]]
-id = "sparkle"
-group = "particles"
-api = "Track.particles"
-reference = "tracks#track"
-title = "Star bursts at timed glyphs"
-zh = "字形起音处的星光"
-
-[[component]]
-id = "petal"
-group = "particles"
-api = "Track.particles"
-reference = "tracks#track"
-title = "Fluttering petals"
-zh = "翻转飘落的花瓣"
-
-[[component]]
 id = "ribbon"
 group = "particles"
 api = "VectorPath / ShaderPaint"
@@ -793,6 +766,8 @@ api = "TextDraw / Motion"
 reference = "scenes#textdraw"
 title = "Copies at note onset"
 zh = "起音时生成的回声副本"
+details = "Spawns a translucent rising copy of each syllable right at its note onset."
+zh_details = "每个音节起音时生成一个向上飘散的半透明回声副本。"
 
 [[component]]
 id = "echoes"
@@ -801,6 +776,8 @@ api = "TextDraw / Motion"
 reference = "scenes#textdraw"
 title = "Copies trailing the original motion"
 zh = "沿原始动作拖出的延时副本"
+details = "Layers time-delayed copies behind the main object along the same motion."
+zh_details = "沿相同运动轨迹在主对象后方叠加多层延时残影。"
 
 [[component]]
 id = "same-row-morph"
@@ -830,7 +807,7 @@ title = "Reflow a line after replacing a word"
 zh = "换字后重排歌词"
 details = "When HOSHI becomes ほし, its natural width leaves room for the following text and ruby to slide left together."
 zh_details = "HOSHI 换成 ほし 时，假名保持自然字宽，后续文字和注音一同滑入腾出的空间。"
-still = 1.60
+still = 1.6
 
 [[component]]
 id = "lyric-fragments"
@@ -858,6 +835,8 @@ api = "ShaderPaint / MaterialClip"
 reference = "paint#shaderpaint"
 title = "Animated rectangular reveal"
 zh = "矩形遮罩逐渐揭示文字"
+details = "Reveals text left-to-right against the faint ghost silhouette using a WGSL mask."
+zh_details = "用 WGSL 矩形遮罩从左到右逐步揭开文字，底部灰影为完整字形参考。"
 
 [[component]]
 id = "trail-path"
@@ -874,6 +853,8 @@ api = "VectorPath / ShaderPaint"
 reference = "geometry#vectorpath"
 title = "Writing stroke by stroke"
 zh = "按笔顺逐笔书写"
+details = "Reveals each vector stroke sequentially over the faint guide silhouette."
+zh_details = "在底层淡灰参考笔画上按顺序逐笔揭示矢量路径。"
 
 [[component]]
 id = "morph-path"
@@ -893,12 +874,12 @@ zh = "依次淡入、跳起、淡出"
 
 [[component]]
 id = "state-function"
-still = 1.4
 group = "motion"
 api = "Motion / Keyframe"
 reference = "motion#keyframe"
 title = "Pulse opacity with sampled keyframes"
 zh = "用采样关键帧改变透明度"
+still = 1.4
 
 [[component]]
 id = "follow-object"
@@ -907,6 +888,8 @@ api = "Motion / Keyframe"
 reference = "motion#keyframe"
 title = "Follow another object's path with delay"
 zh = "延时跟随另一个对象的轨迹"
+details = "A second object trails the leader along the same guide path with a fixed time delay."
+zh_details = "第二个对象沿同一条参考路径延时跟随主对象运动。"
 
 [[component]]
 id = "object-group"
@@ -923,6 +906,8 @@ api = "ShaderPaint / MaterialClip"
 reference = "paint#shaderpaint"
 title = "Reveal from the centre with a WGSL mask"
 zh = "用 WGSL 遮罩从中央显现"
+details = "Expands a symmetric WGSL clip window outward from the centre."
+zh_details = "从画布中央向两侧对称展开 WGSL 遮罩揭示文字。"
 
 [[component]]
 id = "path-function"
@@ -939,6 +924,8 @@ api = "ShaderPaint / MaterialClip"
 reference = "paint#shaderpaint"
 title = "Reveal through a circular mask"
 zh = "用圆形遮罩露出文字"
+details = "Slides text through the outlined circular aperture mask."
+zh_details = "文字横向穿过画面中标出的圆形遮罩窗口。"
 
 [[component]]
 id = "type-scale"
@@ -987,6 +974,8 @@ api = "WipeHighlight.front_color"
 reference = "tracks#wipehighlight"
 title = "Tinted wipe edge"
 zh = "走字前沿染色"
+details = "Adds a third accent colour right across the feathered boundary between waiting and sung ink."
+zh_details = "在唱前与唱后色的羽化交界处额外叠加第三种前沿染色。"
 
 [[component]]
 id = "entry-assemble-in"
@@ -995,6 +984,8 @@ api = "TransitionPreset(enter='assemble_in')"
 reference = "tracks#track"
 title = "Particle assembly"
 zh = "粒子聚合"
+details = "Glyph fragments fly in and assemble into readable lettering."
+zh_details = "字形碎片从周围飞入并聚合成完整歌词。"
 
 [[component]]
 id = "entry-sparkle"
@@ -1051,6 +1042,8 @@ api = "TransitionPreset(exit='dissolve_out')"
 reference = "tracks#track"
 title = "Particle dissolve"
 zh = "粒子消散"
+details = "Sung lettering breaks into drifting fragments as it leaves."
+zh_details = "唱完的歌词分解为飘散碎片逐渐消散。"
 
 [[component]]
 id = "exit-sparkle"
@@ -1123,11 +1116,3 @@ api = "WipeHighlight / Scanline"
 reference = "tracks#wipehighlight"
 title = "Zoom with scanline"
 zh = "缩放与扫描线"
-
-[[component]]
-id = "decoration-none"
-group = "decoration"
-api = "particles=None"
-reference = "tracks#track"
-title = "Plain wipe"
-zh = "走字无装饰"

@@ -158,19 +158,20 @@ def sample_track(*lines: LyricSource, font: str = "Noto Sans CJK JP") -> Track:
 
 
 def soft_shadow_comparison() -> Scene:
-    """Compare a hard offset shadow with a blurred shadow behind sharp text."""
+    """Place a blurred offset shadow layer behind sharp Japanese lettering."""
     line = sample_line(
         ("星|ほし", 0.45), ("の", 0.25), ("声|こえ", 0.65),
         ("が", 0.20), ("響|ひび", 0.45), ("く", 0.50),
     )
-    base = replace(sample_track(line), size=42, border=1, bold=True,
-                   outline_color=Color.hex("#314458"))
-    offset = Vec2(3, 6)
-    shade = Color.hex("#00000080")
-    half = WIDTH / 2
-    hard = replace(base, region=Rect(0, 0, half, HEIGHT),
-                   shadow=offset, shadow_color=shade)
-    lead = replace(base, region=Rect(half, 0, half, HEIGHT))
+    lead = replace(
+        sample_track(line),
+        size=54,
+        border=1.2,
+        bold=True,
+        outline_color=Color.hex("#314458"),
+    )
+    offset = Vec2(5, 8)
+    shade = Color.hex("#000000a8")
     clear = Color.hex("#00000000")
     shadow_layer = replace(
         lead,
@@ -178,7 +179,7 @@ def soft_shadow_comparison() -> Scene:
         color=clear, ruby_color=clear,
         outline_color=clear, ruby_outline_color=clear,
         highlight=None,
-        shadow=offset, shadow_color=shade, blur=7,
+        shadow=offset, shadow_color=shade, blur=8,
     )
     scene = Scene(width=WIDTH, height=HEIGHT, start=2.2, end=3.7)
     background = PathDraw(
@@ -186,7 +187,7 @@ def soft_shadow_comparison() -> Scene:
         position=Vec2(WIDTH / 2, HEIGHT / 2),
         brush=Brush(Color.hex("#657d95")),
     )
-    return scene.add(background, hard, shadow_layer, lead)
+    return scene.add(background, shadow_layer, lead)
 
 
 def scanline_and_glow() -> Scene:
@@ -271,9 +272,9 @@ def gradient_outline() -> Scene:
     return Scene(width=WIDTH, height=HEIGHT, end=4).add(track)
 
 
-def moving_gradient(text: str = "Sing in color") -> Scene:
+def moving_gradient(text: str = "光る夜空") -> Scene:
     scene = Scene(width=WIDTH, height=HEIGHT, end=4)
-    gradient = DrawGradient(fill=((0, CYAN), (60, PINK)))
+    gradient = DrawGradient(fill=((0, CYAN), (64, PINK)))
     scene.register_motion(
         ShaderMotion(
             "bob",
@@ -288,8 +289,9 @@ def moving_gradient(text: str = "Sing in color") -> Scene:
             text,
             0,
             4,
-            font="DejaVu Sans",
-            size=52,
+            font="Noto Sans CJK JP",
+            bold=True,
+            size=58,
             gradient=gradient,
             position=Vec2(WIDTH / 2, HEIGHT / 2),
             motion=Motion.shader("bob"),
@@ -711,14 +713,107 @@ GALLERY = {
 }
 
 
-def word(text: str = "Sing") -> TextDraw:
+GUIDE_INK = Color.hex("#64748b")
+GUIDE_ACCENT = Color.hex("#38bdf8")
+PIVOT_INK = Color.hex("#f59e0b")
+LABEL_INK = Color.hex("#cbd5e1")
+
+
+def add_pivot_marker(scene: Scene, pos: Vec2, start: float, end: float) -> None:
+    """Mark a rotation or scale pivot with a subtle crosshair and dot."""
+    scene.add(
+        PathDraw(
+            VectorPath.rectangle(24, 2),
+            start,
+            end,
+            position=pos,
+            brush=Brush(color=PIVOT_INK, opacity=0.55),
+        ),
+        PathDraw(
+            VectorPath.rectangle(2, 24),
+            start,
+            end,
+            position=pos,
+            brush=Brush(color=PIVOT_INK, opacity=0.55),
+        ),
+        PathDraw(
+            VectorPath.circle(4.5),
+            start,
+            end,
+            position=pos,
+            brush=Brush(color=PIVOT_INK, opacity=0.85),
+        ),
+    )
+
+
+def add_guide_polyline(
+    scene: Scene,
+    points: list[Vec2],
+    pos: Vec2,
+    start: float,
+    end: float,
+    *,
+    color: Color = GUIDE_INK,
+    opacity: float = 0.45,
+) -> None:
+    """Draw a thin ribbon polyline as a motion path reference guide."""
+    upper, lower = [], []
+    last = len(points) - 1
+    for i, pt in enumerate(points):
+        a, b = points[max(0, i - 1)], points[min(last, i + 1)]
+        length = max(1e-3, hypot(b.x - a.x, b.y - a.y))
+        dx, dy = 1.2 * (a.y - b.y) / length, 1.2 * (b.x - a.x) / length
+        upper.append(Vec2(pt.x + dx, pt.y + dy))
+        lower.append(Vec2(pt.x - dx, pt.y - dy))
+    scene.add(
+        PathDraw(
+            VectorPath.polygon(upper + lower[::-1]),
+            start,
+            end,
+            position=pos,
+            brush=Brush(color=color, opacity=opacity),
+        )
+    )
+
+
+def cue_icons_showcase() -> Scene:
+    """Compare all built-in countdown cue icon shapes side by side."""
+    scene = Scene(width=WIDTH, height=HEIGHT, end=4)
+    specs: tuple[tuple[CueIcon, float, Color], ...] = (
+        ("circle", 130.0, CYAN),
+        ("star", 320.0, GOLD),
+        ("petal", 510.0, PINK),
+    )
+    for icon, cx, color in specs:
+        scene.add(
+            PathDraw(
+                Icon(icon, size=82),
+                0,
+                4,
+                position=Vec2(cx - 41, 62),
+                brush=Brush(color=color),
+            ),
+            TextDraw(
+                icon,
+                0,
+                4,
+                font="DejaVu Sans",
+                size=18,
+                position=Vec2(cx, 186),
+                brush=Brush(color=LABEL_INK, opacity=0.9),
+            ),
+        )
+    return scene
+
+
+def word(text: str = "響く") -> TextDraw:
     return TextDraw(
         text,
         0,
         4,
-        font="DejaVu Sans",
+        font="Noto Sans CJK JP",
         bold=True,
-        size=60,
+        size=64,
         position=Vec2(WIDTH / 2, HEIGHT / 2),
         brush=Brush(color=CYAN),
     )
@@ -770,12 +865,31 @@ def motion_study(effect: str) -> Scene:
         ),
     }
     keys = motions[effect]
-    return Scene(
-        width=WIDTH,
-        height=HEIGHT,
-        start=max(0, keys[0].time - 0.1),
-        end=min(4, keys[-1].time + 0.15),
-    ).add(replace(word(), motion=Motion(keys)))
+    t0 = max(0, keys[0].time - 0.1)
+    t1 = min(4, keys[-1].time + 0.15)
+    scene = Scene(width=WIDTH, height=HEIGHT, start=t0, end=t1)
+    center = Vec2(WIDTH / 2, HEIGHT / 2)
+    if effect in {"transform", "scale-pulse"}:
+        add_pivot_marker(scene, center, t0, t1)
+    elif effect == "curve-in":
+        pts = [
+            Vec2(
+                -140 * (1 - i / 24) ** 2,
+                50 * (1 - i / 24) ** 2 - 160 * (1 - i / 24) * (i / 24),
+            )
+            for i in range(25)
+        ]
+        add_guide_polyline(scene, pts, center, t0, t1, color=GUIDE_ACCENT, opacity=0.45)
+    elif effect in {"slide", "shake", "jump", "drift-out", "tween"}:
+        scene.add(
+            replace(
+                word(),
+                start=t0,
+                end=t1,
+                brush=Brush(color=GUIDE_INK, opacity=0.22),
+            )
+        )
+    return scene.add(replace(word(), motion=Motion(keys)))
 
 
 def path_study(effect: str) -> Scene:
@@ -820,7 +934,8 @@ fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {{
                 )
             )
             scene.add(
-                PathDraw(shape, at, 4, position=pos, materials=(MaterialClip(name),))
+                PathDraw(shape, 0, 4, position=pos, brush=Brush(color=GUIDE_INK, opacity=0.22)),
+                PathDraw(shape, at, 4, position=pos, materials=(MaterialClip(name),)),
             )
         return scene
 
@@ -834,6 +949,15 @@ fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {{
 
     if effect in {"move-along", "follow-object"}:
         scene.end = 2.8 if effect == "follow-object" else 2.55
+        add_guide_polyline(
+            scene,
+            [point(i / 48) for i in range(49)],
+            center,
+            0,
+            scene.end,
+            color=GUIDE_ACCENT,
+            opacity=0.42,
+        )
         for delay, dy, radius, color in [(0.0, 0, 12, CYAN)] + (
             [(0.24, 25, 8, PINK)] if effect == "follow-object" else []
         ):
@@ -888,9 +1012,8 @@ fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {
 
 
 def mask_study(effect: str) -> Scene:
-    scene = Scene(
-        width=WIDTH, height=HEIGHT, end=2.15 if effect == "vector-clip" else 2.55
-    )
+    end = 2.15 if effect == "vector-clip" else 2.55
+    scene = Scene(width=WIDTH, height=HEIGHT, end=end)
     masks = {
         "rectangle-clip": "1.0-smoothstep(0.0,1.0,x-(195.0+250.0*p))",
         "rectangle-function": "1.0-smoothstep(0.0,1.0,abs(x-320.0)-140.0*p)",
@@ -910,44 +1033,60 @@ fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {{
     slide = (
         Motion((Keyframe(0, x=-135), Keyframe(2))) if effect == "vector-clip" else None
     )
+    if effect == "vector-clip":
+        scene.add(
+            PathDraw(
+                VectorPath.circle(83),
+                0,
+                end,
+                position=Vec2(WIDTH / 2, HEIGHT / 2),
+                brush=Brush(filled=False, border=2, outline_color=GUIDE_ACCENT, opacity=0.65),
+            )
+        )
+    else:
+        scene.add(
+            replace(
+                word("光る夜空"),
+                size=62,
+                end=end,
+                brush=Brush(color=GUIDE_INK, opacity=0.20),
+            )
+        )
     return scene.add(
-        replace(word("Reveal"), materials=(MaterialClip("mask"),), motion=slide)
+        replace(word("光る夜空"), size=62, materials=(MaterialClip("mask"),), motion=slide)
     )
 
 
 def band_study(effect: str) -> Scene:
     scene = Scene(width=WIDTH, height=HEIGHT, start=1.2, end=2.85)
     inks = {
-        "sweep-brighten": "mix(base, vec3<f32>(1.0), 0.5)",
+        "sweep-brighten": "mix(base, vec3<f32>(1.0), 0.55)",
         "sweep-follow-before": "waiting",
         "sweep-follow-after": "sung",
-        "sweep-gradient": "mix(waiting, sung, clamp((ctx.screen.y-80.0)/80.0,0.0,1.0))",
+        "sweep-gradient": "mix(waiting, sung, clamp((ctx.screen.y-75.0)/90.0,0.0,1.0))",
     }
-    for x, paint in ((160, "vec3<f32>(0.59,0.95,1.0)"), (480, inks[effect])):
-        name = f"strip_{x}"
-        scene.register_material(
-            ShaderPaint(
-                name,
-                f"""
+    scene.register_material(
+        ShaderPaint(
+            "strip",
+            f"""
 fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {{
-    let front = {x - 92:.1f} + 184.0 * clamp((ctx.time-1.0)/2.0, 0.0, 1.0);
+    let front = 140.0 + 360.0 * clamp((ctx.time-1.0)/2.0, 0.0, 1.0);
     let waiting = vec3<f32>(0.44,0.35,0.66);
-    let sung = vec3<f32>(0.86,0.52,0.17);
+    let sung = vec3<f32>(0.90,0.55,0.18);
     let base = mix(sung,waiting,smoothstep(front-0.5,front+0.5,ctx.screen.x));
-    let band = 1.0 - smoothstep(11.0,13.0,abs(ctx.screen.x-front));
-    return vec4<f32>(mix(base,{paint},band),ink.a);
+    let band = 1.0 - smoothstep(16.0,19.0,abs(ctx.screen.x-front));
+    return vec4<f32>(mix(base,{inks[effect]},band),ink.a);
 }}""",
-            )
         )
-        scene.add(
-            replace(
-                word("GLOW"),
-                size=43,
-                position=Vec2(x, 120),
-                materials=(MaterialClip(name),),
-            )
+    )
+    return scene.add(
+        replace(
+            word("光る夜空"),
+            size=68,
+            position=Vec2(WIDTH / 2, HEIGHT / 2),
+            materials=(MaterialClip("strip"),),
         )
-    return scene
+    )
 
 
 def draw_study(effect: str) -> Scene:
@@ -965,8 +1104,7 @@ def draw_study(effect: str) -> Scene:
         )
     if effect == "type-scale":
         return scene.add(
-            replace(label, position=Vec2(160, 120)),
-            replace(label, position=Vec2(480, 120), scale=Vec2(0.78, 1.32)),
+            replace(word("響く声"), size=60, scale=Vec2(0.72, 1.42))
         )
     if effect == "object-group":
         scene.end = 1.8
@@ -1073,31 +1211,50 @@ def build(effect: str) -> Scene:
         scene.start, scene.end = 0.8, 3.2
         return scene
     if effect == "shader-paint":
-        scene = ribbon_scene("Sing", "DejaVu Sans")
+        scene = ribbon_scene("光る夜空", "Noto Sans CJK JP")
         scene.start, scene.end = 1.4, 2.6
         return scene
     if effect == "shader-motion":
-        return moving_gradient("Sing")
+        return moving_gradient("光る夜空")
     cue = effect.removesuffix("-cue") if effect.endswith("-cue") else ""
+    if effect == "cue-icons":
+        return cue_icons_showcase()
     if effect == "sweep-ruby":
-        base = sample_track(sample_line(("歌声|うたごえ", 2.0)))
+        base = replace(
+            sample_track(sample_line(("歌声|うたごえ", 1.15), ("を", 0.25), ("響|ひび", 0.60))),
+            size=58,
+            bold=True,
+        )
     elif effect.startswith("sweep-"):
-        base = sample_track(sample_line(("GLOW", 2.0)), font="DejaVu Sans")
+        base = replace(sample_track(sample_line(("光る夜空", 2.0))), size=66, bold=True)
+    elif cue or effect == "cue-wipe-stepped":
+        base = replace(sample_track(sample_line(("星の声", 2.0))), size=46, bold=True)
+    elif effect.startswith(("entry-", "exit-")):
+        base = replace(
+            sample_track(
+                sample_line(("星", 0.35), ("の", 0.20), ("声", 0.45), ("が", 0.25), ("響", 0.45), ("く", 0.30))
+            ),
+            size=58,
+            bold=True,
+        )
     else:
-        base = sample_track(
-            sample_line(("S", 0.28), ("i", 0.34), ("n", 0.48), ("g", 0.9)),
-            font="DejaVu Sans",
+        base = replace(
+            sample_track(
+                sample_line(("夜", 0.30), ("空", 0.35), ("に", 0.20), ("響", 0.50), ("く", 0.65))
+            ),
+            size=58,
+            bold=True,
         )
     track = base
     band = Scanline(color=GOLD, width=16, softness=5)
     if effect == "karaoke-rows":
         scene.start, scene.end = 0.5, 2.95
         lines = (
-            sample_line(("Here ", 0.38), ("we", 0.65), start=0.6),
-            sample_line(("go", 1.1), start=1.7, line_id="reply"),
+            sample_line(("星を", 0.45), ("追う", 0.60), start=0.6),
+            sample_line(("光の中へ", 1.05), start=1.7, line_id="reply"),
         )
         return scene.add(
-            replace(sample_track(*lines, font="DejaVu Sans"), rows=2, size=36)
+            replace(sample_track(*lines), rows=2, size=44, bold=True)
         )
     if effect.startswith("cue-icon-"):
         icon = cast(CueIcon, effect.removeprefix("cue-icon-"))
@@ -1106,65 +1263,86 @@ def build(effect: str) -> Scene:
         )
     if effect == "lyric-echo":
         scene.end = 3.5
-        scene.add(base)
+        echo_text = "光る夜空"
+        echo_base = replace(
+            sample_track(
+                sample_line(("光", 0.32), ("る", 0.32), ("夜", 0.46), ("空", 0.90))
+            ),
+            size=58,
+            bold=True,
+        )
+        scene.add(echo_base)
         [row] = scene.layout(include_syllables=True).tracks[0].lines
         for syllable in row.syllables:
             a, b = syllable.timing
             scene.add(
                 TextDraw(
-                    "Sing"[syllable.index],
+                    echo_text[syllable.index],
                     a,
-                    b + 0.2,
-                    font="DejaVu Sans",
-                    size=base.size,
+                    b + 0.25,
+                    font="Noto Sans CJK JP",
+                    bold=True,
+                    size=echo_base.size,
                     position=syllable.bounds.center,
-                    brush=Brush(color=PINK, opacity=0.58),
-                    motion=Motion((Keyframe(a), Keyframe(b + 0.2, y=-30, opacity=0))),
+                    brush=Brush(color=PINK, opacity=0.62),
+                    motion=Motion((Keyframe(a), Keyframe(b + 0.25, y=-34, opacity=0))),
                 )
             )
         return scene
     if effect == "lyric-highlights":
-        line = next(iter(cast(tuple[LyricSource, ...], base.source)))
+        hl_base = replace(
+            sample_track(
+                sample_line(("夜", 0.32), ("空", 0.38), ("の", 0.28), ("星", 0.82))
+            ),
+            size=60,
+            bold=True,
+        )
+        line = next(iter(cast(tuple[LyricSource, ...], hl_base.source)))
         return scene.add(
             replace(
-                base,
+                hl_base,
                 effects=(
-                    LyricEffect(LyricSpan.text(line.id, "i"), sung_fill=PINK),
-                    LyricEffect(LyricSpan.text(line.id, "n"), sung_fill=GOLD),
+                    LyricEffect(LyricSpan.text(line.id, "空"), sung_fill=PINK),
+                    LyricEffect(LyricSpan.text(line.id, "星"), sung_fill=GOLD),
                 ),
             )
         )
     if effect == "stroke-flash":
-        return scene.add(replace(base, stroke_flash=True))
+        return scene.add(
+            replace(
+                base,
+                border=4.0,
+                outline_color=Color.hex("#334155"),
+                stroke_flash=True,
+            )
+        )
     if effect == "vector-guide":
         triangle = VectorPath.polygon([(0.08, -0.72), (0.63, -0.38), (0.08, -0.04)])
         return scene.add(replace(
             base,
-            source=(sample_line(("◆", 0.4), ("Sing", 1.6)),),
-            symbols={"◆": LyricSymbol(triangle, advance=0.72)},
+            source=(sample_line(("◆", 0.45), ("星の声", 1.55)),),
+            symbols={"◆": LyricSymbol(triangle, advance=0.78)},
         ))
     if effect in {"sweep-front-tint", "soft-front"}:
-        base = sample_track(sample_line(("GLOW", 2.0)), font="DejaVu Sans")
-        for x in (0, 320):
-            track = replace(
-                base,
-                region=Rect(x, 0, 320, HEIGHT),
-                size=31,
+        return scene.add(
+            replace(
+                sample_track(sample_line(("光る夜空", 2.0))),
+                size=66,
+                bold=True,
                 highlight=WipeHighlight(
                     color=CYAN,
-                    feather=18 if x or effect == "sweep-front-tint" else 0,
-                    front_color=GOLD if x else None,
+                    feather=22,
+                    front_color=GOLD,
                 ),
             )
-            scene.add(track)
-        return scene
+        )
     if cue or effect == "cue-wipe-stepped":
         scene.start, scene.end = 0.1, 1.33
     if effect == "cue-wipe-stepped":
         return scene.add(
             replace(
                 base,
-                source=(sample_line(("Sing", 2.0)),),
+                source=(sample_line(("星の声", 2.0)),),
                 cues={"wipe": WipeCue(progress="stepped", step_duration_hint=1 / 3)},
                 line_cues={"line": (LyricCue("count", "wipe", placement="inline"),)},
             )
@@ -1180,6 +1358,8 @@ def build(effect: str) -> Scene:
         return scene.add(
             replace(
                 base,
+                border=3.8 if effect == "duotone" else base.border,
+                outline_color=Color.hex("#334155") if effect == "duotone" else base.outline_color,
                 color=PINK if effect == "karaoke-theme" else WHITE,
                 highlight=WipeHighlight(
                     color=CYAN,
@@ -1314,24 +1494,45 @@ def build(effect: str) -> Scene:
             raise ValueError(effect)
         track = replace(base, highlight=wipe)
     elif effect.startswith("type-"):
+        type_base = replace(
+            sample_track(sample_line(("星の響き", 2.0))),
+            size=64,
+            bold=False,
+        )
         variants = {
-            "family": replace(base, font="DejaVu Serif"),
-            "size": replace(base, size=48),
-            "bold": replace(base, bold=True),
-            "italic": replace(base, italic=True),
-            "spacing": replace(base, spacing=5),
-            "border": replace(base, border=4),
-            "blur": replace(base, blur=2),
-            "shadow": replace(base, shadow=Vec2(4, 4)),
+            "family": replace(type_base, font="Noto Serif CJK JP", size=66),
+            "size": replace(type_base, source=(sample_line(("響く", 2.0)),), size=92, bold=True),
+            "bold": replace(type_base, bold=True, size=68),
+            "italic": replace(
+                type_base,
+                source=(sample_line(("風を追う", 2.0)),),
+                italic=True,
+                bold=True,
+                size=66,
+            ),
+            "spacing": replace(
+                type_base,
+                source=(sample_line(("星の声", 2.0)),),
+                spacing=30,
+                size=56,
+            ),
+            "border": replace(
+                type_base,
+                bold=True,
+                border=7.0,
+                outline_color=Color.hex("#0f172a"),
+            ),
+            "blur": replace(type_base, bold=True, blur=4.5, color=CYAN),
+            "shadow": replace(
+                type_base,
+                bold=True,
+                shadow=Vec2(8, 8),
+                shadow_color=Color.hex("#000000d8"),
+            ),
         }
         track = variants[effect.removeprefix("type-")]
     elif effect != "highlight-none":
         raise ValueError(effect)
-    if effect.startswith(("type-", "sweep-")) and effect not in {
-        "sweep-particles",
-    }:
-        scene.add(replace(base, size=25, region=Rect(0, 0, 320, 240)))
-        track = replace(track, size=track.size * 25 / 39, region=Rect(320, 0, 320, 240))
     return scene.add(track)
 
 

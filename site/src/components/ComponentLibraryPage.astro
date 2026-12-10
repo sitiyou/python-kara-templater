@@ -67,11 +67,14 @@ function folder(entry: Component): string {
 
 		<PreviewGrid locale={locale}>
 			<nav slot="index" class="component-index" aria-label={copy.navigation}>
-				{groups.map(({id, label, hint}) => (
+				{groups.map(({id, label, hint, items}) => (
 					<a href={`#${id}`}>
 						<ComponentCategoryIcon category={id} />
 						<span class="component-index-label">
-							<strong>{label}</strong>
+							<span class="component-index-head">
+								<strong>{label}</strong>
+								<span class="component-index-count">{items.length}</span>
+							</span>
 							<span>{hint}</span>
 						</span>
 					</a>
@@ -87,26 +90,53 @@ function folder(entry: Component): string {
 			<p class="component-results" role="status" data-matches={copy.matches} data-empty={copy.noMatches}></p>
 			{groups.map(({id, label, description, items}) => (
 				<section class="component-section" aria-labelledby={id}>
-					<h2 id={id}>{label}</h2>
+					<div class="component-section-head">
+						<h2 id={id}>{label}</h2>
+						<span class="component-section-count">{items.length}</span>
+					</div>
 					{description && <p class="component-description">{description}</p>}
 					<div class="gallery-grid component-grid">
 						{items.map((item) => {
 							const title = locale === "zh-cn" ? item.zh : item.title;
 							const details = locale === "zh-cn" ? item.zh_details : item.details;
 							const [page, anchor] = item.reference.split("#");
+							const mediaBase = folder(item);
 							return (
 								<article class="gallery-card" id={item.id}>
-									<CardPreview folder={folder(item)} title={title} locale={locale} animated={Boolean(item.video)} />
+									<div class="component-card-media">
+										<CardPreview folder={mediaBase} title={title} locale={locale} animated={Boolean(item.video)} />
+										{!item.video && (
+											<div class="component-badges">
+												<span class="component-badge component-badge-static">{copy.badgeStatic}</span>
+											</div>
+										)}
+										<button
+											type="button"
+											class="component-inspect-btn"
+											data-inspect
+											data-title={title}
+											data-api={item.api}
+											data-details={details ?? ""}
+											data-poster={`${mediaBase}card.jpg`}
+											data-video={item.video ? `${mediaBase}card.mp4` : ""}
+											aria-label={`${copy.inspectLabel}: ${title}`}
+											title={copy.inspectLabel}
+										>
+											{copy.inspectLabel}
+										</button>
+									</div>
 									<div class="gallery-caption">
 										<h3>{title}</h3>
 										<a class="component-api" href={url(`reference/${page}/#${anchor}`, locale)} title={copy.reference}>
 											<code>{item.api}</code>
 										</a>
 										{details && <p class="component-detail">{details}</p>}
-										{item.gallery && <a class="component-example" href={url(`gallery/${item.gallery}/`, locale)}>{copy.galleryExample}</a>}
-										{item.live && <button type="button" class="component-trial" data-trial={item.id} data-title={title}>
-											{trial}
-										</button>}
+										<div class="component-actions">
+											{item.gallery && <a class="component-example" href={url(`gallery/${item.gallery}/`, locale)}>{copy.galleryExample}</a>}
+											{item.live && <button type="button" class="component-trial" data-trial={item.id} data-title={title}>
+												{trial}
+											</button>}
+										</div>
 										{item.sampled && <p class="component-note">{copy.sampled}</p>}
 									</div>
 								</article>
@@ -123,6 +153,17 @@ function folder(entry: Component): string {
 			</div>
 			<div data-live-player></div>
 		</dialog>
+		<dialog class="component-inspect-dialog" aria-labelledby="component-inspect-title">
+			<div class="component-live-heading">
+				<h2 id="component-inspect-title"></h2>
+				<form method="dialog"><button type="submit" aria-label={copy.closeInspect} autofocus>×</button></form>
+			</div>
+			<div class="component-inspect-stage" data-inspect-stage></div>
+			<div class="component-inspect-meta">
+				<code data-inspect-api></code>
+				<p data-inspect-details></p>
+			</div>
+		</dialog>
 		{components.filter((entry) => entry.live).map((item) => item.live && (
 			<template id={`live-${item.id}`}>
 				<LivePreview locale={locale} resources={folder(item) + "live/"} demo={{
@@ -137,29 +178,70 @@ function folder(entry: Component): string {
 	</div>
 </StarlightPage>
 <script>
-	function bindComponentTrial() {
+	function bindComponentDialogs() {
 		const gallery = document.querySelector(".component-library");
-		const dialog = gallery?.querySelector<HTMLDialogElement>("dialog.component-live-dialog");
-		const target = dialog?.querySelector("[data-live-player]");
-		const heading = dialog?.querySelector("h2");
-		if (!gallery || !dialog || !target || !heading || dialog.dataset.connected) return;
-		dialog.dataset.connected = "true";
+		const liveDialog = gallery?.querySelector<HTMLDialogElement>("dialog.component-live-dialog");
+		const liveTarget = liveDialog?.querySelector("[data-live-player]");
+		const liveHeading = liveDialog?.querySelector("h2");
+		const inspectDialog = gallery?.querySelector<HTMLDialogElement>("dialog.component-inspect-dialog");
+		const inspectStage = inspectDialog?.querySelector("[data-inspect-stage]");
+		const inspectTitle = inspectDialog?.querySelector("#component-inspect-title");
+		const inspectApi = inspectDialog?.querySelector("[data-inspect-api]");
+		const inspectDetails = inspectDialog?.querySelector("[data-inspect-details]");
+		if (!gallery || gallery.dataset.connected) return;
+		gallery.dataset.connected = "true";
 		let opener: HTMLButtonElement | undefined;
+
 		gallery.addEventListener("click", (event) => {
 			if (!(event.target instanceof Element)) return;
-			const button = event.target.closest<HTMLButtonElement>("button[data-trial]");
-			const template = button && document.getElementById("live-" + button.dataset.trial);
-			if (!button || !(template instanceof HTMLTemplateElement)) return;
-			opener = button;
-			heading.textContent = button.dataset.title ?? "";
-			dialog.showModal();
-			target.replaceChildren(template.content.cloneNode(true));
+			const trialBtn = event.target.closest<HTMLButtonElement>("button[data-trial]");
+			if (trialBtn && liveDialog && liveTarget && liveHeading) {
+				const template = document.getElementById("live-" + trialBtn.dataset.trial);
+				if (!(template instanceof HTMLTemplateElement)) return;
+				opener = trialBtn;
+				liveHeading.textContent = trialBtn.dataset.title ?? "";
+				liveDialog.showModal();
+				liveTarget.replaceChildren(template.content.cloneNode(true));
+				return;
+			}
+			const inspectBtn = event.target.closest<HTMLButtonElement>("button[data-inspect]");
+			if (inspectBtn && inspectDialog && inspectStage && inspectTitle && inspectApi && inspectDetails) {
+				opener = inspectBtn;
+				inspectTitle.textContent = inspectBtn.dataset.title ?? "";
+				inspectApi.textContent = inspectBtn.dataset.api ?? "";
+				const desc = inspectBtn.dataset.details ?? "";
+				inspectDetails.textContent = desc;
+				inspectDetails.toggleAttribute("hidden", !desc);
+				const videoSrc = inspectBtn.dataset.video;
+				if (videoSrc) {
+					const video = document.createElement("video");
+					video.src = videoSrc;
+					video.poster = inspectBtn.dataset.poster ?? "";
+					video.controls = true;
+					video.autoplay = true;
+					video.loop = true;
+					video.muted = true;
+					video.playsInline = true;
+					inspectStage.replaceChildren(video);
+				} else {
+					const img = document.createElement("img");
+					img.src = inspectBtn.dataset.poster ?? "";
+					img.alt = inspectBtn.dataset.title ?? "";
+					inspectStage.replaceChildren(img);
+				}
+				inspectDialog.showModal();
+			}
 		});
-		dialog.addEventListener("close", () => {
-			target.replaceChildren();
+
+		liveDialog?.addEventListener("close", () => {
+			liveTarget?.replaceChildren();
+			opener?.focus();
+		});
+		inspectDialog?.addEventListener("close", () => {
+			inspectStage?.replaceChildren();
 			opener?.focus();
 		});
 	}
-	bindComponentTrial();
-	document.addEventListener("astro:page-load", bindComponentTrial);
+	bindComponentDialogs();
+	document.addEventListener("astro:page-load", bindComponentDialogs);
 </script>

@@ -72,10 +72,10 @@ scene.export("build/soft-shadow.hook")
 
 `layout_role="overlay"` 让两层共用同一个歌词位置。用 `shadow` 调整阴影位置，用 `blur` 调整边缘的柔和程度。
 
-导出[组件预览](../examples/component-coverage.md#排印)，就能在同一句歌词的相同走字进度下比较两种阴影。
+导出[组件预览](../examples/component-coverage.md#字体与字形样式)，查看走字时正文与注音后方的柔和阴影。
 
 ```sh
-python -m examples.component_previews type-soft-shadow build/soft-shadow-comparison.hook
+python -m examples.component_previews type-soft-shadow build/soft-shadow-preview.hook
 ```
 
 ## 入场与退场过渡
