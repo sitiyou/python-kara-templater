@@ -467,12 +467,247 @@ def porcelain_mincho(document: Document | None = None) -> Scene:
     return scene.add(shadow, track)
 
 
+HOLO_WGSL = """
+fn shade(ink: vec4<f32>, ctx: KaraPaintContext, speed: f32, sat: f32, sheen: f32) -> vec4<f32> {
+    let phase = ctx.screen.x * 0.018 + ctx.screen.y * 0.025 - ctx.time * speed;
+    let rainbow = 0.55 + 0.45 * cos(phase + vec3<f32>(0.0, 2.094, 4.188));
+    let pearl = mix(vec3<f32>(0.92, 0.96, 1.0), rainbow, sat);
+    let spec = pow(0.5 + 0.5 * sin(ctx.screen.x * 0.045 - ctx.time * speed * 1.4), 6.0);
+    return vec4<f32>(mix(pearl, vec3<f32>(1.0), spec * sheen), ink.a);
+}
+"""
+
+
+def cyber_neon(document: Document | None = None) -> Scene:
+    """Dark core lettering with cyan neon tubes that ignite into magenta."""
+    scene, base, px = lettering_sample(document)
+    track = replace(
+        base,
+        font="Noto Sans CJK JP",
+        bold=True,
+        spacing=4 * px,
+        color=Color.hex("#161e36"),
+        outline_color=Color.hex("#3ef2ff"),
+        border=2.4 * px,
+        ruby_border=1.1 * px,
+        glow=Glow(Color.hex("#22d3ee"), border=3.2 * px, blur=8 * px, opacity=0.75),
+        after_glow=Glow(Color.hex("#ff3ec9"), border=4 * px, blur=10 * px, opacity=0.9),
+        after_gradient=Gradient(((0, Color.hex("#ff73e6")), (1, Color.hex("#8b5cf6")))),
+        stroke_flash=True,
+        highlight=WipeHighlight(
+            color=Color.hex("#ff4fd8"),
+            outline_color=Color.hex("#ffe4fb"),
+            feather=5 * px,
+            scanline=Scanline(color=Color.hex("#ffffff"), width=10 * px, softness=4 * px),
+        ),
+        transitions=TransitionPreset(
+            enter="glow_in",
+            exit="glow_out",
+            enter_duration=0.28,
+            exit_duration=0.32,
+        ),
+    )
+    return scene.add(track)
+
+
+def sakura_breeze(document: Document | None = None) -> Scene:
+    """Warm Mincho lettering washed in sakura pink with drifting note-onset petals."""
+    scene, base, px = lettering_sample(document)
+    track = replace(
+        base,
+        font="Noto Serif CJK JP",
+        bold=True,
+        spacing=2.5 * px,
+        color=Color.hex("#fff5f7"),
+        outline_color=Color.hex("#5c3342"),
+        border=1.5 * px,
+        ruby_border=0.8 * px,
+        after_gradient=Gradient(((0, Color.hex("#ffd6e5")), (1, Color.hex("#f472b6")))),
+        after_glow=Glow(Color.hex("#f9a8d4"), border=2.5 * px, blur=7 * px, opacity=0.7),
+        highlight=WipeHighlight(
+            color=Color.hex("#f472b6"),
+            feather=14 * px,
+            front_color=Color.hex("#fff7d6"),
+        ),
+        particles=ParticlePreset(
+            "petal",
+            size=0.45,
+            rate=10,
+            seed=7,
+            colors=(Color.hex("#ffc2d4"), Color.hex("#ff9ebb"), Color.hex("#fff0f5")),
+        ),
+        transitions=TransitionPreset(
+            enter="wave_in",
+            exit="char_fade",
+            enter_duration=0.38,
+            exit_duration=0.36,
+        ),
+    )
+    return scene.add(track)
+
+
+def gold_foil(document: Document | None = None) -> Scene:
+    """Cinematic serif lettering with metallic champagne foil and twin gold rims."""
+    scene, base, px = lettering_sample(document)
+    track = replace(
+        base,
+        font="Noto Serif CJK JP",
+        bold=True,
+        spacing=5 * px,
+        color=Color.hex("#b8c1d1"),
+        outline_color=Color.hex("#0d0f17"),
+        border=2.0 * px,
+        ruby_border=0.9 * px,
+        secondary_outline=SecondaryOutline(1.4 * px, Color.hex("#6b5426")),
+        after_secondary_outline=SecondaryOutline(1.6 * px, Color.hex("#f5d482")),
+        after_gradient=Gradient((
+            (0.0, Color.hex("#fff6d1")),
+            (0.52, Color.hex("#e6b655")),
+            (1.0, Color.hex("#9e6b1e")),
+        )),
+        after_glow=Glow(Color.hex("#f6c453"), border=3 * px, blur=8 * px, opacity=0.65),
+        highlight=WipeHighlight(
+            color=Color.hex("#e6b655"),
+            angle=15,
+            feather=6 * px,
+            scanline=Scanline(color=Color.hex("#fffbeb"), width=12 * px, softness=5 * px),
+        ),
+        transitions=TransitionPreset(
+            enter="tracking_in",
+            exit="fade",
+            enter_duration=0.40,
+            exit_duration=0.38,
+        ),
+    )
+    return scene.add(track)
+
+
+def holo_prism(document: Document | None = None) -> Scene:
+    """Iridescent WGSL holographic sheen revealed by the karaoke wipe."""
+    scene, base, px = lettering_sample(document)
+    scene.register_material(ShaderPaint("holo_prism", HOLO_WGSL))
+    clip = MaterialClip(
+        "holo_prism",
+        wipe_mix=0.0,
+        arguments=(
+            PaintInput("flow_speed", 2.6),
+            PaintInput("prism_sat", 0.85),
+            PaintInput("sheen", 0.55),
+        ),
+    )
+    track = replace(
+        base,
+        font="Noto Sans CJK JP",
+        bold=True,
+        spacing=2 * px,
+        color=Color.hex("#e2ecff"),
+        outline_color=Color.hex("#202a44"),
+        border=2.4 * px,
+        ruby_border=1.0 * px,
+        secondary_outline=SecondaryOutline(1.2 * px, Color.hex("#93c5fd")),
+        after_glow=Glow(Color.hex("#a5f3fc"), border=3 * px, blur=8 * px, opacity=0.7),
+        highlight=WipeHighlight(color=Color.hex("#ffffff"), feather=10 * px),
+        particles=ParticlePreset("twinkle", size=0.36, rate=8, seed=12),
+        effects=(LyricEffect(LyricSpan(), material=clip, clock="display"),),
+        transitions=TransitionPreset(
+            enter="tilt_pop",
+            exit="scatter_out",
+            enter_duration=0.30,
+            exit_duration=0.34,
+        ),
+    )
+    return scene.add(track)
+
+
+def retro_arcade(document: Document | None = None) -> Scene:
+    """Punchy rhythm-game onset colour switch with comic outline and note bursts."""
+    font = "Zen Maru Gothic Black"
+    if resolve_font(font).get("match") == "fallback":
+        raise ValueError(f"Install {font} to use the Retro Arcade style")
+    scene, base, px = lettering_sample(document)
+    track = replace(
+        base,
+        font=font,
+        spacing=3 * px,
+        color=Color.hex("#f8fafc"),
+        outline_color=Color.hex("#141229"),
+        border=3.8 * px,
+        ruby_border=1.4 * px,
+        secondary_outline=SecondaryOutline(2.2 * px, Color.hex("#22d3ee")),
+        after_secondary_outline=SecondaryOutline(2.4 * px, Color.hex("#ff3b6b")),
+        shadow=Vec2(5 * px, 6 * px),
+        shadow_color=Color.hex("#3b1d5e"),
+        stroke_flash=True,
+        highlight=SwitchHighlight(
+            color=Color.hex("#ffe64d"),
+            outline_color=Color.hex("#2a0e37"),
+        ),
+        particles=ParticlePreset(
+            "note",
+            size=0.42,
+            rate=8,
+            seed=9,
+            colors=(Color.hex("#ffe64d"), Color.hex("#22d3ee"), Color.hex("#ff3b6b")),
+        ),
+        transitions=TransitionPreset(
+            enter="stretch_in",
+            exit="spin_flip",
+            enter_duration=0.26,
+            exit_duration=0.30,
+        ),
+    )
+    return scene.add(track)
+
+
+def winter_frost(document: Document | None = None) -> Scene:
+    """Translucent ice-blue Mincho with wide feathered aurora sweep and drifting snow."""
+    scene, base, px = lettering_sample(document)
+    track = replace(
+        base,
+        font="Noto Serif CJK JP",
+        bold=True,
+        spacing=3.5 * px,
+        color=Color.hex("#cce8f4"),
+        outline_color=Color.hex("#1e3a5f"),
+        border=1.4 * px,
+        ruby_border=0.7 * px,
+        glow=Glow(Color.hex("#7dd3fc"), border=2.2 * px, blur=6 * px, opacity=0.45),
+        after_glow=Glow(Color.hex("#e0f2fe"), border=3.8 * px, blur=10 * px, opacity=0.85),
+        after_gradient=Gradient((
+            (0.0, Color.hex("#ffffff")),
+            (0.55, Color.hex("#7dd3fc")),
+            (1.0, Color.hex("#818cf8")),
+        )),
+        highlight=WipeHighlight(color=Color.hex("#e0f2fe"), feather=18 * px),
+        particles=ParticlePreset(
+            "snow",
+            size=0.42,
+            rate=9,
+            seed=3,
+            colors=(Color.hex("#ffffff"), Color.hex("#bae6fd"), Color.hex("#e0f2fe")),
+        ),
+        transitions=TransitionPreset(
+            enter="char_fade",
+            exit="char_fade",
+            enter_duration=0.40,
+            exit_duration=0.45,
+        ),
+    )
+    return scene.add(track)
+
+
 GALLERY = {
     "scanline-and-glow": scanline_and_glow,
     "gradient-outline-wipe": gradient_outline,
     "lollipop": lollipop,
     "coral-italic": coral_italic,
     "porcelain-mincho": porcelain_mincho,
+    "cyber-neon": cyber_neon,
+    "sakura-breeze": sakura_breeze,
+    "gold-foil": gold_foil,
+    "holo-prism": holo_prism,
+    "retro-arcade": retro_arcade,
+    "winter-frost": winter_frost,
 }
 
 

@@ -106,6 +106,12 @@ python -m examples.component_previews gradient-outline-wipe build/gradient.hook
 | `lollipop` | A heavy rounded face, cream rim, hard shadow and a blue-to-pink sweep. Start here for candy-sticker lettering. |
 | `coral-italic` | Slanted bold type, a burgundy shadow and a narrow coral sweep. Start here for forward-driving vocals. |
 | `porcelain-mincho` | Ivory Mincho, a blurred shadow and a jade gradient. Start here for a soft, quiet look with legible fine strokes. |
+| `cyber-neon` | Dark fills framed by glowing cyan tubes that ignite into magenta with a white scanline and onset stroke flash. |
+| `sakura-breeze` | Warm Mincho lettering washed in sakura pink with a golden feathered front and note-onset cherry petals. |
+| `gold-foil` | Wide-tracked serif lettering, twin gold rims and a tilted metallic champagne foil sweep. |
+| `holo-prism` | A custom WGSL holographic sheen revealed through the wipe, with live flow, saturation and sheen sliders. |
+| `retro-arcade` | Chunky rounded lettering with comic dual outlines, onset colour switching (`SwitchHighlight`) and note bursts. |
+| `winter-frost` | Translucent ice-blue Mincho with a wide feathered aurora sweep, cool halo and drifting snowflakes. |
 
 Download the script from a lettering example and pass it to `--effect` to apply the style to your own timed ASS file. The gallery page includes the command.
 

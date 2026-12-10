@@ -77,3 +77,95 @@ still = 1.72
 title = "青瓷明朝"
 summary = "象牙白明朝体叠一层柔焦阴影，青瓷渐变缓缓晕进细笔画，整句轻淡入退。"
 details = "适合抒情歌和氛围镜头。把模糊留在阴影层，保住明朝体的衬线。先在中间亮度的镜头上调阴影，再按细笔画调走字的柔边。"
+
+[[demo]]
+id = "cyber-neon"
+components = ["glow", "lyric-gradient", "highlight-scanline", "stroke-flash", "entry-glow-in"]
+title = "Cyber neon"
+summary = "Dark indigo fills framed by glowing cyan tubes that ignite into magenta with a white scanline and onset stroke flash."
+details = "Use this for electronic, synthwave, and night-stage footage. Keep the dark core and bright neon rim when swapping the waiting and sung glow colours, then tune the scanline width to match your stroke weight."
+guide = "guides/karaoke-effects/"
+accent = "#ff4fd8"
+still = 1.65
+[demo.zh-cn]
+title = "赛博霓虹"
+summary = "深靛蓝暗字面配霓虹青灯管轮廓，走字扫过瞬间点亮电光品红渐变，伴随白色扫线与起音描边爆闪。"
+details = "适合电音、合成器浪潮和夜景舞台镜头。换配色时保留暗字面与高亮霓虹边的反差，再按描边粗细微调扫描线宽度。"
+
+[[demo]]
+id = "sakura-breeze"
+components = ["decoration-petal", "sweep-front-tint", "lyric-gradient", "entry-wave-in"]
+title = "Sakura breeze"
+summary = "Warm Mincho lettering washed in sakura pink with a golden feathered front and note-onset cherry petals."
+details = "Use this for spring ballads and warm acoustic tracks. Adjust the petal rate and palette first so the particles complement bright scenes without crowding the ruby readings."
+guide = "guides/particles/"
+accent = "#f9a8d4"
+still = 1.80
+[demo.zh-cn]
+title = "落樱春风"
+summary = "温润樱奶白明朝体配梅褐细边，暖金柔光前沿晕开樱粉渐变，每个音节起音飘落樱花瓣粒子。"
+details = "适合春日抒情歌和温暖人声。先调花瓣密度与配色，让粒子在明亮镜头里不抢注音风头，再微调柔边宽度。"
+
+[[demo]]
+id = "gold-foil"
+components = ["lyric-gradient", "secondary-outline", "sweep-angle", "entry-tracking-in"]
+title = "Gold foil"
+summary = "Wide-tracked serif lettering with twin gold rims, a tilted metallic sheen, and three-stop champagne foil."
+details = "Use this for orchestral themes and theatrical endings. Keep the dark inner outline between the foil fill and outer gold rim so the metallic gradient stays crisp over busy highlights."
+guide = "guides/materials/"
+accent = "#f5d482"
+still = 1.72
+[demo.zh-cn]
+title = "黑金箔印"
+summary = "宽字距明朝体压双层暗金边，斜向流光扫过化作三段式香槟金箔，并同步点亮外侧亮金描边。"
+details = "适合交响主题曲和剧场版片尾。保留金箔字面与外金边之间的深色内描边，让金属渐变在高亮画面上依然利落。"
+
+[[demo]]
+id = "holo-prism"
+components = ["shader-paint", "material-effect", "decoration-twinkle", "entry-tilt-pop"]
+title = "Holo prism"
+summary = "Custom WGSL iridescent shader revealed by the karaoke wipe, paired with twinkling stars and live shader controls."
+details = "Use this as a starting point for WGSL lyric materials. The MaterialClip uses wipe_mix=0 so the holographic sheen appears only on the sung side while PaintInput uniforms let you tune flow speed, saturation, and sheen live."
+guide = "guides/wgsl-and-extensions/"
+accent = "#7dd3fc"
+still = 1.86
+[demo.labels]
+flow_speed = "Flow speed"
+prism_sat = "Saturation"
+sheen = "Sheen"
+[demo.zh-cn]
+title = "全息棱镜"
+summary = "自定义 WGSL 全息折射材质随走字展开，已唱区域呈现流动的珍珠彩虹光泽，并支持实时调节流速与饱和度。"
+details = "适合作为自定义 WGSL 歌词材质的起点。MaterialClip 通过 wipe_mix=0 让彩虹折射只在已唱侧显现，并用 PaintInput 暴露流速、饱和度与光泽参数。"
+[demo.zh-cn.labels]
+flow_speed = "流动速度"
+prism_sat = "饱和度"
+sheen = "高光光泽"
+
+[[demo]]
+id = "retro-arcade"
+components = ["highlight-no-wipe", "secondary-outline", "decoration-note", "stroke-flash"]
+title = "Retro arcade"
+summary = "Chunky rounded type with comic dual outlines and a hard purple shadow. Each syllable snaps to lemon yellow with musical notes."
+details = "Use this for chiptune, rhythm-game edits, and upbeat openings. SwitchHighlight swaps colour cleanly on every note onset instead of wiping, while the outer outline flips from cyan to hot pink."
+guide = "guides/karaoke-effects/"
+accent = "#ffe64d"
+still = 1.50
+[demo.zh-cn]
+title = "复古街机"
+summary = "粗圆体漫画贴纸感配双层外框与深紫硬影，起音瞬间整音节切换亮柠黄与玫红描边，伴随音符粒子跳出。"
+details = "适合 8-bit 电子、音游剪辑和热血动画 OP。用 SwitchHighlight 在起音瞬间切色，并让外描边从霓虹青翻成玫红，突出踩点打击感。"
+
+[[demo]]
+id = "winter-frost"
+components = ["decoration-snow", "sweep-feather", "glow", "entry-char-fade"]
+title = "Winter frost"
+summary = "Translucent ice-blue Mincho with a wide feathered aurora sweep, cool halo, and drifting snowflakes."
+details = "Use this for winter ballads and quiet atmospheric edits. Keep the wide wipe feather and staggered character fades so thin serif strokes brighten gently without harsh edges."
+guide = "guides/particles/"
+accent = "#bae6fd"
+still = 1.92
+[demo.zh-cn]
+title = "霜雪清寂"
+summary = "冰雾蓝明朝体配冷蓝微光，宽柔边走字化作冰晶紫蓝渐变，细腻雪花随音节缓缓飘散，逐字轻淡入退。"
+details = "适合冬日抒情与清冷氛围镜头。保留宽羽化走字与逐字淡入淡出，让明朝体细笔画柔和提亮而不显生硬。"

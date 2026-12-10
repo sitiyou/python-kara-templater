@@ -106,6 +106,12 @@ python -m examples.component_previews gradient-outline-wipe build/gradient.hook
 | `lollipop` | 粗圆体、奶油白边、硬阴影与蓝扫粉，做出糖果贴纸的质感。 |
 | `coral-italic` | 粗斜体、酒红偏移阴影与细珊瑚扫色，适合有推进感的唱段。 |
 | `porcelain-mincho` | 象牙白明朝体、柔焦阴影与青瓷渐变，细笔画清楚，整体沉静。 |
+| `cyber-neon` | 深靛蓝暗字面配霓虹青灯管边，走字点亮品红渐变、白色扫线与起音描边爆闪。 |
+| `sakura-breeze` | 温润明朝体配暖金柔光前沿与樱粉渐变，音节起音飘落樱花瓣粒子。 |
+| `gold-foil` | 宽字距明朝体、双层金边与斜向香槟金箔渐变，适合交响和剧场版片尾。 |
+| `holo-prism` | 自定义 WGSL 全息彩虹材质随走字展开，并带流速、饱和度与光泽实时滑块。 |
+| `retro-arcade` | 粗圆体双层漫画外框配硬阴影，用 `SwitchHighlight` 起音瞬间切色并弹出音符粒子。 |
+| `winter-frost` | 冰雾蓝明朝体配宽柔边冰晶渐变、冷白微光与飘雪粒子，适合冬日抒情曲。 |
 
 下载字体风格示例的脚本，通过 `--effect` 用到自己的计时 ASS 字幕上。命令见画廊详情页。
 
