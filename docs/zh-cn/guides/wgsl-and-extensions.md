@@ -7,6 +7,20 @@
 或 `vec3<f32>`。引擎提供 `KaraPaintContext`，其中包含局部坐标、屏幕
 坐标、覆盖率、材质片段已运行的秒数以及归一化进度。
 
+`ctx.screen` 以左上角为原点，单位是画布像素，x 向右、y 向下。`ctx.local`
+使用定位、缩放和动效应用前的绘制坐标。轨道正文字形以字形排版框左上角为原点，
+`TextDraw` 以对齐锚点为原点，`PathDraw` 沿用路径定义时的坐标。实际可见范围
+会随字体度量、路径边界、描边和模糊变化。
+
+给轨道字形做纵向渐变时，用 `MaterialClip.arguments` 传入缩放前的字号 `em`。
+颜色从字形排版框顶边向下渐变一个 em。
+
+```wgsl
+fn shade(ink: vec4<f32>, ctx: KaraPaintContext, em: f32) -> vec4<f32> {
+    return vec4<f32>(mix(ink.rgb, vec3<f32>(0.2, 0.4, 1.0), clamp(ctx.local.y / em, 0.0, 1.0)), ink.a);
+}
+```
+
 ```python
 from kara_templater import Color, MaterialClip, PaintInput, Scene, ShaderPaint, TextDraw, Vec2
 

@@ -1,9 +1,28 @@
 //! Skyline-packed coverage texture shared by WebGL and standalone Hook exports.
 use std::collections::HashMap;
 
-const WIDTH: usize = 2048;
+pub(super) const WIDTH: usize = 2048;
 const HEIGHT: usize = 8192;
-type MaskLocations = HashMap<Box<[u8]>, i32>;
+type MaskLocations = HashMap<Box<[u8]>, usize>;
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Error {
+    InvalidMask,
+    Capacity { height: usize, masks: usize },
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidMask => f.write_str("invalid coverage mask"),
+            Self::Capacity { height, masks } => write!(
+                f,
+                "coverage atlas capacity exceeded ({WIDTH}×{height} px currently allocated, \
+                 {WIDTH}×{HEIGHT} px limit, {masks} unique masks packed)"
+            ),
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct Atlas {
@@ -14,19 +33,15 @@ pub struct Atlas {
 }
 
 impl Atlas {
-    pub(super) fn add(&mut self, w: usize, h: usize, data: &[u8]) -> i32 {
-        if w > WIDTH {
-            return -1;
+    pub(super) fn add(&mut self, w: usize, h: usize, data: &[u8]) -> Result<usize, Error> {
+        if w == 0 || h == 0 || w.checked_mul(h) != Some(data.len()) {
+            return Err(Error::InvalidMask);
         }
-        if h > HEIGHT {
-            return -2;
+        if w > WIDTH || h > HEIGHT {
+            return Err(self.capacity_error());
         }
-        if data.len() != w * h || w == 0 || h == 0 {
-            return -3;
-        }
-        let masks = self.masks.entry((w, h)).or_default();
-        if let Some(&address) = masks.get(data) {
-            return address;
+        if let Some(&address) = self.masks.get(&(w, h)).and_then(|masks| masks.get(data)) {
+            return Ok(address);
         }
         if self.skyline.is_empty() {
             self.skyline.push((WIDTH, 0));
@@ -56,7 +71,7 @@ impl Atlas {
             x = edge;
         }
         let Some((x, y, first, last)) = best else {
-            return -2;
+            return Err(self.capacity_error());
         };
         let right = x + w;
         // Replace the covered runs; preserve the uncovered tail of the last one.
@@ -76,9 +91,19 @@ impl Atlas {
             let dest = (y + i) * WIDTH + x;
             self.pixels[dest..dest + w].copy_from_slice(src);
         }
-        let address = (y * WIDTH + x) as i32;
-        masks.insert(data.into(), address);
-        address
+        let address = y * WIDTH + x;
+        self.masks
+            .entry((w, h))
+            .or_default()
+            .insert(data.into(), address);
+        Ok(address)
+    }
+
+    fn capacity_error(&self) -> Error {
+        Error::Capacity {
+            height: self.pixels.len() / WIDTH,
+            masks: self.masks.values().map(HashMap::len).sum(),
+        }
     }
 }
 
@@ -95,15 +120,22 @@ mod tests {
         let mut atlas = Atlas::default();
         let w = WIDTH / 2;
         let tall = vec![1; w * 10];
-        assert_eq!(atlas.add(w, 10, &tall), 0);
-        assert_eq!(atlas.add(w, 2, &vec![2; w * 2]), w as i32);
-        assert_eq!(atlas.add(w, 8, &vec![3; w * 8]), (2 * WIDTH + w) as i32);
-        assert_eq!(atlas.add(w, 10, &tall), 0);
+        assert_eq!(atlas.add(w, 10, &tall), Ok(0));
+        assert_eq!(atlas.add(w, 2, &vec![2; w * 2]), Ok(w));
+        assert_eq!(atlas.add(w, 8, &vec![3; w * 8]), Ok(2 * WIDTH + w));
+        assert_eq!(atlas.add(w, 10, &tall), Ok(0));
         assert_eq!(atlas.pixels.len(), 10 * WIDTH);
         for (y, row) in atlas.pixels.chunks_exact(WIDTH).enumerate() {
             assert!(row[..w].iter().all(|&v| v == 1));
             assert!(row[w..].iter().all(|&v| v == if y < 2 { 2 } else { 3 }));
         }
-        assert_eq!(atlas.add(WIDTH, HEIGHT, &vec![0; WIDTH * HEIGHT]), -2);
+        let capacity = Err(Error::Capacity {
+            height: 10,
+            masks: 3,
+        });
+        assert_eq!(atlas.add(WIDTH, HEIGHT, &vec![0; WIDTH * HEIGHT]), capacity);
+        assert_eq!(atlas.add(WIDTH + 1, 1, &vec![0; WIDTH + 1]), capacity);
+        assert_eq!(atlas.add(WIDTH + 1, 1, &[]), Err(Error::InvalidMask));
+        assert_eq!(atlas.add(0, 1, &[]), Err(Error::InvalidMask));
     }
 }

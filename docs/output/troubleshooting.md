@@ -28,6 +28,13 @@ A static preview needs the worker, Wasm binary, font bytes and a WebGL 2 context
 
 If the lyrics appear twice, check whether the player is also showing the source ASS subtitle track. Disable that track when previewing the Hook.
 
+`coverage atlas capacity exceeded` means a coverage mask could not fit in the
+shared 2048×8192 px texture. Large glyphs, thick strokes, and separate waiting
+and sung glows can produce many large masks. Try reducing the size, stroke
+width, or blur radius. The error gives the mask dimensions and the number of
+unique masks already packed. For an invalid mask, use the reported draw and
+layer to locate malformed coverage data.
+
 ## Next steps
 
 - [Import timed lyrics](../guides/documents.md)

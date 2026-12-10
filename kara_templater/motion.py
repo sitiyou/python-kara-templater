@@ -220,7 +220,13 @@ def four_way_in() -> PhaseMotion:
 
 @dataclass(frozen=True, slots=True)
 class TransitionPreset:
-    """Lyric entrances and exits, with optional same-row morph duration in seconds."""
+    """Lyric entrances and exits, with optional same-row morph duration in seconds.
+
+    With the default `exit_unit="preset"`, horizontal body glyphs using `exit="utopia"`
+    begin rotating and shrinking when their lyric unit finishes, even within a line.
+    The same timing applies to `exit_by_line` overrides. Use `exit="fade"` to fade out
+    the whole line during its exit window.
+    """
 
     enter: TransitionKind | PhaseMotion = "fade"
     exit: TransitionKind | PhaseMotion = "fade"

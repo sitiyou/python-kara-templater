@@ -8,6 +8,23 @@ with a `MaterialClip`. Extra WGSL arguments are positional and accept
 including local and screen coordinates, coverage, elapsed clip time in seconds,
 and normalized progress.
 
+`ctx.screen` measures scene pixels from the top-left of the canvas, with x right
+and y down. `ctx.local` uses draw coordinates before placement, scaling, or motion.
+For a lyric track glyph, local (0, 0) is the top-left of its glyph layout box.
+For `TextDraw` it is the draw's alignment anchor, and for `PathDraw` it is the
+authored path origin. Font metrics, path bounds, outline and blur determine
+the visible area.
+
+For a vertical tint on a lyric track, pass the glyph's unscaled font size as
+`em` through `MaterialClip.arguments`. The tint progresses from the top of the
+layout box to one em below it.
+
+```wgsl
+fn shade(ink: vec4<f32>, ctx: KaraPaintContext, em: f32) -> vec4<f32> {
+    return vec4<f32>(mix(ink.rgb, vec3<f32>(0.2, 0.4, 1.0), clamp(ctx.local.y / em, 0.0, 1.0)), ink.a);
+}
+```
+
 ```python
 from kara_templater import Color, MaterialClip, PaintInput, Scene, ShaderPaint, TextDraw, Vec2
 

@@ -66,7 +66,7 @@ A Python `Track` with no transitions cuts at its display boundaries. Adding `Tra
 | `char_fade` | `char_fade` | Staggered per-character opacity |
 | `char_drip` | `char_drip` | Vertical shear around each character's right edge |
 | `spin_flip` | `spin_flip` | Scale and shear around each character's centre |
-| `utopia` | `utopia` | Overshooting character entry; rotating, flipping, shrinking exit |
+| `utopia` | `utopia` | Overshooting character entry. Horizontal body glyphs rotate and shrink after their lyric unit finishes with the default `exit_unit="preset"`. |
 | `tilt_pop` | — | Tilted, overshooting character entry (entry only) |
 | `tracking_in` | `converge_out` | Spread letters settle in; letters pull toward the line centre |
 | `wave_in` | `scatter_out` | Staggered upward wave; seeded radial scatter |

@@ -48,7 +48,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 滑出 | [`exit="slide_out"`](../../reference/motion.md#transitionpreset) |
 | 拉伸退场 | [`exit="stretch_out"`](../../reference/motion.md#transitionpreset) |
 | 辉光退场 | [`exit="glow_out"`](../../reference/motion.md#transitionpreset) |
-| Utopia | [`exit="utopia"`](../../reference/motion.md#transitionpreset) |
+| Utopia（唱完即退） | [`exit="utopia"`](../../reference/motion.md#transitionpreset) |
 | 逐字淡入淡出 | [`exit="char_fade"`](../../reference/motion.md#transitionpreset) |
 | 逐字倾斜 | [`exit="char_drip"`](../../reference/motion.md#transitionpreset) |
 | 旋转翻转 | [`exit="spin_flip"`](../../reference/motion.md#transitionpreset) |

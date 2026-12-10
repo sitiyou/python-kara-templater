@@ -45,6 +45,8 @@ print(layout.conflicts)
 
 默认 `reset_on_chapter=True`，每章从第一行开启新的排版段。设为 `False` 后，跨章与普通换句一样交接；`TrackRow(start_section=True)` 仍会开启新段。两行轨道如果段尾只剩一句，默认放在上行并居中；用 `center_unpaired_last_line=False` 可沿用普通对齐。
 
+奇数句的章节直接接唱下一章时，前章尾句和后章首句可能都落在上行。若两句的必需显示时段重叠，设 `reset_on_chapter=False` 让行位跨章继续交替。长间奏后需要重排行位时，在入唱首句使用 `TrackRow(start_section=True)`。
+
 用 `with_line_placement` 按一个或多个源唱句 ID 指定排版。`TrackRow(row=1)` 指定轨道内的行位。`SoloLine()` 会让唱句在轨道区域内横纵居中，且跳过轨道的行位计数。用 `region`、`anchor` 或 `align` 可以调整这句的位置。
 
 ```python

@@ -14,7 +14,10 @@ mod vector_shapes;
 mod transform;
 use shapes::{Coverage, Shape};
 mod track;
-use super::{atlas::Atlas, draws, hook_index, motion_shader, records::Table, shader};
+use super::{
+    atlas::{Atlas, WIDTH as ATLAS_WIDTH},
+    draws, hook_index, motion_shader, records::Table, shader,
+};
 use super::{font::Font, material};
 use serde::{de, Deserialize, Deserializer};
 use std::{
@@ -772,10 +775,21 @@ struct SceneAtlas {
 }
 
 impl Plane {
-    fn uv(&self, pixels: &[u8], atlas: &mut SceneAtlas) -> Result<[u32; 2]> {
+    fn uv(
+        &self,
+        pixels: &[u8],
+        atlas: &mut SceneAtlas,
+        draw: usize,
+    ) -> std::result::Result<[u32; 2], Error> {
+        let context = |message: &dyn std::fmt::Display| {
+            Error::Message(format!(
+                "{message} at draw #{draw}, coverage layer {} ({}×{} px)",
+                self.kind, self.width, self.height
+            ))
+        };
         if self.solid {
             if self.width == 0 || self.height == 0 || self.length != 0 {
-                return Err("invalid solid coverage dimensions");
+                return Err(context(&"invalid solid coverage dimensions"));
             }
             return Ok([u32::MAX; 2]);
         }
@@ -792,16 +806,17 @@ impl Plane {
                     ..self
                         .offset
                         .checked_add(self.length)
-                        .ok_or("invalid mask length")?,
+                        .ok_or_else(|| context(&"invalid coverage mask length"))?,
             )
-            .ok_or("invalid mask offset")?;
-        let address = u32::try_from(atlas.texture.add(
-            self.width as usize,
-            self.height as usize,
-            bytes,
-        ))
-        .map_err(|_| "invalid coverage mask or atlas capacity")?;
-        Ok(*slot.insert([address % 2048, address / 2048]))
+            .ok_or_else(|| context(&"invalid coverage mask offset"))?;
+        let address = atlas
+            .texture
+            .add(self.width as usize, self.height as usize, bytes)
+            .map_err(|error| context(&error))?;
+        Ok(*slot.insert([
+            (address % ATLAS_WIDTH) as u32,
+            (address / ATLAS_WIDTH) as u32,
+        ]))
     }
 }
 enum Output {
@@ -1160,7 +1175,7 @@ fn compile(
             if variants {
                 descriptor.extend(variant.to_le_bytes());
             }
-            let uv = p.uv(&pixels, &mut atlas)?;
+            let uv = p.uv(&pixels, &mut atlas, order)?;
             for v in [p.x, p.y, f64::from(p.width), f64::from(p.height)] {
                 descriptor.extend(v.to_le_bytes());
             }
@@ -1178,7 +1193,7 @@ fn compile(
                         id
                     } else {
                         let f = face.ok_or("missing fixed stroke face")?;
-                        let uv = f.uv(&pixels, &mut atlas)?;
+                        let uv = f.uv(&pixels, &mut atlas, order)?;
                         let t = draw.shape.as_ref().unwrap();
                         let id = strokes.len() as u32;
                         strokes.push(draws::FixedStroke {
@@ -1240,7 +1255,7 @@ fn compile(
                         .iter()
                         .find(|p| p.kind == 4)
                         .ok_or("missing extrusion depth")?;
-                    let uv = depth.uv(&pixels, &mut atlas)?;
+                    let uv = depth.uv(&pixels, &mut atlas, order)?;
                     for n in [uv[0], uv[1], ink] {
                         descriptor.extend(n.to_le_bytes());
                     }

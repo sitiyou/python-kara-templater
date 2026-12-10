@@ -45,6 +45,8 @@ The default track places consecutive lines on the upper left and lower right. Se
 
 By default, `reset_on_chapter=True` starts a new layout section on the first row of each chapter. Set `reset_on_chapter=False` to treat chapter boundaries as ordinary handoffs. `TrackRow(start_section=True)` still starts a new layout section. In a two-row track, an unpaired line at the end of a layout section appears centered in the upper row unless you set `center_unpaired_last_line=False`.
 
+When an odd-length chapter runs straight into the next chapter, both lines can land in the upper row. If their required display windows overlap, continue the row cycle with `reset_on_chapter=False`. Use `TrackRow(start_section=True)` on the first line after a long instrumental break when you want to restart the cycle there.
+
 Use `with_line_placement` with a source ID or a sequence of IDs to override placement. `TrackRow(row=1)` selects a row in the track's cycle. `SoloLine()` centers the line in the track's region and leaves the row cycle unchanged. Give `SoloLine` a `region`, `anchor` or `align` to place it elsewhere.
 
 ```python

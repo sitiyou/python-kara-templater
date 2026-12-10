@@ -196,6 +196,12 @@ class ShaderPaint:
     The WGSL function must have signature:
     `fn <entry>(material: vec4<f32>, context: KaraPaintContext, ...args) -> vec4<f32>`
     where each extra argument is `f32`, `vec2<f32>`, or `vec3<f32>`.
+
+    `context.screen` uses scene pixels from the top-left canvas corner, with x right
+    and y down. `context.local` uses object pixels before placement and motion.
+    A track glyph uses the top-left of its glyph layout box, and a `TextDraw` uses
+    its alignment anchor. A `PathDraw` uses the path's authored coordinates.
+    The bounds depend on the glyph metrics or path geometry, including any outline or blur.
     """
 
     name: str

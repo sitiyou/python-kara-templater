@@ -65,7 +65,7 @@ Python 的 `Track` 省略 `transitions` 时会在显示边界直接切换。传�
 | `char_fade` | `char_fade` | 逐字错开的透明度淡入淡出 |
 | `char_drip` | `char_drip` | 绕字符右侧边缘垂直切变 |
 | `spin_flip` | `spin_flip` | 绕字符中心缩放与切变翻转 |
-| `utopia` | `utopia` | 带过冲的逐字入场；旋转翻转缩小的逐字退场 |
+| `utopia` | `utopia` | 带过冲的逐字入场。默认 `exit_unit="preset"` 时，横排正文字形会在所属歌词单元唱完后旋缩退场。 |
 | `tilt_pop` | — | 带倾斜过冲的逐字入场（仅入场） |
 | `tracking_in` | `converge_out` | 字距收拢入场；向歌词行中心汇聚退场 |
 | `wave_in` | `scatter_out` | 错开上浮的波浪入场；确定性径向散开退场 |

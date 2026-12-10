@@ -170,8 +170,8 @@ id = "exit-utopia"
 group = "exit"
 api = "exit=\"utopia\""
 reference = "motion#transitionpreset"
-title = "Utopia"
-zh = "Utopia"
+title = "Utopia (exit after each sung unit)"
+zh = "Utopia（唱完即退）"
 
 [[component]]
 id = "exit-char-fade"
