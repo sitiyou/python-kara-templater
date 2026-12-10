@@ -140,6 +140,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 主描边 | [`border`](../../reference/tracks.md#track) |
 | 字形模糊 | [`blur`](../../reference/tracks.md#track) |
 | 偏移阴影 | [`shadow`](../../reference/tracks.md#track) |
+| 柔和的偏移阴影 | [将阴影叠在歌词下方](../guides/karaoke-effects.md#为歌词添加柔和阴影) |
 | 横向与纵向缩放 | [`TextDraw.scale`](../../reference/scenes.md#textdraw) |
 
 ## 走字

@@ -140,6 +140,7 @@ The settings below include Python arguments such as `enter="wave_in"` and portab
 | Primary outline | [`border`](../reference/tracks.md#track) |
 | Blurred lettering | [`blur`](../reference/tracks.md#track) |
 | Offset shadow | [`shadow`](../reference/tracks.md#track) |
+| Soft offset shadow | [Layer the shadow under the lyrics](../guides/karaoke-effects.md#add-a-soft-lyric-shadow) |
 | Horizontal and vertical scale | [`TextDraw.scale`](../reference/scenes.md#textdraw) |
 
 ## Sweep

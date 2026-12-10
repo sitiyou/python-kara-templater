@@ -46,6 +46,38 @@ harmony = replace(lead, size=36, anchor="top",
 
 扫描线只照亮当前计时单元内的字形，并在起音时与字形的缩放同步开始。注音沿用各自的时间轴。
 
+## 为歌词添加柔和阴影
+
+用 `shadow=Vec2(x, y)` 设置阴影偏移，单位是画布像素。正值向右、向下，负值向左、向上。`shadow_color` 控制阴影的颜色和不透明度。注音的偏移默认是正文的一半，也可以用 `ruby_shadow` 单独设置。
+
+![左侧是硬边偏移阴影，右侧是软边偏移阴影，两侧的正文和注音都保持清晰。](../../examples/assets/soft-lyric-shadow.jpg)
+
+想做出类似 CSS `text-shadow` 的软阴影，可以复制一条歌词轨道，放在原轨道下面。同一轨道的 `blur` 会一起柔化填充、描边和阴影。把副本的填充和描边设为透明，让模糊只作用于底层可见的阴影。上层照常显示清晰的歌词和走字扫色。
+
+```python
+from kara_templater import Scene, Vec2
+
+clear = Color.hex("#00000000")
+shadow_layer = replace(
+    lead,
+    layout_role="overlay",
+    color=clear, ruby_color=clear,
+    outline_color=clear, ruby_outline_color=clear,
+    highlight=None,
+    shadow=Vec2(3, 6), shadow_color=Color.hex("#00000080"), blur=7,
+)
+scene = Scene(width=song.width, height=song.height).add(shadow_layer, lead)
+scene.export("build/soft-shadow.hook")
+```
+
+`layout_role="overlay"` 让两层共用同一个歌词位置。用 `shadow` 调整阴影位置，用 `blur` 调整边缘的柔和程度。
+
+导出[组件预览](../examples/component-coverage.md#排印)，就能在同一句歌词的相同走字进度下比较两种阴影。
+
+```sh
+python -m examples.component_previews type-soft-shadow build/soft-shadow-comparison.hook
+```
+
 ## 入场与退场过渡
 
 ```python

@@ -47,6 +47,38 @@ Keep the outline and size hierarchy consistent across verses. A different sung c
 The scanline lights the glyphs of the current timed unit. It starts at that
 unit's onset, including when the glyph pulses. Ruby follows its own timing.
 
+## Add a soft lyric shadow
+
+Set `shadow=Vec2(x, y)` to offset the shadow in canvas pixels. Positive values move it right and down, and negative values move it left and up. Set `shadow_color` to control its colour and opacity. The ruby offset defaults to half the body offset. Use `ruby_shadow` to adjust it separately.
+
+![Hard offset shadow on the left and soft offset shadow on the right, with sharp lyrics and ruby in both samples.](../examples/assets/soft-lyric-shadow.jpg)
+
+For a soft shadow like CSS `text-shadow`, add a copy of the lyric track behind the original. A track's `blur` softens its fill, outline and shadow together. Make the copy's fill and outline transparent, and apply the blur there. Keep the original track on top so its lyrics and wipe stay sharp.
+
+```python
+from kara_templater import Scene, Vec2
+
+clear = Color.hex("#00000000")
+shadow_layer = replace(
+    lead,
+    layout_role="overlay",
+    color=clear, ruby_color=clear,
+    outline_color=clear, ruby_outline_color=clear,
+    highlight=None,
+    shadow=Vec2(3, 6), shadow_color=Color.hex("#00000080"), blur=7,
+)
+scene = Scene(width=song.width, height=song.height).add(shadow_layer, lead)
+scene.export("build/soft-shadow.hook")
+```
+
+`layout_role="overlay"` lets the shadow occupy the same lyric slot. Use `shadow` to adjust its position and `blur` to soften its edge.
+
+Export the [component preview](../examples/component-coverage.md#typography) to compare both shadows on the same timed lyric.
+
+```sh
+python -m examples.component_previews type-soft-shadow build/soft-shadow-comparison.hook
+```
+
 ## Entry and exit transitions
 
 ```python

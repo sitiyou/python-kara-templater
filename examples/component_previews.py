@@ -150,6 +150,38 @@ def sample_track(*lines: LyricSource, font: str = "Noto Sans CJK JP") -> Track:
     )
 
 
+def soft_shadow_comparison() -> Scene:
+    """Compare a hard offset shadow with a blurred shadow behind sharp text."""
+    line = sample_line(
+        ("星|ほし", 0.45), ("の", 0.25), ("声|こえ", 0.65),
+        ("が", 0.20), ("響|ひび", 0.45), ("く", 0.50),
+    )
+    base = replace(sample_track(line), size=42, border=1, bold=True,
+                   outline_color=Color.hex("#314458"))
+    offset = Vec2(3, 6)
+    shade = Color.hex("#00000080")
+    half = WIDTH / 2
+    hard = replace(base, region=Rect(0, 0, half, HEIGHT),
+                   shadow=offset, shadow_color=shade)
+    lead = replace(base, region=Rect(half, 0, half, HEIGHT))
+    clear = Color.hex("#00000000")
+    shadow_layer = replace(
+        lead,
+        layout_role="overlay",
+        color=clear, ruby_color=clear,
+        outline_color=clear, ruby_outline_color=clear,
+        highlight=None,
+        shadow=offset, shadow_color=shade, blur=7,
+    )
+    scene = Scene(width=WIDTH, height=HEIGHT, start=2.2, end=3.7)
+    background = PathDraw(
+        VectorPath.rectangle(WIDTH, HEIGHT), scene.start, 3.7,
+        position=Vec2(WIDTH / 2, HEIGHT / 2),
+        brush=Brush(Color.hex("#657d95")),
+    )
+    return scene.add(background, hard, shadow_layer, lead)
+
+
 def scanline_and_glow() -> Scene:
     band = Scanline(color=GOLD, width=16, softness=5)
     track = replace(
@@ -560,6 +592,8 @@ def draw_study(effect: str) -> Scene:
 
 
 def build(effect: str) -> Scene:
+    if effect == "type-soft-shadow":
+        return soft_shadow_comparison()
     if effect == "cue-placement":
         return cue_placement()
     if effect == "scatter-out":

@@ -7,6 +7,11 @@ Vocal lyric track with an optional scene-unique ID.
 The body em defaults to 72 canvas pixels and the ruby em to half the body size.
 Pass all options after the lyric source by keyword.
 
+Set `shadow` to an X/Y offset in canvas pixels. A zero offset hides the shadow.
+The track's `blur` applies to the fill, outline and shadow. See
+[Add a soft lyric shadow](../guides/karaoke-effects.md#add-a-soft-lyric-shadow)
+for a separate shadow layer.
+
 ```python
 Track(
     source: Document | Sequence[LyricSource] | str,

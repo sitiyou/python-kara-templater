@@ -433,6 +433,16 @@ title = "Offset shadow"
 zh = "偏移阴影"
 
 [[component]]
+id = "type-soft-shadow"
+group = "typography"
+api = "Track.shadow + Track.blur"
+reference = "tracks#track"
+title = "Soft offset shadow"
+zh = "柔和的偏移阴影"
+details = "The left shadow has a hard edge. The right shadow is blurred on a separate track so the lyrics and ruby stay sharp."
+zh_details = "左侧是硬边阴影。右侧单独模糊阴影层，歌词和注音依然清晰。"
+
+[[component]]
 id = "sweep-color"
 group = "sweep"
 api = "Scanline.color"
