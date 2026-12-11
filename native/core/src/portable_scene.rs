@@ -11,7 +11,7 @@ mod raster_cache;
 mod shape_draws;
 mod shapes;
 mod vector_shapes;
-mod transform;
+mod path_morph;
 use shapes::{Coverage, Shape};
 mod track;
 mod writing;

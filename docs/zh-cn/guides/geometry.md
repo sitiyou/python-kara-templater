@@ -5,14 +5,14 @@
 ## 绘制图形与文字转路径
 
 ```python
-from kara_templater import Brush, Color, Extrusion, PathDraw, Scene, Transform, Vec2, VectorPath
+from kara_templater import Brush, Color, Extrusion, PathDraw, Scene, PathMorph, Vec2, VectorPath
 
 a = VectorPath.circle(54)
 b = VectorPath.star(5, 64, 30)
 center = Vec2(160, 120)
 scene = Scene(width=320, height=240, end=2)
 scene.add(PathDraw(a, 0, 0.8, position=center),
-          Transform(a, b, 0.8, 1.2, position=center),
+          PathMorph(a, b, 0.8, 1.2, position=center),
           PathDraw(b, 1.2, 2, position=center))
 ```
 
@@ -43,7 +43,21 @@ scene.add(PathDraw(letter, 0, 2, position=Vec2(60, 65), brush=Brush(extrusion=si
 
 整条轨道的同行换句可以[设置变形时长](effects.md)自动完成。手动指定一对歌词时，先把轨道加入场景，再用 `scene.morph_lines("verse-1", "verse-3")` 指定前后两句的 ID。同一句在多条轨道上显示时，用 `LineRef("harmony", "verse-3")` 指定其中一个实例。两句的显示区间之间要留有空档。正文和注音会在各自的排版位置上变形，填色、渐变、描边、阴影和辉光随字形从上一句的已唱样式过渡到下一句的待唱样式。
 
-字数增加时，一个旧字可以分成多个新字。字数减少时，多个旧字会汇入同一个新字。正文和注音分别配对。
+默认按阅读顺序配对。字数增加时，一个旧字可以分成多个新字。字数减少时，多个旧字会汇入同一个新字。正文和注音分别配对。
+
+## 配对相同字形
+
+按字形配对可以让同一个字移到新位置。例如从「星の声」换到「夜空に光る星」时，「星」会从句首移到句尾。先加入轨道，再传入前后两句的源行 ID。
+
+```python
+scene.morph_lines("verse-1", "verse-3", matching="shape")
+```
+
+配对时会消除轮廓的位置和等比缩放差异。换字体或使用异体字形时，同一个字符可能呈现不同轮廓。重复的轮廓按阅读顺序一对一配对，正文和注音分别处理。未配对的字在原位淡入或淡出。自动换句可用 `TransitionPreset(morph=0.35, morph_matching="shape")`。
+
+要让未配对的字也按阅读顺序形变，给 `scene.morph_lines()` 加上
+`transform_mismatches=True`，或给预设加上 `morph_transform_mismatches=True`。
+两句的未配对字数不同时，这些字会分裂或合并。只有一句剩下未配对字形时，这些字在原位淡入或淡出。
 
 ## 下一步
 

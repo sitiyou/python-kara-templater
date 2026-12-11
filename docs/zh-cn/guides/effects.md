@@ -102,6 +102,11 @@ track = Track(
 scene.add(track)
 ```
 
+用 `TransitionPreset(morph=0.35, morph_matching="shape")` 将相同字形移到下一句，
+其余字在原位淡入或淡出。适合重复短语出现在句中不同位置的换句。
+加上 `morph_transform_mismatches=True`，其余字也会参与形变。
+参见[配对相同字形](geometry.md#配对相同字形)。
+
 轨道默认按实际行号在同一章内配对。设为 `reset_on_chapter=False` 时可以跨章节配对。旧句会保持到变形开始，新句通常在预览起点定形。如果上一句还在唱，排版器会先推迟新句预览；剩余时间不足时缩短变形，两句演唱首尾相接时直接切换。同排两句的必需演唱时间重叠时会报告排版错误。
 
 用 `scene.layout().tracks[0].morphs` 查看每次交接的前后两句 ID 和实际起止秒数。起止相同表示直接切换。跨轨交接不会为变形预留位置，变形可以按编排与其他轨道重叠。手动指定字形或路径的用法见[形状与变形](geometry.md)。
@@ -129,7 +134,7 @@ lead = Track(
 ## 在指定时间变形矢量路径
 
 ```python
-from kara_templater import PathDraw, Scene, Transform, Vec2, VectorPath
+from kara_templater import PathDraw, Scene, PathMorph, Vec2, VectorPath
 
 scene = Scene(width=640, height=360, end=2.0, fps=60)
 midpoint, duration = 1.0, 0.35
@@ -141,7 +146,7 @@ for x, before, after in [(280, "山", "星"), (360, "河", "海")]:
     target = VectorPath.from_text(after, "Noto Serif CJK SC", size=72)
     scene.add(
         PathDraw(source, 0, start, position=position),
-        Transform(source, target, start, end, position=position, easing="smooth"),
+        PathMorph(source, target, start, end, position=position, easing="smooth"),
         PathDraw(target, end, 2.0, position=position),
     )
 

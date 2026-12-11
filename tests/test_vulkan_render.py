@@ -26,11 +26,13 @@ from kara_templater import (
     LyricSegment,
     LyricSource,
     LyricSpan,
+    LyricSymbol,
     LyricUnit,
     MaterialClip,
     Motion,
     PaintInput,
     PathDraw,
+    PathMorph,
     Rect,
     ScalePulse,
     Scanline,
@@ -44,7 +46,6 @@ from kara_templater import (
     TextCue,
     TextDraw,
     Track,
-    Transform,
     TransitionPreset,
     Vec2,
     VectorPath,
@@ -478,12 +479,12 @@ def test_nested_group_motion_uses_shared_pivot_and_clock(tmp_path: Path):
     assert channel(12, 352, 220, 1) < 64  # after the group disappears
 
 
-def test_transform_interpolates_geometry_and_holes_in_a_clipped_window(tmp_path: Path):
+def test_path_morph_interpolates_geometry_and_holes_in_a_clipped_window(tmp_path: Path):
     hole = VectorPath.polygon([(-12, -12), (-12, 12), (12, 12), (12, -12)])
     source = VectorPath(VectorPath.circle(45).contours + hole.contours)
     target = VectorPath(VectorPath.rectangle(96, 96).contours + hole.contours).translate(240, 0)
     scene = Scene(width=W, height=H, fps=24).add(
-        Group((Transform(source, target, 1, 2, easing="linear"),), position=Vec2(160, 180))
+        Group((PathMorph(source, target, 1, 2, easing="linear"),), position=Vec2(160, 180))
     )
     # The first exported frame is already halfway through the original morph.
     hook = tmp_path / "transform.hook"
@@ -535,6 +536,68 @@ def test_row_morph_keeps_body_and_ruby_outline_in_the_display_gap(tmp_path: Path
         for strip in (frame[:3 * W * split_y], frame[3 * W * split_y:]):
             assert sum(g > 100 and g > r + 40 and g > b + 40
                        for r, g, b in zip(strip[::3], strip[1::3], strip[2::3], strict=True)) > 40
+
+
+@pytest.mark.parametrize("automatic", [False, True])
+@pytest.mark.parametrize("transform_mismatches", [False, True])
+def test_shape_matching_moves_the_common_glyph_and_handles_mismatches(
+    tmp_path: Path, automatic: bool, transform_mismatches: bool,
+):
+    def line(name: str, text: str, start: float) -> LyricSource:
+        return LyricSource(
+            name, start, start + 0.4, text,
+            (LyricUnit(0, len(text), (LyricSegment(start, start + 0.4),)),),
+        )
+
+    before, after = ("ABD", "CDA") if transform_mismatches else ("AB", "CA")
+    track = Track(
+        source=(line("out", before, 0.5), line("in", after, 2.4)),
+        font="DejaVu Sans", size=100, rows=1, anchor="center", preview=0.2, tail=0.2,
+        color=Color(255, 255, 255), border=0,
+        symbols={
+            "A": LyricSymbol(VectorPath.circle(0.22)),
+            "B": LyricSymbol(VectorPath.rectangle(0.60, 0.42)),
+            "C": LyricSymbol(VectorPath.rectangle(0.22, 0.42)),
+            "D": LyricSymbol(VectorPath.polygon([(-0.2, 0.2), (0, -0.2), (0.2, 0.2)])),
+        },
+        transitions=TransitionPreset(
+            enter="none", exit="none", morph=0.8 if automatic else None,
+            morph_matching="shape" if automatic else "order",
+            morph_transform_mismatches=automatic and transform_mismatches,
+        ),
+    )
+    scene = Scene(width=W, height=H, end=3, fps=24).add(track)
+    if not automatic:
+        scene.morph_lines("out", "in", matching="shape", transform_mismatches=transform_mismatches)
+    rows = scene.layout().tracks[0].lines
+    middle_frame = round((rows[0].display[1] + rows[1].display[0]) * 12)
+    spans = scene.measure(track, {
+        "shared_from": LyricSpan.text("out", "A"),
+        "shared_to": LyricSpan.text("in", "A"),
+        "outgoing": LyricSpan.text("out", "B"),
+        "incoming": LyricSpan.text("in", "C"),
+    })
+    outgoing = spans["outgoing"].body_ink_bounds().center
+    incoming = spans["incoming"].body_ink_bounds().center
+    a = spans["shared_from"].body_ink_bounds().center
+    b = spans["shared_to"].body_ink_bounds().center
+    assert b.x - a.x > 80
+
+    hook = scene.export(tmp_path / "matching.hook")
+    frame = _render_frames(hook, count=middle_frame + 1)[middle_frame]
+
+    def red(x: float, y: float) -> int:
+        return frame[(round(y) * W + round(x)) * 3]
+
+    assert red((a.x + b.x) / 2, (a.y + b.y) / 2) > 240
+    if transform_mismatches:
+        center = (outgoing.x + incoming.x) / 2
+        assert red(center, (outgoing.y + incoming.y) / 2) > 240
+        assert red(center - 15, (outgoing.y + incoming.y) / 2) > 240
+        assert red(incoming.x, incoming.y) < 50
+    else:
+        assert 75 < red(outgoing.x, outgoing.y) < 210
+        assert 75 < red(incoming.x, incoming.y) < 210
 
 
 def test_independent_fill_and_outline_wipes_use_separate_times(tmp_path: Path):

@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 歌词与画布 | `Document`、`LyricSource` | 从 ASS 或结构化歌词取得计时与脚本坐标 |
 | 声部 | `Track`、`SourceFilter` | 筛选各声部，设置排版、样式、高亮 |
-| 组合 | `Scene`、`TextDraw`、`PathDraw`、`Group`、`Transform` | 将图形与动作叠加在排版后的轨道上 |
+| 组合 | `Scene`、`TextDraw`、`PathDraw`、`Group`、`PathMorph` | 将图形与动作叠加在排版后的轨道上 |
 | 输出 | `export`、`export_portable`、`prepare` | 播放 Hook、在浏览器编译或分段渲染 |
 
 ## 文档导航

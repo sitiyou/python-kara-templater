@@ -70,6 +70,10 @@ the whole line during its exit window.
 `enter="write"` traces each glyph's contours before revealing its paint.
 `exit="unwrite"` reverses the animation, starting with the last glyph.
 
+Set `morph_matching="shape"` with `morph` to move matching glyph outlines
+to their new positions and fade unmatched glyphs.
+Set `morph_transform_mismatches=True` to morph the remaining glyphs in reading order.
+
 ```python
 TransitionPreset(
     enter: TransitionKind | PhaseMotion = 'fade',
@@ -84,6 +88,8 @@ TransitionPreset(
     enter_by_line: Mapping[str, TransitionKind | PhaseMotion] | None = None,
     exit_by_line: Mapping[str, TransitionKind | PhaseMotion] | None = None,
     fit: Literal['shrink', 'exit_first', 'preserve'] = 'shrink',
+    morph_matching: Literal['order', 'shape'] = 'order',
+    morph_transform_mismatches: bool = False,
 )
 ```
 

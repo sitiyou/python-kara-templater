@@ -4,15 +4,20 @@ use crate::{
     gradient::{Axis, Gradient},
     path::{self, Contour},
     portable_scene::{shapes::Source, GlslProgram, Plane, ShaderPaint},
+    transitions::preset::MorphMatching,
 };
 use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::portable_scene) struct Link {
     pub(super) source: Target,
     pub(super) target: Target,
+    #[serde(default)]
+    pub(super) matching: MorphMatching,
+    #[serde(default)]
+    pub(super) transform_mismatches: bool,
 }
 
 #[derive(Deserialize)]
@@ -55,11 +60,12 @@ struct Row {
 enum Endpoint {
     #[default]
     Unrequested,
-    Requested,
+    Requested { match_shapes: bool },
     Captured(Row),
 }
 struct Glyph {
     path: Vec<Contour>,
+    signature: Option<Vec<i32>>,
     brush: Brush,
     rim: Rim,
     glow: Glow,
@@ -75,7 +81,10 @@ impl Endpoints {
                 Some(id) => self.qualified.entry(id.clone()).or_default(),
                 None => &mut self.unqualified,
             };
-            rows.entry(target.line.clone()).or_default()[state] = Endpoint::Requested;
+            let slot = &mut rows.entry(target.line.clone()).or_default()[state];
+            let match_shapes = link.matching == MorphMatching::Shape
+                || matches!(slot, Endpoint::Requested { match_shapes: true });
+            *slot = Endpoint::Requested { match_shapes };
         }
     }
     pub(super) fn capture(
@@ -97,20 +106,28 @@ impl Endpoints {
                     continue;
                 };
                 for (index, slot) in pair.iter_mut().enumerate() {
-                    match slot {
+                    let match_shapes = match slot {
                         Endpoint::Unrequested => continue,
                         Endpoint::Captured(_) => {
                             return Err(Error::Message(format!(
-                                "ambiguous lyric transform line {:?}; specify its track with LineRef",
+                                "ambiguous lyric morph line {:?}; specify its track with LineRef",
                                 line.id
                             )));
                         }
-                        Endpoint::Requested => {}
-                    }
+                        Endpoint::Requested { match_shapes } => *match_shapes,
+                    };
                     let waiting = index == 1;
                     let state = usize::from(!waiting);
                     let glyph = |role: &Role, cell: &PlacedCell| {
-                        Glyph::capture(role, line, cell, waiting, rims[state], glows[state], fonts)
+                        Glyph::capture(
+                            role,
+                            line,
+                            cell,
+                            waiting,
+                            (rims[state], glows[state]),
+                            fonts,
+                            match_shapes,
+                        )
                     };
                     let body = line
                         .layout
@@ -137,6 +154,9 @@ impl Endpoints {
     }
 
     pub(in crate::portable_scene) fn transition(&self, link: &Link) -> Result<Vec<Draw>, Error> {
+        if link.transform_mismatches && link.matching != MorphMatching::Shape {
+            return Err("transformMismatches requires shape matching".into());
+        }
         let row = |target: &Target, state: usize| {
             let rows = match &target.track {
                 Some(id) => self.qualified.get(id),
@@ -148,16 +168,39 @@ impl Endpoints {
             match endpoint {
                 Some(Endpoint::Captured(row)) => Ok(row),
                 _ => Err(Error::Message(format!(
-                    "add the sibling track before its lyric transform: {target}"
+                    "add the sibling track before its lyric morph: {target}"
                 ))),
             }
         };
         let source = row(&link.source, 0)?;
         let target = row(&link.target, 1)?;
         if source.time >= target.time {
-            return Err("lyric transform needs a positive display gap".into());
+            return Err("lyric morph needs a positive display gap".into());
         }
+        let window = [source.time, target.time];
         let mut draws = Vec::new();
+        if link.matching == MorphMatching::Shape {
+            for (from, to) in source.glyphs.iter().zip(&target.glyphs) {
+                let mut pairs = shape_pairs(
+                    from.iter().map(|glyph| glyph.signature.as_deref()),
+                    to.iter().map(|glyph| glyph.signature.as_deref()),
+                );
+                if link.transform_mismatches {
+                    morph_unmatched(&mut pairs);
+                }
+                for GlyphPair {
+                    indices: [source, target],
+                    visible,
+                } in pairs
+                {
+                    let glyph = source.map(|i| &from[i]);
+                    let next = target.map(|i| &to[i]);
+                    let current = glyph.or(next).expect("a shape pair has an endpoint");
+                    draws.push(current.draw(next.unwrap_or(current), window, visible)?);
+                }
+            }
+            return Ok(draws);
+        }
         for role in 0..source.glyphs.len() {
             let count = source.glyphs[role].len().max(target.glyphs[role].len());
             for slot in 0..count {
@@ -165,15 +208,85 @@ impl Endpoints {
                 let (to, show_to) = target.glyph(role, slot, count);
                 // A completely blank line has no shape to contribute.
                 if let (Some(first), Some(last)) = (from.or(to), to.or(from)) {
-                    draws.push(first.draw(
-                        last,
-                        [source.time, target.time],
-                        [show_from, show_to],
-                    )?);
+                    draws.push(first.draw(last, window, [show_from, show_to])?);
                 }
             }
         }
         Ok(draws)
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct GlyphPair {
+    indices: [Option<usize>; 2],
+    visible: [bool; 2],
+}
+
+impl GlyphPair {
+    fn new(source: Option<usize>, target: Option<usize>) -> Self {
+        let indices = [source, target];
+        Self {
+            indices,
+            visible: indices.map(|index| index.is_some()),
+        }
+    }
+}
+
+fn shape_pairs<'a>(
+    source: impl Iterator<Item = Option<&'a [i32]>>,
+    target: impl ExactSizeIterator<Item = Option<&'a [i32]>>,
+) -> Vec<GlyphPair> {
+    let mut matched = vec![false; target.len()];
+    let mut by_shape = BTreeMap::<_, VecDeque<_>>::new();
+    for (i, key) in target.enumerate() {
+        if let Some(key) = key {
+            by_shape.entry(key).or_default().push_back(i);
+        }
+    }
+    let mut pairs: Vec<_> = source
+        .enumerate()
+        .map(|(i, key)| {
+            let dest = key
+                .and_then(|key| by_shape.get_mut(key))
+                .and_then(VecDeque::pop_front);
+            if let Some(j) = dest {
+                matched[j] = true;
+            }
+            GlyphPair::new(Some(i), dest)
+        })
+        .collect();
+    pairs.extend(
+        matched
+            .into_iter()
+            .enumerate()
+            .filter_map(|(j, used)| (!used).then_some(GlyphPair::new(None, Some(j)))),
+    );
+    pairs
+}
+
+fn morph_unmatched(pairs: &mut Vec<GlyphPair>) {
+    let mut sources = Vec::new();
+    let mut targets = Vec::new();
+    for pair in pairs.iter() {
+        match pair.indices {
+            [Some(source), None] => sources.push(source),
+            [None, Some(target)] => targets.push(target),
+            _ => (),
+        }
+    }
+    // With no destination (or no source), the remaining glyphs still fade.
+    if sources.is_empty() || targets.is_empty() {
+        return;
+    }
+    pairs.retain(|pair| pair.visible == [true, true]);
+    let count = sources.len().max(targets.len());
+    for slot in 0..count {
+        let (source, show_source) = repeat_index(slot, sources.len(), count);
+        let (target, show_target) = repeat_index(slot, targets.len(), count);
+        pairs.push(GlyphPair {
+            indices: [Some(sources[source]), Some(targets[target])],
+            visible: [show_source, show_target],
+        });
     }
 }
 
@@ -203,9 +316,9 @@ impl Glyph {
         line: &TrackLine,
         cell: &PlacedCell,
         waiting: bool,
-        rim: Option<Rim>,
-        glow: Option<Glow>,
+        (rim, glow): (Option<Rim>, Option<Glow>),
         fonts: &[&Font],
+        match_shapes: bool,
     ) -> Result<Option<Self>, Error> {
         if cell.text.trim().is_empty() {
             return Ok(None);
@@ -222,10 +335,16 @@ impl Glyph {
         if path.is_empty() {
             return Ok(None);
         }
+        let signature = if match_shapes {
+            path::morph::shape_signature(&path)
+        } else {
+            None
+        };
         let path: Vec<_> = path.into_iter().map(|c| c.placed(draw.transform)).collect();
         let bounds = path::bounds(&path);
         Ok(Some(Self {
             path,
+            signature,
             brush,
             gradient,
             pose: draw.transform,
@@ -359,7 +478,58 @@ impl Glyph {
 
 #[cfg(test)]
 mod tests {
-    use super::repeat_index;
+    use super::{morph_unmatched, repeat_index, shape_pairs, GlyphPair};
+
+    #[test]
+    fn repeated_shapes_pair_once_in_reading_order() {
+        let a = Some([1].as_slice());
+        let b = Some([2].as_slice());
+        let c = Some([3].as_slice());
+        assert_eq!(
+            shape_pairs([a, b, a, a, None].into_iter(), [a, c, a, None].into_iter()),
+            [
+                GlyphPair::new(Some(0), Some(0)),
+                GlyphPair::new(Some(1), None),
+                GlyphPair::new(Some(2), Some(2)),
+                GlyphPair::new(Some(3), None),
+                GlyphPair::new(Some(4), None),
+                GlyphPair::new(None, Some(1)),
+                GlyphPair::new(None, Some(3)),
+            ]
+        );
+    }
+
+    #[test]
+    fn unequal_unmatched_counts_branch_without_reusing_a_shape_match() {
+        let mut pairs = vec![
+            GlyphPair::new(Some(0), Some(2)),
+            GlyphPair::new(Some(1), None),
+            GlyphPair::new(None, Some(0)),
+            GlyphPair::new(None, Some(1)),
+        ];
+        morph_unmatched(&mut pairs);
+        assert_eq!(
+            pairs,
+            [
+                GlyphPair::new(Some(0), Some(2)),
+                GlyphPair::new(Some(1), Some(0)),
+                GlyphPair {
+                    indices: [Some(1), Some(1)],
+                    visible: [false, true],
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn one_sided_mismatches_still_fade() {
+        let mut pairs = vec![GlyphPair::new(Some(0), Some(0)), GlyphPair::new(None, Some(1))];
+        morph_unmatched(&mut pairs);
+        assert_eq!(
+            pairs,
+            [GlyphPair::new(Some(0), Some(0)), GlyphPair::new(None, Some(1))]
+        );
+    }
 
     #[test]
     fn shorter_line_reuses_neighbors_in_reading_order() {

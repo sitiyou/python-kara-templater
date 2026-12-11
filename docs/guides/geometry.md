@@ -5,14 +5,14 @@ Build closed contours for lettering, badges and animated transitions. Keeping th
 ## Build shapes and convert text to paths
 
 ```python
-from kara_templater import Brush, Color, Extrusion, PathDraw, Scene, Transform, Vec2, VectorPath
+from kara_templater import Brush, Color, Extrusion, PathDraw, Scene, PathMorph, Vec2, VectorPath
 
 a = VectorPath.circle(54)
 b = VectorPath.star(5, 64, 30)
 center = Vec2(160, 120)
 scene = Scene(width=320, height=240, end=2)
 scene.add(PathDraw(a, 0, 0.8, position=center),
-          Transform(a, b, 0.8, 1.2, position=center),
+          PathMorph(a, b, 0.8, 1.2, position=center),
           PathDraw(b, 1.2, 2, position=center))
 ```
 
@@ -43,7 +43,30 @@ For a morph, declare source and target subpaths in corresponding order with simi
 
 For automatic handoffs across a track, set [the morph duration on its transition preset](effects.md). For a manually paired lyric handoff, add the tracks to the scene, then call `scene.morph_lines("verse-1", "verse-3")` with the outgoing and incoming line IDs. When tracks share a source line, qualify the instance with `LineRef("harmony", "verse-3")`. Choose two lines with a positive gap between their display windows. The morph uses the measured body and ruby glyphs and carries their sung and waiting colours, gradients, outlines, shadows and glow through the gap.
 
-When the lengths differ, each extra glyph branches from a glyph in the shorter line or merges back into one. Body and ruby are paired separately.
+The default pairs glyphs in reading order. When the lengths differ, each extra
+glyph branches from a glyph in the shorter line or merges back into one. Body
+and ruby are paired separately.
+
+## Match glyph shapes
+
+Use shape matching to keep a glyph as it moves into a new position. For example,
+when 星の声 becomes 夜空に光る星, 星 moves from the first position to the last.
+Add the tracks first and use the IDs of their source lines.
+
+```python
+scene.morph_lines("verse-1", "verse-3", matching="shape")
+```
+
+Matching compares shaped outlines after removing translation and uniform
+scale. A different font or alternate glyph may produce a different outline
+for the same character. Repeated outlines pair once per occurrence in reading
+order, with separate matches for body and ruby. Unmatched glyphs fade in place.
+For automatic handoffs, use `TransitionPreset(morph=0.35, morph_matching="shape")`.
+
+To morph unmatched glyphs in reading order, add `transform_mismatches=True`
+to `scene.morph_lines()`, or `morph_transform_mismatches=True` to the preset.
+When the unmatched counts differ, glyphs split or merge within that set. If
+only one line has unmatched glyphs, those glyphs fade in place.
 
 ## Next steps
 

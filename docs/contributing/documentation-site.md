@@ -107,7 +107,7 @@ The output in `build/docs-site/dist/` is static. The browser compiles examples a
 
 ## Choose where to put a preview
 
-- Use the **component library** to show one visible behavior or compare its variants on the same input. A glyph transition can use `PathDraw` to hold the endpoints and `Transform` to animate the change. Together they demonstrate one transition.
+- Use the **component library** to show one visible behavior or compare its variants on the same input. A glyph transition can use `PathDraw` to hold the endpoints and `PathMorph` to animate the change. Together they demonstrate one transition.
 - Use the **gallery** for runnable lyric styles. Name the look and explain how the typeface, edge treatment, sung colour, and movement work together. For example, a rounded face, a pale rim, a hard offset shadow, and a small bounce combine to give Lollipop the look of candy stickers.
 
 ## Add a combination to the gallery

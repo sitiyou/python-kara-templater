@@ -231,6 +231,10 @@ class TransitionPreset:
 
     `enter="write"` traces each glyph's contours before revealing its paint.
     `exit="unwrite"` reverses the animation, starting with the last glyph.
+
+    Set `morph_matching="shape"` with `morph` to move matching glyph outlines
+    to their new positions and fade unmatched glyphs.
+    Set `morph_transform_mismatches=True` to morph the remaining glyphs in reading order.
     """
 
     enter: TransitionKind | PhaseMotion = "fade"
@@ -245,9 +249,14 @@ class TransitionPreset:
     enter_by_line: Mapping[str, TransitionKind | PhaseMotion] | None = None
     exit_by_line: Mapping[str, TransitionKind | PhaseMotion] | None = None
     fit: Literal["shrink", "exit_first", "preserve"] = "shrink"
+    morph_matching: Literal["order", "shape"] = "order"
+    morph_transform_mismatches: bool = False
 
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust transitions::preset::Preset wire format."""
+
+        if self.morph_transform_mismatches and self.morph_matching != "shape":
+            raise ValueError('morph_transform_mismatches requires morph_matching="shape"')
 
         def encode(phase: TransitionKind | PhaseMotion) -> object:
             return phase.to_portable() if isinstance(phase, PhaseMotion) else phase
@@ -264,6 +273,8 @@ class TransitionPreset:
                 else {}
             ),
             **({"morph": self.morph} if self.morph is not None else {}),
+            **({"morphMatching": self.morph_matching} if self.morph_matching != "order" else {}),
+            **({"morphTransformMismatches": True} if self.morph_transform_mismatches else {}),
             "entry": encode(self.enter),
             "exit": encode(self.exit),
             "entryDuration": self.enter_duration,

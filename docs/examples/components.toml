@@ -556,7 +556,7 @@ details = "Restricts the moving scanline band to ruby readings while keeping the
 zh_details = "扫描线仅扫过上方注音（振假名），正文保持干净走字。"
 
 [[component]]
-id = "transform"
+id = "pivot-rotation"
 group = "motion"
 api = "Keyframe.rotation"
 reference = "motion#keyframe"
@@ -569,11 +569,11 @@ still = 1.0
 [[component]]
 id = "glyph-transform"
 group = "geometry"
-api = "Transform"
-reference = "scenes#transform"
+api = "PathMorph"
+reference = "scenes#pathmorph"
 title = "Fast glyph transition"
 zh = "快速字形转场"
-details = "Paired glyph outlines transform 光る夜空 into 星の庭へ over 0.35 seconds."
+details = "Paired glyph outlines morph 光る夜空 into 星の庭へ over 0.35 seconds."
 zh_details = "逐字配对轮廓，让「光る夜空」在 0.35 秒内变成「星の庭へ」。"
 
 [[component]]
@@ -813,6 +813,28 @@ zh_details = "「星の声」唱完后，正文和注音在原排变成「風の
 still = 2.12
 
 [[component]]
+id = "matching-shapes"
+group = "layout"
+api = 'TransitionPreset(morph_matching="shape")'
+reference = "motion#transitionpreset"
+title = "Keep matching glyphs between lyrics"
+zh = "换句时保留相同字形"
+details = "星 and its reading move from the start of 星の声 to the end of 夜空に光る星 in the same row. Unmatched glyphs fade in place."
+zh_details = "「星」和注音从「星の声」的句首沿同一行移到「夜空に光る星」的句尾，其余字原地淡入淡出。"
+still = 1.95
+
+[[component]]
+id = "matching-shapes-morph"
+group = "layout"
+api = "TransitionPreset(morph_transform_mismatches=True)"
+reference = "motion#transitionpreset"
+title = "Morph the remaining glyphs"
+zh = "让未匹配字形也参与形变"
+details = "星 and its reading make the same move along the row. The remaining outlines morph into the new lettering in reading order."
+zh_details = "「星」和注音沿同一行移到句尾，其余字形按阅读顺序变成下一句的字。"
+still = 1.95
+
+[[component]]
 id = "karaoke-rows"
 group = "layout"
 api = "Track(rows=2)"
@@ -881,8 +903,8 @@ zh_details = "在底层淡灰参考笔画上按顺序逐笔揭示矢量路径。
 [[component]]
 id = "morph-path"
 group = "geometry"
-api = "Transform"
-reference = "scenes#transform"
+api = "PathMorph"
+reference = "scenes#pathmorph"
 title = "Morph between vector silhouettes"
 zh = "矢量轮廓之间的变形"
 
@@ -934,8 +956,8 @@ zh_details = "从画布中央向两侧对称展开 WGSL 遮罩揭示文字。"
 [[component]]
 id = "path-function"
 group = "geometry"
-api = "Transform"
-reference = "scenes#transform"
+api = "PathMorph"
+reference = "scenes#pathmorph"
 title = "Shear a triangle by morphing its vertices"
 zh = "对三角形的顶点做剪切形变"
 

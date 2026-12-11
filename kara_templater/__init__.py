@@ -73,9 +73,9 @@ if TYPE_CHECKING:
     from .scene import Icon as Icon
     from .scene import LyricAnchor as LyricAnchor
     from .scene import PathDraw as PathDraw
+    from .scene import PathMorph as PathMorph
     from .scene import Scene as Scene
     from .scene import TextDraw as TextDraw
-    from .scene import Transform as Transform
     from .track import ChannelStyle as ChannelStyle
     from .track import FragmentClip as FragmentClip
     from .track import Highlight as Highlight
@@ -158,6 +158,7 @@ _EXPORTS = {
     "Motion": "motion",
     "PaintInput": "paint",
     "PathDraw": "scene",
+    "PathMorph": "scene",
     "PreparedScene": "compiler",
     "Rect": "types",
     "Scanline": "track",
@@ -175,7 +176,6 @@ _EXPORTS = {
     "SwitchHighlight": "track",
     "TextDraw": "scene",
     "Track": "track",
-    "Transform": "scene",
     "PhaseMotion": "motion",
     "Slide": "motion",
     "four_way_in": "motion",

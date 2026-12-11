@@ -9,8 +9,8 @@
 - [vertical_and_extrusion.py](../../../examples/vertical_and_extrusion.py) — 竖排歌词与立体标题
 - [wgsl_material.py](../../../examples/wgsl_material.py) — 在实测行位放置 WGSL 装饰
 - [prepared_preview.py](../../../examples/prepared_preview.py) — 从一个预编译场景导出多个时间窗口
-- [path_transform.py](../../../examples/path_transform.py) — 圆形、方形与星形轮廓之间的形变
-- [text_transform.py](../../../examples/text_transform.py) — 按字配对的乐句转场
+- [path_morph.py](../../../examples/path_morph.py) — 圆形、方形与星形轮廓之间的形变
+- [text_morph.py](../../../examples/text_morph.py) — 按字配对的乐句转场
 
 | 想做的效果 | 从这里开始 |
 | --- | --- |

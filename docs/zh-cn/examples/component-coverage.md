@@ -158,6 +158,8 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 卡片 | 设置或类型 |
 | --- | --- |
 | 同槽歌词变形 | [`TransitionPreset(morph=…)`](../../reference/motion.md#transitionpreset) |
+| 换句时保留相同字形 | [`TransitionPreset(morph_matching="shape")`](../../reference/motion.md#transitionpreset) |
+| 让未匹配字形也参与形变 | [`TransitionPreset(morph_transform_mismatches=True)`](../../reference/motion.md#transitionpreset) |
 | 交替放置歌词行 | [`Track(rows=2)`](../../reference/tracks.md#track) |
 | 换字后重排歌词 | [`LyricReplacement(layout="reflow")`](../../reference/tracks.md#lyricreplacement) |
 | 带时间轴的自定义歌词符号 | [`Track.symbols + LyricSymbol`](../../reference/tracks.md#track) |
@@ -186,13 +188,13 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 
 | 卡片 | 设置或类型 |
 | --- | --- |
-| 快速字形转场 | [`Transform`](../../reference/scenes.md#transform) |
+| 快速字形转场 | [`PathMorph`](../../reference/scenes.md#pathmorph) |
 | 保持端点字形 | [`PathDraw`](../../reference/scenes.md#pathdraw) |
 | 切分并移开指定字形 | [`LyricEffect(fragments=…)`](../../reference/tracks.md#lyricfragment) |
 | 矩形遮罩逐渐揭示文字 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |
 | 沿路径行进的拖尾 | [`VectorPath / ShaderPaint`](../../reference/geometry.md#vectorpath) |
 | 按笔顺逐笔书写 | [`VectorPath / ShaderPaint`](../../reference/geometry.md#vectorpath) |
-| 矢量轮廓之间的变形 | [`Transform`](../../reference/scenes.md#transform) |
+| 矢量轮廓之间的变形 | [`PathMorph`](../../reference/scenes.md#pathmorph) |
 | 用 WGSL 遮罩从中央显现 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |
-| 对三角形的顶点做剪切形变 | [`Transform`](../../reference/scenes.md#transform) |
+| 对三角形的顶点做剪切形变 | [`PathMorph`](../../reference/scenes.md#pathmorph) |
 | 用圆形遮罩露出文字 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |

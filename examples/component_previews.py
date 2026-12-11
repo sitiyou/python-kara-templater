@@ -35,6 +35,7 @@ from kara_templater import (
     PaintInput,
     ParticlePreset,
     PathDraw,
+    PathMorph,
     Rect,
     ScalePulse,
     Scanline,
@@ -47,7 +48,6 @@ from kara_templater import (
     TextCue,
     TextDraw,
     Track,
-    Transform,
     TransitionKind,
     TransitionPreset,
     Vec2,
@@ -136,7 +136,7 @@ def morph_scene() -> Scene:
         p = Vec2(WIDTH / 2 + (i - 1.5) * 80, HEIGHT / 2)
         scene.add(
             PathDraw(source, 0, start, position=p),
-            Transform(source, target, start, end, position=p, easing="smooth"),
+            PathMorph(source, target, start, end, position=p, easing="smooth"),
             PathDraw(target, end, 4, position=p),
         )
     return scene
@@ -360,6 +360,25 @@ def same_row_morph() -> Scene:
     track = replace(sample_track(first, second), size=60, preview=.82, tail=.36,
                     transitions=TransitionPreset(enter="tracking_in", exit="char_fade", morph=.38))
     return Scene(width=WIDTH, height=HEIGHT, end=4.3).add(track)
+
+
+def matching_shapes(*, transform_mismatches: bool = False) -> Scene:
+    """Move matching glyph outlines as lyrics hand off within one row."""
+    first = sample_line(("星|ほし", .35), ("の", .18), ("声|こえ", .42), start=.55)
+    second = sample_line(
+        ("夜|よ", .22), ("空|ぞら", .22), ("に", .14),
+        ("光|ひか", .23), ("る", .13), ("星|ほし", .25),
+        start=2.9, line_id="second",
+    )
+    track = replace(
+        sample_track(first, second), size=48, preview=.5, tail=.65,
+        anchor="top", region=Rect(0, 54, WIDTH, HEIGHT - 54),
+        transitions=TransitionPreset(
+            morph=.9, morph_matching="shape",
+            morph_transform_mismatches=transform_mismatches,
+        ),
+    )
+    return Scene(width=WIDTH, height=HEIGHT, end=4.9).add(track)
 
 
 def lettering_sample(document: Document | None) -> tuple[Scene, Track, float]:
@@ -977,7 +996,7 @@ def word(text: str = "響く") -> TextDraw:
 def motion_study(effect: str) -> Scene:
     frame = Keyframe
     motions = {
-        "transform": (
+        "pivot-rotation": (
             frame(0),
             frame(1, rotation=25),
             frame(2),
@@ -1024,7 +1043,7 @@ def motion_study(effect: str) -> Scene:
     t1 = min(4, keys[-1].time + 0.15)
     scene = Scene(width=WIDTH, height=HEIGHT, start=t0, end=t1)
     center = Vec2(WIDTH / 2, HEIGHT / 2)
-    if effect in {"transform", "scale-pulse"}:
+    if effect in {"pivot-rotation", "scale-pulse"}:
         add_pivot_marker(scene, center, t0, t1)
     elif effect == "curve-in":
         pts = [
@@ -1065,7 +1084,7 @@ def path_study(effect: str) -> Scene:
         a, b = VectorPath.polygon(points), VectorPath.polygon(dest)
         return scene.add(
             PathDraw(a, 0, 0.4, position=center),
-            Transform(a, b, 0.4, 2.5, position=center),
+            PathMorph(a, b, 0.4, 2.5, position=center),
             PathDraw(b, 2.5, 4, position=center),
         )
     if effect == "write-path":
@@ -1310,6 +1329,8 @@ def build(effect: str) -> Scene:
         return lyric_fragments()
     if effect == "same-row-morph":
         return same_row_morph()
+    if effect in {"matching-shapes", "matching-shapes-morph"}:
+        return matching_shapes(transform_mismatches=effect == "matching-shapes-morph")
     if effect == "cue-placement":
         return cue_placement()
     if effect == "scatter-out":
@@ -1326,7 +1347,7 @@ def build(effect: str) -> Scene:
     # Most lyric components demonstrate the sung passage from 1.2 to 3.2 seconds.
     scene = Scene(width=WIDTH, height=HEIGHT, start=1.1, end=3.35)
     if effect in {
-        "transform",
+        "pivot-rotation",
         "fade-in",
         "fade-out",
         "slide",

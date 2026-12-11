@@ -222,7 +222,7 @@ def text_outline(face: FontFace, text: str, size: float) -> bytes:
     )
     packet = _take_bytes(ptr, length.value)
     if not packet:
-        raise ValueError("font does not cover transform text")
+        raise ValueError("font does not cover the text")
     return packet[32:]
 
 

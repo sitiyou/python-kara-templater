@@ -8,6 +8,55 @@ pub(crate) struct Geometry {
 
 type Cubic = [Point; 4];
 
+pub(crate) fn shape_signature(path: &[Contour]) -> Option<Vec<i32>> {
+    let [x, y, width, height] = super::bounds(path);
+    let span = width.max(height);
+    if !span.is_finite() || span <= 0. {
+        return None;
+    }
+    // Normalize translation and uniform scale, retaining pen commands and order.
+    let point = |Point(px, py)| {
+        [
+            ((px - x) / span * 1000.).round() as i32,
+            ((py - y) / span * 1000.).round() as i32,
+        ]
+    };
+    let mut signature = Vec::new();
+    for contour in path {
+        signature.push(if contour.closed { -1 } else { -2 });
+        signature.extend(point(contour.start));
+        for segment in &contour.segments {
+            match *segment {
+                Segment::Line(p) => {
+                    signature.push(-3);
+                    signature.extend(point(p));
+                }
+                Segment::Cubic(points) => {
+                    signature.push(-4);
+                    signature.extend(points.into_iter().flat_map(point));
+                }
+            }
+        }
+    }
+    Some(signature)
+}
+
+#[cfg(test)]
+#[test]
+fn shape_signature_normalizes_translation_and_uniform_scale() {
+    let shape = |x, y, width, height| Contour {
+        start: Point(x, y),
+        segments: vec![
+            Segment::Line(Point(x + width, y)),
+            Segment::Cubic([Point(x + width, y + height), Point(x, y + height), Point(x, y)]),
+        ],
+        closed: true,
+    };
+    let key = |contour| shape_signature(&[contour]).unwrap();
+    assert_eq!(key(shape(0., 0., 2., 1.)), key(shape(-5., 12., 6., 3.)));
+    assert_ne!(key(shape(0., 0., 2., 1.)), key(shape(-5., 12., 6., 4.)));
+}
+
 fn split([a, b, c, d]: Cubic, t: f64) -> (Cubic, Cubic) {
     let (ab, bc, cd) = (a.lerp(b, t), b.lerp(c, t), c.lerp(d, t));
     let (abc, bcd) = (ab.lerp(bc, t), bc.lerp(cd, t));
@@ -24,10 +73,10 @@ fn curves(contour: Option<&Contour>, last: Point) -> Result<Vec<Cubic>> {
         return Ok(vec![[last; 4]]);
     };
     if !c.closed {
-        return Err("path transform requires closed contours");
+        return Err("path morph requires closed contours");
     }
     if c.segments.len() > 65535 {
-        return Err("path transform exceeds vertex budget");
+        return Err("path morph exceeds vertex budget");
     }
     let mut out = Vec::with_capacity(c.segments.len() + 1);
     let mut a = c.start;
@@ -84,7 +133,7 @@ fn flat([a, b, c, d]: Cubic) -> bool {
 
 fn flatten(a: Cubic, b: Cubic, ring: &mut Vec<[f32; 4]>, budget: usize, depth: u32) -> Result<()> {
     if ring.len() >= budget || depth > 32 {
-        return Err("path transform exceeds vertex budget");
+        return Err("path morph exceeds vertex budget");
     }
     if flat(a) && flat(b) {
         ring.push(vertex(a[3], b[3]));
@@ -104,7 +153,7 @@ pub(crate) fn prepare(
     padding: f32,
 ) -> Result<Geometry> {
     if a.is_empty() && b.is_empty() {
-        return Err("path transform needs a visible endpoint");
+        return Err("path morph needs a visible endpoint");
     }
     let last_a = a.last().map_or(Point(0., 0.), |c| c.start);
     let last_b = b.last().map_or(Point(0., 0.), |c| c.start);
@@ -121,7 +170,7 @@ pub(crate) fn prepare(
         let target = curves(b.get(i), last_b)?;
         let n = source.len().max(target.len());
         if n >= budget {
-            return Err("path transform exceeds vertex budget");
+            return Err("path morph exceeds vertex budget");
         }
         let mut ring = vec![vertex(source[0][0], target[0][0])];
         for (p, q) in remap(source, n).into_iter().zip(remap(target, n)) {
@@ -144,7 +193,7 @@ pub(crate) fn prepare(
         .iter()
         .all(|&n| n >= 1. && n <= f64::from(u32::MAX))
     {
-        return Err("invalid path transform bounds");
+        return Err("invalid path morph bounds");
     }
     let rows = (height / 16.).ceil().clamp(1., 64.) as usize;
     let inv_step = rows as f32 / height as f32;

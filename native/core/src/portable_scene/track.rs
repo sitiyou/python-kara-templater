@@ -443,6 +443,8 @@ impl Output {
             .map(|m| morph::Link {
                 source: morph::Target::local(m.source.clone()),
                 target: morph::Target::local(m.target.clone()),
+                matching: plan.morph_matching,
+                transform_mismatches: plan.morph_transform_mismatches,
             })
             .collect();
         for link in &row_links {

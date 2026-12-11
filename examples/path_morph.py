@@ -7,8 +7,8 @@ from kara_templater import (
     Color,
     Document,
     DrawGradient,
+    PathMorph,
     Scene,
-    Transform,
     Vec2,
     VectorPath,
 )
@@ -31,7 +31,7 @@ def build(document: Document) -> Scene:
     shapes = (circle, square, star, circle)
     for i, (source, target) in enumerate(pairwise(shapes)):
         scene.add(
-            Transform(
+            PathMorph(
                 source,
                 target,
                 1.5 * i,
@@ -44,4 +44,4 @@ def build(document: Document) -> Scene:
 
 
 if __name__ == "__main__":
-    build(Document(width=640, height=360)).export(Path("build/path_transform.hook"))
+    build(Document(width=640, height=360)).export(Path("build/path_morph.hook"))

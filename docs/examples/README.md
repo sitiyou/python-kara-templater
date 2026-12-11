@@ -9,8 +9,8 @@ Choose a template by the effect you want, then run its command from the reposito
 - [vertical_and_extrusion.py](../../examples/vertical_and_extrusion.py) — Vertical lyrics with an extruded title
 - [wgsl_material.py](../../examples/wgsl_material.py) — Place WGSL ornaments at the measured line position
 - [prepared_preview.py](../../examples/prepared_preview.py) — Export separate windows from one prepared scene
-- [path_transform.py](../../examples/path_transform.py) — Morph circle, square and star outlines
-- [text_transform.py](../../examples/text_transform.py) — Pair glyphs for a phrase transition
+- [path_morph.py](../../examples/path_morph.py) — Morph circle, square and star outlines
+- [text_morph.py](../../examples/text_morph.py) — Pair glyphs for a phrase transition
 
 | Visual goal | Where to start |
 | --- | --- |

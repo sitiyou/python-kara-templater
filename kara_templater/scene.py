@@ -158,7 +158,7 @@ class PathDraw:
 
 
 @dataclass(frozen=True, slots=True)
-class Transform:
+class PathMorph:
     """Morph two filled vector paths over the draw interval on the Hook clock.
 
     Pair closed contours in declaration order. Lines and cubic curves may have
@@ -241,6 +241,8 @@ class Group:
 class _LyricMorph:
     outgoing: str | kara_templater.LineRef
     incoming: str | kara_templater.LineRef
+    matching: Literal["order", "shape"]
+    transform_mismatches: bool
 
     def to_portable(self) -> dict[str, object]:
         def endpoint(ref: str | kara_templater.LineRef) -> dict[str, str]:
@@ -248,10 +250,15 @@ class _LyricMorph:
                 return {"line": ref}
             return {"track": ref.track, "line": ref.line}
 
-        return {"lyricTransform": {"source": endpoint(self.outgoing), "target": endpoint(self.incoming)}}
+        props: dict[str, object] = {"source": endpoint(self.outgoing), "target": endpoint(self.incoming)}
+        if self.matching != "order":
+            props["matching"] = self.matching
+        if self.transform_mismatches:
+            props["transformMismatches"] = True
+        return {"lyricTransform": props}
 
 
-SceneItem = Track | TextDraw | PathDraw | Transform | Group | _LyricMorph
+SceneItem = Track | TextDraw | PathDraw | PathMorph | Group | _LyricMorph
 
 
 class Scene:
@@ -279,18 +286,31 @@ class Scene:
         self._paths: dict[str, VectorPath] = {}
 
     def add(self, *items: SceneItem) -> Self:
-        """Append tracks, text draws, path draws, transforms, or groups in painter order."""
+        """Append tracks, text draws, path draws, path morphs, and groups in painter order."""
         self._items.extend(items)
         return self
 
-    def morph_lines(self, outgoing: str | kara_templater.LineRef, incoming: str | kara_templater.LineRef) -> Self:
+    def morph_lines(
+        self,
+        outgoing: str | kara_templater.LineRef,
+        incoming: str | kara_templater.LineRef,
+        *,
+        matching: Literal["order", "shape"] = "order",
+        transform_mismatches: bool = False,
+    ) -> Self:
         """Morph between two displayed lyric lines in their measured display gap.
 
         Add the tracks first. Use a source ID unique among the sibling tracks
         or use LineRef to name a specific track.
         Body and ruby use the outgoing sung and incoming waiting appearances.
+        Set `matching="shape"` to move matching glyph outlines and fade unmatched
+        glyphs. Match body and ruby separately.
+        Set `transform_mismatches=True` with shape matching to also morph the
+        remaining glyphs in reading order.
         """
-        return self.add(_LyricMorph(outgoing, incoming))
+        if transform_mismatches and matching != "shape":
+            raise ValueError('transform_mismatches requires matching="shape"')
+        return self.add(_LyricMorph(outgoing, incoming, matching, transform_mismatches))
 
     def register_material(self, paint: ShaderPaint) -> Self:
         """Register a custom WGSL ShaderPaint program by name."""
@@ -413,7 +433,7 @@ class Scene:
             if isinstance(item, PathDraw):
                 shape = item.shape if isinstance(item.shape, Icon) else path_name(item.shape)
                 return item.to_portable(shape)
-            if isinstance(item, Transform):
+            if isinstance(item, PathMorph):
                 return item.to_portable(path_name(item.source), path_name(item.target))
             if isinstance(item, Group):
                 grp: dict[str, object] = {

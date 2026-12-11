@@ -7,7 +7,7 @@ use crate::cues::source::{self as cue_source, Binding as CueBinding};
 use crate::particles::lyrics::Flight;
 use crate::source_records;
 use crate::track_window::{self, LineWindow, TransitionFit};
-use crate::transitions::preset::{PlaybackSet, Preset, Schedule};
+use crate::transitions::preset::{MorphMatching, PlaybackSet, Preset, Schedule};
 use crate::{document, font::Font, ruby_layout::source, tracks};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -204,6 +204,8 @@ pub(crate) struct TrackLayout {
     pub height: u32,
     pub lines: Vec<TrackLine>,
     pub morphs: Vec<RowMorph>,
+    pub morph_matching: MorphMatching,
+    pub morph_transform_mismatches: bool,
     pub vertical: bool,
     placement: Layout,
     clearance: f64,
@@ -320,9 +322,18 @@ impl Track {
         {
             return Err("invalid track rows, gap or padding".into());
         }
-        let morph = self.transitions.as_ref().and_then(|p| p.morph);
+        let (morph, morph_matching, morph_transform_mismatches) = self.transitions.as_ref().map_or(
+            (None, MorphMatching::Order, false),
+            |p| (p.morph, p.morph_matching, p.morph_transform_mismatches),
+        );
         if morph.is_some_and(|d| d <= 0.) {
             return Err("morph duration must be positive".into());
+        }
+        if morph.is_none() && morph_matching == MorphMatching::Shape {
+            return Err("morphMatching requires a morph duration".into());
+        }
+        if morph_transform_mismatches && morph_matching != MorphMatching::Shape {
+            return Err("morphTransformMismatches requires shape matching".into());
         }
         let bpm = self.bpm.or(match lyric_source {
             Source::Mixed { bpm, .. } => *bpm,
@@ -764,6 +775,8 @@ impl Track {
             height: h,
             lines,
             morphs,
+            morph_matching,
+            morph_transform_mismatches,
             particle_preset: self.particles,
             lane_gap: self.lane_gap,
             vertical,

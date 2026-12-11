@@ -106,6 +106,12 @@ track = Track(
 scene.add(track)
 ```
 
+Set `TransitionPreset(morph=0.35, morph_matching="shape")` to move matching
+glyphs into the next line and fade the rest in place. This is useful when a
+phrase repeats at a different position in the line. Add
+`morph_transform_mismatches=True` to morph the remaining glyphs as well.
+See [Match glyph shapes](geometry.md#match-glyph-shapes).
+
 The track pairs lines in the same row within each chapter by default. Set `reset_on_chapter=False` to pair across chapter boundaries. The outgoing lyric holds until the morph starts. The incoming lyric normally settles at its requested preview time. The scheduler delays that preview when necessary, shortens the morph to fit the available time and cuts directly when the singing windows touch. Required singing windows that overlap on the same row produce a layout error.
 
 Inspect `scene.layout().tracks[0].morphs` for the source and target IDs and the actual window in seconds. A zero-length window identifies a cut. Cross-track handoff fitting does not reserve space for the morph; it can overlap another track as authored. For manually paired glyphs and paths, see [Shapes and morphing](geometry.md).
@@ -133,7 +139,7 @@ Glow follows the fill sweep. A secondary outline follows the primary outline swe
 ## Morph vector paths at an explicit time
 
 ```python
-from kara_templater import PathDraw, Scene, Transform, Vec2, VectorPath
+from kara_templater import PathDraw, Scene, PathMorph, Vec2, VectorPath
 
 scene = Scene(width=640, height=360, end=2.0, fps=60)
 midpoint, duration = 1.0, 0.35
@@ -145,7 +151,7 @@ for x, before, after in [(280, "山", "星"), (360, "河", "海")]:
     target = VectorPath.from_text(after, "Noto Serif CJK SC", size=72)
     scene.add(
         PathDraw(source, 0, start, position=position),
-        Transform(source, target, start, end, position=position, easing="smooth"),
+        PathMorph(source, target, start, end, position=position, easing="smooth"),
         PathDraw(target, end, 2.0, position=position),
     )
 

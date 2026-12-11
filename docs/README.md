@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Lyrics and canvas | `Document`, `LyricSource` | Timed ASS or structured lyrics in script coordinates |
 | Voices | `Track`, `SourceFilter` | Select, place, style and highlight each vocal part |
-| Composition | `Scene`, `TextDraw`, `PathDraw`, `Group`, `Transform` | Layer graphics and motion with the measured lyric tracks |
+| Composition | `Scene`, `TextDraw`, `PathDraw`, `Group`, `PathMorph` | Layer graphics and motion with the measured lyric tracks |
 | Output | `export`, `export_portable`, `prepare` | Play a Hook, compile in a browser, or render short windows |
 
 ## Find the right guide

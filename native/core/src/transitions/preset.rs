@@ -45,6 +45,15 @@ fn seconds() -> f64 {
 fn stagger() -> f64 {
     7. / 12.
 }
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum MorphMatching {
+    #[default]
+    Order,
+    Shape,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Preset {
@@ -53,6 +62,10 @@ pub(crate) struct Preset {
     #[serde(default)]
     entry_by_line: BTreeMap<String, PhaseSpec>,
     pub(crate) morph: Option<f64>,
+    #[serde(default)]
+    pub(crate) morph_matching: MorphMatching,
+    #[serde(default)]
+    pub(crate) morph_transform_mismatches: bool,
     #[serde(default = "none")]
     exit: PhaseSpec,
     #[serde(default)]

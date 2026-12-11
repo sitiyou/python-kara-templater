@@ -7,8 +7,8 @@ from kara_templater import (
     Color,
     Document,
     PathDraw,
+    PathMorph,
     Scene,
-    Transform,
     Vec2,
     VectorPath,
 )
@@ -28,7 +28,7 @@ def build(document: Document) -> Scene:
         target = VectorPath.from_text(after, FONT, size=cell * 0.91)
         scene.add(
             PathDraw(source, 0, 0.75, position=position, brush=Brush(color=ink)),
-            Transform(source, target, 0.75, 3.25, position=position, color=ink),
+            PathMorph(source, target, 0.75, 3.25, position=position, color=ink),
             PathDraw(target, 3.25, 4, position=position, brush=Brush(color=ink)),
         )
     return scene
@@ -36,5 +36,5 @@ def build(document: Document) -> Scene:
 
 if __name__ == "__main__":
     build(Document(width=768, height=288)).export(
-        Path("build/text-transform/text.hook")
+        Path("build/text-morph/text.hook")
     )

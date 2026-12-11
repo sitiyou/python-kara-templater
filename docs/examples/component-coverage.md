@@ -158,6 +158,8 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 | Card | Setting or type |
 | --- | --- |
 | Morph between lyrics in one row | [`TransitionPreset(morph=…)`](../reference/motion.md#transitionpreset) |
+| Keep matching glyphs between lyrics | [`TransitionPreset(morph_matching="shape")`](../reference/motion.md#transitionpreset) |
+| Morph the remaining glyphs | [`TransitionPreset(morph_transform_mismatches=True)`](../reference/motion.md#transitionpreset) |
 | Alternating lyric rows | [`Track(rows=2)`](../reference/tracks.md#track) |
 | Reflow a line after replacing a word | [`LyricReplacement(layout="reflow")`](../reference/tracks.md#lyricreplacement) |
 | Custom timed lyric symbol | [`Track.symbols + LyricSymbol`](../reference/tracks.md#track) |
@@ -186,13 +188,13 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 
 | Card | Setting or type |
 | --- | --- |
-| Fast glyph transition | [`Transform`](../reference/scenes.md#transform) |
+| Fast glyph transition | [`PathMorph`](../reference/scenes.md#pathmorph) |
 | Hold the endpoint | [`PathDraw`](../reference/scenes.md#pathdraw) |
 | Clip and move selected glyph pieces | [`LyricEffect(fragments=…)`](../reference/tracks.md#lyricfragment) |
 | Animated rectangular reveal | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |
 | Moving path trail | [`VectorPath / ShaderPaint`](../reference/geometry.md#vectorpath) |
 | Writing stroke by stroke | [`VectorPath / ShaderPaint`](../reference/geometry.md#vectorpath) |
-| Morph between vector silhouettes | [`Transform`](../reference/scenes.md#transform) |
+| Morph between vector silhouettes | [`PathMorph`](../reference/scenes.md#pathmorph) |
 | Reveal from the centre with a WGSL mask | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |
-| Shear a triangle by morphing its vertices | [`Transform`](../reference/scenes.md#transform) |
+| Shear a triangle by morphing its vertices | [`PathMorph`](../reference/scenes.md#pathmorph) |
 | Reveal through a circular mask | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |

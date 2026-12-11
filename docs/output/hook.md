@@ -160,7 +160,7 @@ The end argument is an absolute stop time. A window on the chorus keeps the song
 
 ## Continuous-time export
 
-The compiler stores the geometry and motion timing. A 0.35-second path transform has the same endpoints at 30 and 60 fps. The renderer evaluates intermediate poses at the frames it presents. `Scene(fps=...)` sets the fallback for a renderer that supplies only frame numbers.
+The compiler stores the geometry and motion timing. A 0.35-second path morph has the same endpoints at 30 and 60 fps. The renderer evaluates intermediate poses at the frames it presents. `Scene(fps=...)` sets the fallback for a renderer that supplies only frame numbers.
 
 ## Supported effects and limits
 

@@ -18,7 +18,7 @@ Scene(
 
 ### Methods
 
-- `Scene.add(self, *items: 'SceneItem') -> 'Self'` — Append tracks, text draws, path draws, transforms, or groups in painter order.
+- `Scene.add(self, *items: 'SceneItem') -> 'Self'` — Append tracks, text draws, path draws, path morphs, and groups in painter order.
 - `Scene.compile_hook(self, *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = (), max_bytes: 'int | None' = None) -> 'bytes'` — Compile this Scene into standalone libplacebo Hook bytes.
 - `Scene.export(self, path: 'str | Path', *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = (), max_bytes: 'int | None' = None) -> 'Path'` — Compile and write this Scene to a `.hook` file.
 - `Scene.export_portable(self, *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = (), max_bytes: 'int | None' = None) -> 'tuple[dict[str, object], list[FontSource]]'` — Serialize this Scene and resolve all desktop fonts into portable `FontSource`s.
@@ -26,7 +26,7 @@ Scene(
 - `Scene.layout(self, *, include_syllables: 'bool' = False, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'kara_templater.LayoutReport'` — Inspect all lyric tracks in painter order, including tracks inside groups.
 - `Scene.material_inputs(self) -> 'dict[str, float | Color | tuple[float, float] | tuple[float, float, float]]'` — Collect all declared live `PaintInput` defaults referenced in this Scene.
 - `Scene.measure(self, track: 'Track | str', spans: 'Mapping[str, LyricSpan]', *, target: "Literal['both', 'body', 'ruby']" = 'both', include_spacing: 'bool' = False, sweep: "Literal['fill', 'outline'] | None" = None, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'dict[str, kara_templater.MeasuredSpan]'` — Measure selections on a track object or a scene-unique track ID.
-- `Scene.morph_lines(self, outgoing: 'str | kara_templater.LineRef', incoming: 'str | kara_templater.LineRef') -> 'Self'` — Morph between two displayed lyric lines in their measured display gap.
+- `Scene.morph_lines(self, outgoing: 'str | kara_templater.LineRef', incoming: 'str | kara_templater.LineRef', *, matching: "Literal['order', 'shape']" = 'order', transform_mismatches: 'bool' = False) -> 'Self'` — Morph between two displayed lyric lines in their measured display gap.
 - `Scene.prepare(self, *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'PreparedScene'` — Snapshot and prepare this Scene for fast multi-window compilation.
 - `Scene.register_material(self, paint: 'ShaderPaint') -> 'Self'` — Register a custom WGSL ShaderPaint program by name.
 - `Scene.register_motion(self, motion: 'ShaderMotion') -> 'Self'` — Register a custom WGSL ShaderMotion program by name.
@@ -407,7 +407,7 @@ Icon(
 )
 ```
 
-## `Transform`
+## `PathMorph`
 
 Morph two filled vector paths over the draw interval on the Hook clock.
 
@@ -416,7 +416,7 @@ different segment counts. Missing contours grow from or shrink to the last
 anchor. The default easing is Manim’s normalized sigmoid.
 
 ```python
-Transform(
+PathMorph(
     source: str | VectorPath,
     target: str | VectorPath,
     start: float,
@@ -430,7 +430,7 @@ Transform(
 
 ### Methods
 
-- `Transform.to_portable(self, source_name: 'str', target_name: 'str') -> 'dict[str, object]'` — Serialize the morph using its registered endpoint paths.
+- `PathMorph.to_portable(self, source_name: 'str', target_name: 'str') -> 'dict[str, object]'` — Serialize the morph using its registered endpoint paths.
 
 ## `Group`
 

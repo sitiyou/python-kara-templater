@@ -8,7 +8,7 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
-pub(super) struct Transform {
+pub(super) struct PathMorph {
     source: String,
     target: String,
     #[serde(default = "white")]
@@ -18,7 +18,7 @@ pub(super) struct Transform {
     draw: Draw,
 }
 
-impl Transform {
+impl PathMorph {
     pub(super) fn lower(self, paths: &BTreeMap<String, Vec<Contour>>) -> Result<Draw, Error> {
         let mut draw = self.draw;
         if draw.shape.is_some()
@@ -26,16 +26,16 @@ impl Transform {
             || draw.paint.is_some()
             || !draw.planes.is_empty()
         {
-            return Err("a path transform supplies its own geometry and coverage".into());
+            return Err("a path morph supplies its own geometry and coverage".into());
         }
         let get = |name: &str| {
             paths
                 .get(name)
-                .ok_or_else(|| Error::Message(format!("unknown transform path: {name}")))
+                .ok_or_else(|| Error::Message(format!("unknown path in PathMorph: {name}")))
         };
         let duration = (draw.stop - draw.first) as f32;
         if !duration.is_finite() || duration <= 0. {
-            return Err("path transform requires a positive finite duration".into());
+            return Err("path morph requires a positive finite duration".into());
         }
         let geom = morph::prepare(
             get(&self.source)?,
@@ -58,7 +58,7 @@ impl Transform {
         });
         draw.paint = Some(ShaderPaint {
             program: GlslProgram {
-                source: include_str!("../../shaders/path_transform.glsl").into(),
+                source: include_str!("../../shaders/path_morph.glsl").into(),
                 functions: String::new(),
             },
             parameters: geom.data.into(),

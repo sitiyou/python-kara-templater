@@ -223,7 +223,7 @@ impl Composition<'_> {
     ) -> Result<(), Error> {
         let mut endpoints = track::morph::Endpoints::default();
         for entry in &entries {
-            if let Input::LyricTransform(link) = entry {
+            if let Input::LyricMorph(link) = entry {
                 endpoints.request(link);
             }
         }
@@ -283,12 +283,12 @@ impl Composition<'_> {
                         self.draws.push(draw);
                     }
                 }
-                Input::LyricTransform(link) => {
+                Input::LyricMorph(link) => {
                     for draw in endpoints.transition(&link)? {
                         self.push_draw(draw, parent)?;
                     }
                 }
-                Input::Transform(effect) => self.push_draw(effect.lower(&self.paths)?, parent)?,
+                Input::PathMorph(effect) => self.push_draw(effect.lower(&self.paths)?, parent)?,
                 Input::Draw(draw) => self.push_draw(*draw, parent)?,
             }
         }

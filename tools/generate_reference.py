@@ -39,7 +39,7 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
             "TextDraw",
             "PathDraw",
             "Icon",
-            "Transform",
+            "PathMorph",
             "Group",
             "compile_hook",
             "wasm_assets_dir",

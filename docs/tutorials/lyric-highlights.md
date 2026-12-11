@@ -47,7 +47,7 @@ Keep the row readable during its entry. A short whole-row fade can finish before
 
 ## Place a glyph transition between sung intervals
 
-A path transform draws the paired contours during its own handoff. Schedule it between the outgoing and incoming sung intervals, preserving the row’s original lyric clock. The [fast text transition](../guides/effects.md) shows the endpoint holds and explains how body and reading are paired in the song example.
+A path morph draws the paired contours during its own handoff. Schedule it between the outgoing and incoming sung intervals, preserving the row’s original lyric clock. The [fast text transition](../guides/effects.md) shows the endpoint holds and explains how body and reading are paired in the song example.
 
 ## Next steps
 
