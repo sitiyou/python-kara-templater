@@ -24,6 +24,7 @@ from kara_templater import (
     Glow,
     Gradient,
     Group,
+    Interval,
     Keyframe,
     LayoutConflict,
     LayoutLineLocation,
@@ -1286,7 +1287,7 @@ def test_nested_lyric_schedule_is_used_for_measurement_and_hook_export(tmp_path:
     assert report.conflicts == (LayoutConflict(
         LayoutLineLocation((0, 0, 0), None, "first"),
         LayoutLineLocation((0, 0, 1), None, "second"),
-        (3, 4),
+        Interval(3, 4),
     ),)
     tracks = report.tracks
     assert [track.path for track in tracks] == [(0, 0, 0), (0, 0, 1)]
@@ -1422,7 +1423,7 @@ def test_cross_group_collision_uses_composed_canvas_transform_and_visible_window
     assert report.conflicts == (LayoutConflict(
         LayoutLineLocation((0, 0), "first", "first"),
         LayoutLineLocation((1, 0, 0), "second", "second"),
-        (3.4, 3.8),
+        Interval(3.4, 3.8),
     ),)
     tracks = report.tracks
     transform = tracks[1].transform

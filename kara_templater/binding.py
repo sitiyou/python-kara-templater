@@ -5,7 +5,8 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, cast
+from itertools import groupby
+from typing import Any, Literal, NamedTuple, cast
 
 from . import _core
 from .compiler import _encode_faces, _pack_scene_json, _scene_json
@@ -13,7 +14,7 @@ from .fonts import FontSource
 from .layout import MeasuredGlyph, MeasuredSpan, SweepTiming
 from .motion import Motion
 from .paint import MaterialClip
-from .track import LyricEffect, LyricSpan
+from .track import LyricSpan
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,14 +34,13 @@ class Animation:
         if self.motion is None and self.material is None:
             raise ValueError("animation needs a motion or material")
 
-    def _effect(self, glyph: MeasuredGlyph) -> LyricEffect:
-        return LyricEffect(
-            glyph.body_span,
-            target="body",
-            clock_offset=self.at - glyph.timing[0],
-            motion=self.motion,
-            material=self.material,
-        )
+    def _definition(self) -> dict[str, object]:
+        definition = {}
+        if self.motion is not None:
+            definition["motion"] = self.motion.to_portable()
+        if self.material is not None:
+            definition["material"] = self.material.to_portable()
+        return definition
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +92,7 @@ def _effects[C: GlyphContext | SweepHit](
     build: Callable[[C], Animation | Iterable[Animation]],
     contexts: Iterable[C],
     path: tuple[int, ...],
-) -> Iterable[LyricEffect]:
+) -> Iterable[tuple[MeasuredGlyph, Animation]]:
     for ctx in contexts:
         glyph = ctx.target
         try:
@@ -102,7 +102,7 @@ def _effects[C: GlyphContext | SweepHit](
                     raise TypeError(
                         "a lyric binding must return an Animation or iterable of Animations"
                     )
-                yield animation._effect(glyph)
+                yield glyph, animation
         except Exception as exc:
             exc.add_note(
                 f"track {path}, line {glyph.line!r}, glyph {glyph.text!r} {glyph.body_range}"
@@ -119,7 +119,7 @@ class GlyphBinding:
 
     def _bind(
         self, selection: MeasuredSpan, path: tuple[int, ...]
-    ) -> Iterable[LyricEffect]:
+    ) -> Iterable[tuple[MeasuredGlyph, Animation]]:
         glyphs = tuple(g for g in selection.body if g.ink is not None)
         contexts = (GlyphContext(selection, glyphs, i) for i in range(len(glyphs)))
         return _effects(self.build, contexts, path)
@@ -147,7 +147,7 @@ class SweepBinding:
 
     def _bind(
         self, selection: MeasuredSpan, path: tuple[int, ...]
-    ) -> Iterable[LyricEffect]:
+    ) -> Iterable[tuple[MeasuredGlyph, Animation]]:
         return _effects(self.build, self._contexts(selection), path)
 
     def _contexts(self, selection: MeasuredSpan) -> Iterable[SweepHit]:
@@ -173,35 +173,45 @@ class SweepBinding:
 type Job = tuple[tuple[int, ...], GlyphBinding | SweepBinding]
 
 
+class _Instance(NamedTuple):
+    path: tuple[int, ...]
+    record: int
+    glyph: MeasuredGlyph
+    animation: Animation
+
+
 def bound_effects(
     payload: dict[str, Any],
     jobs: list[Job],
     fonts: Sequence[FontSource | bytes | tuple[bytes, int]],
-) -> Iterable[tuple[tuple[int, ...], LyricEffect]]:
+) -> Iterable[_Instance]:
     if not jobs:
         return
-    queries = [
-        (
-            path,
-            {
-                "span": job.span.to_portable(),
-                "target": "body",
-                "sweep": job.channel if isinstance(job, SweepBinding) else None,
-            },
-        )
+    # Scope changes iteration order only. Share the fitted cells across callbacks
+    # without regrouping callbacks or changing their declaration order.
+    keys = [
+        (path, job.span, job.channel if isinstance(job, SweepBinding) else None)
         for path, job in jobs
+    ]
+    unique = dict.fromkeys(keys)
+    queries = [
+        (path, {"span": span.to_portable(), "target": "body", "sweep": channel})
+        for path, span, channel in unique
     ]
     report = _core.layout_scene(
         _pack_scene_json(payload),
         _encode_faces(fonts),
         request=_scene_json({"type": "bindings", "queries": queries}),
     )
-    selections = cast(list[list[dict[str, Any]]], report["selections"])
-    for (path, job), rows in zip(jobs, selections, strict=True):
-        for row in rows:
-            selection = MeasuredSpan._from_wire(row)
-            for effect in job._bind(selection, path):
-                yield path, effect
+    rows = cast(list[list[dict[str, Any]]], report["selections"])
+    selections = {
+        key: tuple(MeasuredSpan._from_wire(row) for row in lines)
+        for key, lines in zip(unique, rows, strict=True)
+    }
+    for (path, job), key in zip(jobs, keys, strict=True):
+        for selection in selections[key]:
+            for glyph, animation in job._bind(selection, path):
+                yield _Instance(path, selection.line.source_record, glyph, animation)
 
 
 def bind(
@@ -209,9 +219,25 @@ def bind(
     jobs: list[Job],
     fonts: Sequence[FontSource | bytes | tuple[bytes, int]],
 ) -> None:
-    for path, effect in bound_effects(payload, jobs, fonts):
+    # Scene traversal emits all bindings of a track together. Release the interning
+    # index after each track and keep only numeric references in the scene.
+    bound = bound_effects(payload, jobs, fonts)
+    for path, group in groupby(bound, key=lambda item: item.path):
         container = payload
         for index in path[:-1]:
             container = container["draws"][index]["group"]
         output = container["draws"][path[-1]]["track"]["output"]
-        output.setdefault("effects", []).append(effect.to_portable())
+        ids: dict[bytes, int] = {}
+        definitions = []
+        instances = []
+        for item in group:
+            definition = item.animation._definition()
+            # Material arguments can include mutable lists, so compare encoded values.
+            key = _scene_json(definition)
+            if key not in ids:
+                ids[key] = len(definitions)
+                definitions.append(definition)
+            instances.append(
+                [item.record, *item.glyph.body_range, item.animation.at, ids[key]]
+            )
+        output["animations"] = {"definitions": definitions, "instances": instances}

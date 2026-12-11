@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from .fonts import FontSource as FontSource
     from .fonts import load_font as load_font
     from .fonts import resolve_font as resolve_font
+    from .layout import Interval as Interval
     from .layout import LayoutConflict as LayoutConflict
     from .layout import LayoutHandoff as LayoutHandoff
     from .layout import LayoutLineLocation as LayoutLineLocation
@@ -159,6 +160,7 @@ _EXPORTS = {
     "MaterialClip": "paint",
     "LyricAnchor": "scene",
     "LineRef": "layout",
+    "Interval": "layout",
     "LayoutConflict": "layout",
     "LayoutHandoff": "layout",
     "LayoutLineLocation": "layout",

@@ -100,6 +100,23 @@ track = Track(song, highlight=wipe, bindings=(SweepBinding(LyricSpan(), jump),))
 
 `hit.relative(2)` looks two selected crossings ahead in the same round and returns `None` at the boundary. Each syllable or local wipe has its own range, and a repeated pass starts a new round. To look across syllables, set `scope="line"` on the binding. This orders all selected crossings on the line by entry time, including repeats, with ties in reading order. To visit each visible body glyph once in reading order, use `GlyphBinding(span, build)` and read its singing interval from `ctx.target.timing`.
 
+### Set animation lengths from measured durations
+
+`hit.timing.duration` measures the time from entry to completion on one glyph. `hit.timing.window.duration` measures the entire sweep round. To give wider glyphs more time to jump within a round, change the callback above.
+
+```python
+def jump(hit):
+    d = hit.timing.duration
+    if d == 0:
+        return ()
+    motion = Motion((Keyframe(0), Keyframe(d * 0.5, y=-12), Keyframe(d)))
+    return Animation(at=hit.timing.enter, motion=motion)
+```
+
+Use `hit.target.timing.duration` for the singing interval, including rests, or `hit.selection.display.duration * 0.25` for a quarter of the fitted line window. Pass these seconds directly to the `duration` argument of `MaterialClip` or `Motion.shader`. To finish together after staggered starts, use `hit.selection.display.end - hit.timing.enter` and check the result is positive.
+
+Each measured `Interval` unpacks into start and end seconds. `interval.at(0.5)` returns the midpoint in scene time. `interval.shifted(0.1)` moves both endpoints 100 milliseconds later.
+
 Callbacks run when serializing or compiling a scene. Choose fonts first and pass any explicit faces to `Scene.to_portable(fonts=...)`. Rebuild after changing fonts, sizes or layout. `Scene.export_portable()` saves numeric results and fonts. WebAssembly compilation and window exports from a prepared scene reuse the results.
 
 Use `span.body_ink_bounds().center` to place an effect over the visible body text. This geometry excludes ruby and whitespace. The measurement's `timing` still reflects the selected cells.

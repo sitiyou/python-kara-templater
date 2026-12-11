@@ -32,6 +32,7 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
             "MeasuredCuePart",
             "MeasuredCueClip",
             "MeasuredGlyph",
+            "Interval",
             "SweepTiming",
             "Animation",
             "GlyphBinding",

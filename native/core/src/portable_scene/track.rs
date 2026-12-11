@@ -52,6 +52,7 @@ struct Output {
     highlight: Option<Highlight>,
     #[serde(default)]
     effects: Vec<effects::Effect>,
+    animations: Option<effects::Animations>,
     #[serde(default)]
     wipes: Vec<local_wipes::Wipe>,
     #[serde(default)]
@@ -385,7 +386,7 @@ impl Output {
             [self.gradient.as_ref(), self.after_gradient.as_ref()],
         )?;
         if self.bindings.needs_refit(&plan) {
-            self.bindings = effects::Bindings::prepare(&plan, &self.effects)?;
+            self.bindings = effects::Bindings::prepare(&plan, &self)?;
         }
         for (key, (fill, outline)) in std::mem::take(&mut self.bindings.colors) {
             let paint = self.channel_colors.entry(key).or_default();
@@ -854,7 +855,7 @@ impl Input {
             })
             .map_err(Error::Message)?;
         let feathers = wipe.map_or(Ok([0.; 2]), |w| w.feathers(&plan))?;
-        self.output.bindings = effects::Bindings::prepare(&plan, &self.output.effects)?;
+        self.output.bindings = effects::Bindings::prepare(&plan, &self.output)?;
         self.output.channel_colors = paint::channel_colors(&plan, &self.output.channel_styles)?;
         self.output.wipe_bindings = local_wipes::Bindings::prepare(&plan, &self.output.wipes)?;
         Ok(Prepared {

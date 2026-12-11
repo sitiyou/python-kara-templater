@@ -4,10 +4,30 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import pairwise
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from .track import LyricSpan
 from .types import Color, Rect, Vec2
+
+
+class Interval(NamedTuple):
+    """Two absolute scene times in seconds, also accessible as a pair."""
+
+    start: float
+    end: float
+
+    @property
+    def duration(self) -> float:
+        """Elapsed seconds, including any rests between the endpoints."""
+        return self.end - self.start
+
+    def at(self, progress: float) -> float:
+        """Return the scene time at a fraction of the interval, without clamping."""
+        return self.start + self.duration * progress
+
+    def shifted(self, seconds: float) -> Interval:
+        """Move both endpoints by the same number of seconds."""
+        return Interval(self.start + seconds, self.end + seconds)
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,7 +43,12 @@ class SweepTiming:
     complete: float
     body_range: tuple[int, int]
     round: int
-    window: tuple[float, float]
+    window: Interval
+
+    @property
+    def duration(self) -> float:
+        """Elapsed seconds from entry to completion of this glyph crossing."""
+        return self.complete - self.enter
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,7 +62,7 @@ class MeasuredGlyph:
     ink: Rect | None
     baseline: float
     local_center: Vec2
-    timing: tuple[float, float]
+    timing: Interval
     body_range: tuple[int, int]
     line: str
     sweeps: tuple[SweepTiming, ...] = ()
@@ -56,9 +81,9 @@ class MeasuredCountIn:
     boundaries: tuple[float, ...]
 
     @property
-    def steps(self) -> tuple[tuple[float, float], ...]:
+    def steps(self) -> tuple[Interval, ...]:
         """Return the start and end time of each step."""
-        return tuple(pairwise(self.boundaries))
+        return tuple(Interval(a, b) for a, b in pairwise(self.boundaries))
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,12 +93,12 @@ class MeasuredSyllable:
     index: int
     body_range: tuple[int, int]
     bounds: Rect
-    segments: tuple[tuple[float, float], ...]
+    segments: tuple[Interval, ...]
 
     @property
-    def timing(self) -> tuple[float, float]:
+    def timing(self) -> Interval:
         """The envelope of the note windows, including any rests between them."""
-        return min(start for start, _ in self.segments), max(end for _, end in self.segments)
+        return Interval(min(start for start, _ in self.segments), max(end for _, end in self.segments))
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,7 +118,7 @@ class MeasuredCuePart:
     """One cue element with bounds relative to the cue and its lifetime in scene seconds."""
 
     bounds: Rect
-    lifetime: tuple[float, float]
+    lifetime: Interval
     after: bool
     kind: Literal["bar", "icon", "path", "label", "shine"]
     name: str | None
@@ -108,7 +133,7 @@ class MeasuredCuePart:
             (kind, value), = symbol.items()
             name = value[0] if kind == "label" else value if kind in ("icon", "path") else None
         return cls(
-            Rect(*data["rect"]), tuple(data["lifetime"]), data["after"], kind, name,
+            Rect(*data["rect"]), Interval(*data["lifetime"]), data["after"], kind, name,
             tuple(MeasuredCueClip(time, Vec2(x, y), Vec2(w, h))
                   for time, (x, y, w, h) in data.get("clip", ())),
         )
@@ -125,7 +150,7 @@ class MeasuredCue:
     id: str
     position: Vec2
     size: Vec2
-    lifetime: tuple[float, float]
+    lifetime: Interval
     countdown_start: float
     inline: bool
     attached: bool
@@ -139,7 +164,7 @@ class MeasuredCue:
         rgba = data["after"]
         after = None if rgba is None else Color(rgba >> 24, (rgba >> 16) & 255, (rgba >> 8) & 255, 255 - (rgba & 255))
         return cls(
-            data["id"], Vec2(*data["position"]), Vec2(*data["size"]), tuple(data["lifetime"]),
+            data["id"], Vec2(*data["position"]), Vec2(*data["size"]), Interval(*data["lifetime"]),
             data["countdownStart"], data["inline"], data["attached"], data["border"],
             after, len(data["flashes"]), tuple(MeasuredCuePart._from_wire(part) for part in data["parts"]),
         )
@@ -169,11 +194,11 @@ class MeasuredLine:
     origin: Vec2
     bounds: Rect
     em_size: float
-    timing: tuple[float, float]
-    display: tuple[float, float]
+    timing: Interval
+    display: Interval
     count_ins: tuple[MeasuredCountIn, ...]
     track: str | None
-    source_timing: tuple[float, float]
+    source_timing: Interval
     source_record: int
     cues: tuple[MeasuredCue, ...]
     syllables: tuple[MeasuredSyllable, ...]
@@ -187,14 +212,14 @@ class MeasuredLine:
     def _from_wire(cls, data: dict[str, Any]) -> MeasuredLine:
         return cls(
             id=data["id"], chapter=data["chapter"], row=data["row"], origin=Vec2(*data["origin"]),
-            bounds=Rect(*data["bounds"]), em_size=data["emSize"], timing=tuple(data["timing"]),
-            display=tuple(data["display"]), track=data["track"],
-            source_timing=tuple(data["sourceTiming"]), source_record=data["sourceRecord"],
+            bounds=Rect(*data["bounds"]), em_size=data["emSize"], timing=Interval(*data["timing"]),
+            display=Interval(*data["display"]), track=data["track"],
+            source_timing=Interval(*data["sourceTiming"]), source_record=data["sourceRecord"],
             count_ins=tuple(MeasuredCountIn(cue["id"], tuple(cue["boundaries"])) for cue in data["countIns"]),
             cues=tuple(MeasuredCue._from_wire(cue) for cue in data.get("cues", ())),
             syllables=tuple(
                 MeasuredSyllable(unit["index"], tuple(unit["bodyRange"]), Rect(*unit["bounds"]),
-                                 tuple((start, end) for start, end in unit["segments"]))
+                                 tuple(Interval(start, end) for start, end in unit["segments"]))
                 for unit in data.get("syllables", ())
             ),
         )
@@ -205,12 +230,12 @@ class MeasuredSpan:
     """Geometry and clocks of the selected body and reading cells after row placement."""
 
     bounds: Rect
-    timing: tuple[float, float]
+    timing: Interval
     glyphs: tuple[MeasuredGlyph, ...]
     line: MeasuredLine
 
     @property
-    def display(self) -> tuple[float, float]:
+    def display(self) -> Interval:
         """Return the selected line's fitted display window in scene seconds."""
         return self.line.display
 
@@ -261,13 +286,13 @@ class MeasuredSpan:
                 Rect(*cell["ink"]) if cell["ink"] is not None else None,
                 cell["baseline"],
                 Vec2(*cell["localCenter"]),
-                (cell["timing"][0], cell["timing"][1]),
+                Interval(*cell["timing"]),
                 (cell["bodyRange"][0], cell["bodyRange"][1]),
                 line.id,
                 tuple(
                     SweepTiming(
                         *hit["times"], body_range=tuple(hit["range"]),
-                        round=hit["round"], window=tuple(hit["window"]),
+                        round=hit["round"], window=Interval(*hit["window"]),
                     )
                     for hit in (cell["sweeps"] or ())
                 ),
@@ -276,7 +301,7 @@ class MeasuredSpan:
         )
         return cls(
             Rect(*data["bounds"]),
-            (data["timing"][0], data["timing"][1]),
+            Interval(*data["timing"]),
             cells,
             line,
         )
@@ -301,7 +326,7 @@ class LayoutHandoff:
 
     source: str
     target: str
-    window: tuple[float, float]
+    window: Interval
 
 
 @dataclass(frozen=True, slots=True)
@@ -328,7 +353,7 @@ class LayoutConflict:
 
     previous: LayoutLineLocation
     next: LayoutLineLocation
-    window: tuple[float, float]
+    window: Interval
 
 
 @dataclass(frozen=True, slots=True)
@@ -362,7 +387,7 @@ class LayoutTrack:
         return cls(
             tuple(data["path"]), data.get("id"), data["width"], data["height"], transform,
             tuple(data["visible"]), tuple(MeasuredLine._from_wire(line) for line in data["lines"]),
-            tuple(LayoutHandoff(m["source"], m["target"], tuple(m["window"])) for m in data.get("morphs", ())),
+            tuple(LayoutHandoff(m["source"], m["target"], Interval(*m["window"])) for m in data.get("morphs", ())),
             data["bodySizeHint"],
         )
 
@@ -380,7 +405,7 @@ class LayoutReport:
             tuple(LayoutTrack._from_wire(track) for track in data["tracks"]),
             tuple(
                 LayoutConflict(LayoutLineLocation._from_wire(item["previous"]),
-                               LayoutLineLocation._from_wire(item["next"]), tuple(item["window"]))
+                               LayoutLineLocation._from_wire(item["next"]), Interval(*item["window"]))
                 for item in data["conflicts"]
             ),
         )

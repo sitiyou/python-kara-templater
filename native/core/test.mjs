@@ -198,6 +198,22 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\k50}Hel{\\k50}lo {\\k100}Wo
     }`}};
   const span = {line: layout.tracks[0].lines[0].id, phrase: "Hello"};
   selected.draws[0].track.output.effects = [{span, material: {program: "wash"}, clock: "span"}];
+  // One shared definition, two independently timed instances on the first syllable.
+  const shared = structuredClone(selected);
+  const output = shared.draws[0].track.output;
+  const record = layout.tracks[0].lines[0].sourceRecord;
+  delete output.effects;
+  output.animations = {
+    definitions: [{material: {program: "wash"}}],
+    instances: [[record, 0, 1, 1, 0], [record, 1, 2, 1.25, 0]],
+  };
+  const expanded = structuredClone(selected);
+  expanded.draws[0].track.output.effects = [0, 1].map(i => ({
+    span: {line: span.line, bounds: [i, i + 1]}, target: "body",
+    material: {program: "wash"}, clockOffset: i * 0.25,
+  }));
+  assert.deepEqual(core.exportDraws(shared, [face]), core.exportDraws(expanded, [face]));
+
   const painted = new core.PreparedScene(selected, [face]);
   try {
     const bytes = painted.compile({start: 1.25, end: 1.75}, false);

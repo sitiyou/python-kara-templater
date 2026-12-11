@@ -93,6 +93,23 @@ track = Track(song, highlight=wipe, bindings=(SweepBinding(LyricSpan(), jump),))
 
 `hit.relative(2)` 取选区内同轮扫光经过的后第二个字，越界返回 `None`。每个音节或局部扫光有自己的范围，重扫另起一轮。要跨音节查询，在 `SweepBinding` 上设置 `scope="line"`，按本行选区内所有经过的进入时刻排序，包含重扫，同刻按阅读顺序。要按阅读顺序对每个可见正文字形只调用一次，使用 `GlyphBinding(span, build)`，通过 `ctx.target.timing` 读取演唱区间。
 
+### 用测量时长控制动画
+
+`hit.timing.duration` 是前沿从进入到扫完当前字的秒数，`hit.timing.window.duration` 是整轮扫光的时长。下面的回调让同一轮里的宽字跳得久一些。
+
+```python
+def jump(hit):
+    d = hit.timing.duration
+    if d == 0:
+        return ()
+    motion = Motion((Keyframe(0), Keyframe(d * 0.5, y=-12), Keyframe(d)))
+    return Animation(at=hit.timing.enter, motion=motion)
+```
+
+`hit.target.timing.duration` 取当前字从起音到收音的时长，包含中间的休止。`hit.selection.display.duration * 0.25` 取所在行实际显示时长的四分之一。这些数值也能直接传给 `MaterialClip` 和 `Motion.shader` 的 `duration`。要让不同起点的动作一起结束，取 `hit.selection.display.end - hit.timing.enter`，并检查结果为正。
+
+测得的时间区间 `Interval` 可解包为起止秒数。`interval.at(0.5)` 返回场景中的中点时刻，`interval.shifted(0.1)` 将两端同时推迟 100 毫秒。
+
 在场景序列化或编译时执行回调。先确定字体，显式提供的字体也要传给 `Scene.to_portable(fonts=...)`。更改字体、字号或排版后重新生成场景。`Scene.export_portable()` 保存数值结果和字体，Wasm 编译和 `Scene.prepare()` 后的多次窗口导出都不再调用 Python。
 
 用 `span.body_ink_bounds().center` 将效果放在正文可见字面的中央。该几何范围排除了注音和空白。测量结果的 `timing` 仍对应原先选中的字形。

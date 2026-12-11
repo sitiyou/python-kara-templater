@@ -664,9 +664,9 @@ class Scene:
             scan_item(item)
         if dynamic:
             payload, jobs = self._describe()
-            for _, effect in bound_effects(payload, jobs, fonts):
-                if effect.material is not None:
-                    scan_clips((effect.material,))
+            for instance in bound_effects(payload, jobs, fonts):
+                if instance.animation.material is not None:
+                    scan_clips((instance.animation.material,))
         return inputs
 
     def export_portable(

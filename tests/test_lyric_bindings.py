@@ -238,3 +238,178 @@ def test_dynamic_material_input_defaults_are_discoverable():
         (word(),), font="DejaVu Sans", bindings=(GlyphBinding(LyricSpan(), tint),)
     )
     assert Scene().add(Group((track,))).material_inputs() == {"strength": 0.75}
+
+
+def test_shared_definitions_keep_order_times_and_independent_track_tables():
+    def layered(ctx):
+        start = ctx.target.timing.start
+        for height in (10, 14, 10):
+            motion = Motion((Keyframe(0), Keyframe(0.1, y=-height), Keyframe(0.2)))
+            yield Animation(start, motion=motion)
+
+    track = Track(
+        (word(),), font="DejaVu Sans", bindings=(GlyphBinding(LyricSpan(), layered),)
+    )
+    next_track = replace(track, source=(word("next", "A", 8, 10),))
+    scene = Scene().add(track, Group((next_track,)))
+    payload = scene.to_portable()
+    draws = payload["draws"]
+    assert isinstance(draws, list)
+    first, group = draws
+    first_table = first["track"]["output"]["animations"]
+    second_table = group["group"]["draws"][0]["track"]["output"]["animations"]
+    assert len(first_table["definitions"]) == len(second_table["definitions"]) == 2
+    assert [i[-1] for i in first_table["instances"]] == [0, 1, 0] * 3
+    assert [i[-2] for i in second_table["instances"]] == [8] * 3
+    assert compile_hook(payload)
+    first_table["instances"][0][-1] = 42
+    with pytest.raises(ValueError, match="unknown animation definition 42"):
+        compile_hook(payload)
+    first_table["instances"][0][-1] = 0
+    first_table["instances"][0][2] = 3
+    with pytest.raises(ValueError, match="must match one shaped body glyph"):
+        compile_hook(payload)
+
+
+def test_sweep_duration_and_singing_interval_drive_different_local_keyframes():
+    from kara_templater import Interval
+
+    seen = []
+
+    def animate(hit):
+        singing = hit.target.timing
+        assert singing == Interval(3, 6)
+        assert singing.duration == 3
+        assert singing.at(0.25) == 3.75
+        assert singing.shifted(-1) == Interval(2, 5)
+        assert hit.selection.line.timing.duration == hit.selection.timing.duration == 3
+        assert hit.selection.display.duration >= 3
+        assert hit.timing.window.duration == 1
+        duration = hit.timing.duration
+        seen.append(duration)
+        return Animation(
+            hit.timing.enter,
+            motion=Motion(
+                (Keyframe(0), Keyframe(duration / 2, y=-10), Keyframe(duration))
+            ),
+        )
+
+    source = replace(
+        word(), units=(LyricUnit(0, 3, (LyricSegment(3, 4), LyricSegment(5, 6))),)
+    )
+    track = Track(
+        (source,),
+        font="DejaVu Sans",
+        highlight=WipeHighlight(Color.hex("f90"), pacing="notes"),
+        bindings=(SweepBinding(LyricSpan(), animate),),
+    )
+    scene = Scene().add(track)
+    [line] = scene.layout(include_syllables=True).tracks[0].lines
+    assert line.syllables[0].timing.duration == 3
+    assert [note.duration for note in line.syllables[0].segments] == [1, 1]
+    assert scene.compile_hook()
+    assert len(seen) == 6
+    assert seen[:3] == pytest.approx(seen[3:])
+    assert sum(seen[:3]) == pytest.approx(1)
+    assert seen[0] > seen[1]
+
+
+def test_shared_shader_uses_the_duration_of_each_target():
+    from kara_templater import ShaderMotion
+
+    source = LyricSource(
+        "line",
+        3,
+        6,
+        "AB",
+        (
+            LyricUnit(0, 1, (LyricSegment(3, 4),)),
+            LyricUnit(1, 2, (LyricSegment(4, 6),)),
+        ),
+    )
+    program = ShaderMotion(
+        name="rise",
+        wgsl="""
+fn offset(p: f32) -> vec2<f32> { return vec2<f32>(0.0, -p * 10.0); }
+""",
+        arity=0,
+    )
+
+    def scene_for(callback):
+        track = Track(
+            (source,),
+            font="DejaVu Sans",
+            bindings=(GlyphBinding(LyricSpan(), callback),),
+        )
+        return Scene().add(track).register_motion(program)
+
+    implicit = scene_for(
+        lambda ctx: Animation(ctx.target.timing.start, motion=Motion.shader("rise"))
+    )
+    explicit = scene_for(
+        lambda ctx: Animation(
+            ctx.target.timing.start,
+            motion=Motion.shader(
+                "rise",
+                duration=ctx.target.timing.duration,
+            ),
+        )
+    )
+    payload = implicit.to_portable()
+    assert len(payload["draws"][0]["track"]["output"]["animations"]["definitions"]) == 1
+    assert compile_hook(payload) == explicit.compile_hook()
+
+
+def test_shared_measurement_preserves_callback_order_across_different_scopes():
+    visits = []
+
+    def visit(name):
+        def build(ctx):
+            visits.append((name, ctx.target.text, ctx.selection))
+            return ()
+
+        return build
+
+    track = Track(
+        (word(text="AB"),),
+        font="DejaVu Sans",
+        highlight=WipeHighlight(Color.hex("fff"), reverse=True),
+        bindings=(
+            SweepBinding(LyricSpan(), visit("round")),
+            GlyphBinding(LyricSpan(), visit("glyph")),
+            SweepBinding(LyricSpan(), visit("line"), scope="line"),
+        ),
+    )
+    Scene().add(track).to_portable()
+    assert [(name, text) for name, text, _ in visits] == [
+        ("round", "B"),
+        ("round", "A"),
+        ("glyph", "A"),
+        ("glyph", "B"),
+        ("line", "B"),
+        ("line", "A"),
+    ]
+    assert visits[0][2] is visits[-1][2]
+    assert visits[0][2] is not visits[2][2]
+
+
+def test_material_definition_values_are_captured_for_each_instance():
+    color = [0.0, 0.5, 1.0]
+    tint = MaterialClip("tint", arguments=(color,))
+
+    def paint(ctx):
+        color[0] = float(ctx.index % 2)
+        return Animation(ctx.target.timing.start, material=tint)
+
+    track = Track(
+        (word(),), font="DejaVu Sans", bindings=(GlyphBinding(LyricSpan(), paint),)
+    )
+    payload = Scene().add(track).to_portable()
+    draws = payload["draws"]
+    assert isinstance(draws, list)
+    animations = draws[0]["track"]["output"]["animations"]
+    assert [item[-1] for item in animations["instances"]] == [0, 1, 0]
+    assert [d["material"]["arguments"][0][0] for d in animations["definitions"]] == [
+        0,
+        1,
+    ]

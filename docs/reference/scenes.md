@@ -139,7 +139,7 @@ The time window for an automatic morph between two source lines.
 LayoutHandoff(
     source: str,
     target: str,
-    window: tuple[float, float],
+    window: Interval,
 )
 ```
 
@@ -151,7 +151,7 @@ Two lyric instances that require the same space at the same time.
 LayoutConflict(
     previous: LayoutLineLocation,
     next: LayoutLineLocation,
-    window: tuple[float, float],
+    window: Interval,
 )
 ```
 
@@ -184,7 +184,7 @@ MeasuredCountIn(
 
 ### Properties
 
-- `MeasuredCountIn.steps: tuple[tuple[float, float], ...]` — Return the start and end time of each step.
+- `MeasuredCountIn.steps: tuple[Interval, ...]` — Return the start and end time of each step.
 
 ## `MeasuredCue`
 
@@ -198,7 +198,7 @@ MeasuredCue(
     id: str,
     position: Vec2,
     size: Vec2,
-    lifetime: tuple[float, float],
+    lifetime: Interval,
     countdown_start: float,
     inline: bool,
     attached: bool,
@@ -216,7 +216,7 @@ One cue element with bounds relative to the cue and its lifetime in scene second
 ```python
 MeasuredCuePart(
     bounds: Rect,
-    lifetime: tuple[float, float],
+    lifetime: Interval,
     after: bool,
     kind: Literal['bar', 'icon', 'path', 'label', 'shine'],
     name: str | None,
@@ -251,7 +251,7 @@ MeasuredGlyph(
     ink: Rect | None,
     baseline: float,
     local_center: Vec2,
-    timing: tuple[float, float],
+    timing: Interval,
     body_range: tuple[int, int],
     line: str,
     sweeps: tuple[SweepTiming, ...] = (),
@@ -261,6 +261,26 @@ MeasuredGlyph(
 ### Properties
 
 - `MeasuredGlyph.body_span: LyricSpan` — Select this shaped body cell, or the complete body unit owning this reading.
+
+## `Interval`
+
+Two absolute scene times in seconds, also accessible as a pair.
+
+```python
+Interval(
+    start: float,
+    end: float,
+)
+```
+
+### Properties
+
+- `Interval.duration: float` — Elapsed seconds, including any rests between the endpoints.
+
+### Methods
+
+- `Interval.at(self, progress: 'float') -> 'float'` — Return the scene time at a fraction of the interval, without clamping.
+- `Interval.shifted(self, seconds: 'float') -> 'Interval'` — Move both endpoints by the same number of seconds.
 
 ## `SweepTiming`
 
@@ -276,9 +296,13 @@ SweepTiming(
     complete: float,
     body_range: tuple[int, int],
     round: int,
-    window: tuple[float, float],
+    window: Interval,
 )
 ```
+
+### Properties
+
+- `SweepTiming.duration: float` — Elapsed seconds from entry to completion of this glyph crossing.
 
 ## `Animation`
 
@@ -375,11 +399,11 @@ MeasuredLine(
     origin: Vec2,
     bounds: Rect,
     em_size: float,
-    timing: tuple[float, float],
-    display: tuple[float, float],
+    timing: Interval,
+    display: Interval,
     count_ins: tuple[MeasuredCountIn, ...],
     track: str | None,
-    source_timing: tuple[float, float],
+    source_timing: Interval,
     source_record: int,
     cues: tuple[MeasuredCue, ...],
     syllables: tuple[MeasuredSyllable, ...],
@@ -397,7 +421,7 @@ Geometry and clocks of the selected body and reading cells after row placement.
 ```python
 MeasuredSpan(
     bounds: Rect,
-    timing: tuple[float, float],
+    timing: Interval,
     glyphs: tuple[MeasuredGlyph, ...],
     line: MeasuredLine,
 )
@@ -406,7 +430,7 @@ MeasuredSpan(
 ### Properties
 
 - `MeasuredSpan.body: tuple[MeasuredGlyph, ...]` — Selected body cells in logical order.
-- `MeasuredSpan.display: tuple[float, float]` — Return the selected line's fitted display window in scene seconds.
+- `MeasuredSpan.display: Interval` — Return the selected line's fitted display window in scene seconds.
 - `MeasuredSpan.ruby: tuple[MeasuredGlyph, ...]` — Selected reading cells in lyric unit and segment order.
 
 ### Methods
@@ -423,13 +447,13 @@ MeasuredSyllable(
     index: int,
     body_range: tuple[int, int],
     bounds: Rect,
-    segments: tuple[tuple[float, float], ...],
+    segments: tuple[Interval, ...],
 )
 ```
 
 ### Properties
 
-- `MeasuredSyllable.timing: tuple[float, float]` — The envelope of the note windows, including any rests between them.
+- `MeasuredSyllable.timing: Interval` — The envelope of the note windows, including any rests between them.
 
 ## `TextDraw`
 

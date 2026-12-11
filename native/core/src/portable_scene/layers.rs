@@ -339,16 +339,16 @@ impl Layer {
         Ok(layers)
     }
 
-    pub(super) fn fit_phase(template: &[Rc<Self>], start: f64, duration: f64) -> Vec<Rc<Self>> {
+    pub(super) fn place_template(template: &[Rc<Self>], start: f64, scale: f64) -> Vec<Rc<Self>> {
         template
             .iter()
             .map(|l| {
                 let mut layer = (**l).clone();
                 for call in Rc::make_mut(&mut layer.calls) {
-                    call.start = start + call.start * duration;
-                    call.duration *= duration;
+                    call.start = start + call.start * scale;
+                    call.duration *= scale;
                     for (time, _) in &mut call.samples {
-                        *time = start + *time * duration;
+                        *time = start + *time * scale;
                     }
                 }
                 Rc::new(layer)

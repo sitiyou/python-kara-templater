@@ -36,3 +36,20 @@ decodes shared sources once and borrows their lyrics during track preparation.
 The desktop compiler and `Scene.export_portable()` both resolve font stacks
 from this source model. The portable bundle carries the resulting face bytes
 and indices for WebAssembly.
+
+## Fitted lyric animations
+
+When a track has glyph or sweep bindings, Python requests fitted measurements
+from Rust in one batch. Bindings with the same track path, span and sweep
+channel share immutable measurements. Python runs callbacks in declaration
+order. Each track stores distinct motion and material combinations in
+`output.animations.definitions`. Its ordered `instances` contain
+`[sourceRecord, bodyStart, bodyEnd, at, definitionIndex]`. The body range
+is half-open, the start time is in scene seconds and the definition index
+is zero-based. The track omits the table when no callback emits an animation.
+
+The native and Wasm compilers match each target to a shaped body cell by
+record and range. They apply the instances after static effects. Keyframe
+layers are prepared once per definition and shifted for each instance.
+Omitted shader and material durations come from the target's singing interval.
+Rebuild the portable scene after changing fonts, lyrics, timing or layout.

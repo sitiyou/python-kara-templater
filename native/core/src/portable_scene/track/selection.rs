@@ -40,6 +40,18 @@ enum Boundary {
     Expand,
 }
 
+pub(super) fn body_clock(
+    layout: &EventLayout,
+    cell: &super::PlacedCell,
+) -> Result<[f64; 2], Error> {
+    let unit = cell.unit.ok_or("missing lyric unit")?;
+    let timing = &layout.clocks[unit].timing;
+    Ok([
+        timing.first().ok_or("untimed lyric unit")?[0],
+        timing.last().unwrap()[1],
+    ])
+}
+
 impl Span {
     pub(super) fn matches(&self, line: &super::TrackLine) -> bool {
         self.line.as_ref().is_none_or(|id| id == &line.id)
@@ -245,12 +257,7 @@ impl Span {
             if !inside(c.start, c.end) {
                 return Err("lyric phrase splits a shaped cluster".into());
             }
-            let u = c.unit.ok_or("missing lyric unit")?;
-            let timing = &layout.clocks[u].timing;
-            let clock = [
-                timing.first().ok_or("untimed lyric unit")?[0],
-                timing.last().unwrap()[1],
-            ];
+            let clock = body_clock(layout, c)?;
             if !include_spacing && clock[0] == clock[1] && c.text.trim().is_empty() {
                 continue; // An untimed separator contributes spacing but no ink.
             }

@@ -8,7 +8,7 @@ use crate::{
 use serde::Deserialize;
 use std::{collections::HashMap, rc::Rc};
 
-use super::selection::{Clock, Span, Target};
+use super::selection::{body_clock, Clock, Span, Target};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -94,6 +94,73 @@ impl Effect {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Animations {
+    definitions: Vec<Animation>,
+    instances: Vec<Instance>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Animation {
+    motion: Option<Motion>,
+    material: Option<Clip>,
+}
+
+// Positional wire record: source record, half-open body range, scene seconds, definition.
+#[derive(Deserialize)]
+struct Instance(usize, usize, usize, f64, usize);
+
+impl Animations {
+    fn append(&self, plan: &TrackLayout, bindings: &mut Bindings) -> Result<(), Error> {
+        let mut cells = HashMap::new();
+        for line in &plan.lines {
+            for cell in &line.layout.body.cells {
+                cells.insert((line.record, cell.start, cell.end), (&line.layout, cell));
+            }
+        }
+        let mut templates = vec![None; self.definitions.len()];
+        for &Instance(record, start, end, at, index) in &self.instances {
+            let definition = self.definitions.get(index).ok_or_else(|| {
+                Error::Message(format!("unknown animation definition {index} on record {record}"))
+            })?;
+            let &(layout, cell) = cells.get(&(record, start, end)).ok_or_else(|| {
+                Error::Message(format!(
+                    "record {record}: animation range {start}..{end} must match one shaped body glyph"
+                ))
+            })?;
+            let [first, last] = body_clock(layout, cell)?;
+            let clock = [at, at + (last - first)];
+            if !clock[1].is_finite() || clock[1] <= at {
+                return Err("lyric animation requires a positive singing interval".into());
+            }
+            let motion = match &definition.motion {
+                Some(motion @ Motion::DeclaredLayers { .. }) => {
+                    let template = match &mut templates[index] {
+                        Some(template) => template,
+                        slot => slot.insert(Layer::at_lyric(motion, [0., 1.])?),
+                    };
+                    Layer::place_template(template, at, 1.)
+                }
+                Some(motion) => Layer::at_lyric(motion, clock)?,
+                None if definition.material.is_some() => Vec::new(),
+                None => return Err("empty lyric animation definition".into()),
+            };
+            let bound = Bound {
+                onset: at,
+                material: definition.material.as_ref().map(|clip| clip.on_lyric(clock)),
+                motion,
+                pieces: Vec::new(),
+            };
+            bindings.stacks.entry((record, cell.slot))
+                .or_default()
+                .push(Rc::new(bound));
+        }
+        Ok(())
+    }
+}
+
 type TimedBindings = Vec<(usize, [f64; 2])>;
 
 #[derive(Default)]
@@ -122,7 +189,8 @@ impl Bindings {
                     .is_some_and(|t| *t != l.display)
             })
     }
-    pub fn prepare(plan: &TrackLayout, effects: &[Effect]) -> Result<Self, Error> {
+    pub fn prepare(plan: &TrackLayout, output: &super::Output) -> Result<Self, Error> {
+        let effects = &output.effects;
         let mut bindings = Self::default();
         let mut resolved: HashMap<(usize, usize), TimedBindings> = HashMap::new();
         for (index, effect) in effects.iter().enumerate() {
@@ -232,6 +300,9 @@ impl Bindings {
                 };
                 bindings.stacks.entry(cell).or_default().push(bound);
             }
+        }
+        if let Some(animations) = &output.animations {
+            animations.append(plan, &mut bindings)?;
         }
         Ok(bindings)
     }

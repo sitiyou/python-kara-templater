@@ -78,7 +78,7 @@ impl Anchor {
         }
         let bindings = &track.output.bindings;
         let motions = if bindings.needs_refit(&track.plan) {
-            Bindings::prepare(&track.plan, &track.output.effects)?.motions(line.record, slot)
+            Bindings::prepare(&track.plan, &track.output)?.motions(line.record, slot)
         } else {
             bindings.motions(line.record, slot)
         };

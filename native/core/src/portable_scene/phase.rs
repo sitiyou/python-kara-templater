@@ -152,7 +152,7 @@ impl Pattern {
                 Bound::Layers(layers) => {
                     let layers = fitted
                         .entry((unit % self.cycle.len(), begin.to_bits()))
-                        .or_insert_with(|| Layer::fit_phase(layers, begin, duration));
+                        .or_insert_with(|| Layer::place_template(layers, begin, duration));
                     out.attach(slot, layers, pivot);
                 }
             }
