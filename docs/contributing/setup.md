@@ -6,6 +6,14 @@ workload on Windows, or Xcode Command Line Tools on macOS. Install DejaVu Sans
 and Noto Sans CJK to run the multilingual examples and tests. The Rust
 core handles font discovery and shaping without external C font libraries.
 
+Use the current stable Rust toolchain for development. On Arch Linux, if
+rustup defaults to another toolchain, select stable in your development shell.
+
+```sh
+rustup update stable
+export RUSTUP_TOOLCHAIN=stable
+```
+
 From the repository root, add the WebAssembly target and install the editable
 package with the check dependencies:
 

@@ -91,7 +91,7 @@ Use GitHub alert syntax for callouts; the site converts them into Starlight asid
 
 ## Build and preview locally
 
-Install the [development tools](setup.md), Node.js 22.23.4 or later, DejaVu Sans, Noto Sans CJK JP, and Noto Serif CJK JP. Install the same [Zen Maru Gothic Black font used in CI](https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf) to build the Lollipop preview.
+Install the [development tools](setup.md), Node.js 26 or later, DejaVu Sans, Noto Sans CJK JP, and Noto Serif CJK JP. Install the same [Zen Maru Gothic Black font used in CI](https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf) to build the Lollipop preview.
 
 ```sh
 uv run --no-sync python -m tools.check_docs

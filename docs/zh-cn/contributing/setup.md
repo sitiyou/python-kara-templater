@@ -5,6 +5,14 @@ Linux 上安装 C 工具链，Windows 上安装包含 C++ 工作负载的 Visual
 Tools，macOS 上安装 Xcode Command Line Tools。运行多语言示例和测试需要
 DejaVu Sans 和 Noto Sans CJK。项目的 Rust 核心负责字体查找与整形，无需外部 C 字体库。
 
+日常开发使用当前的 Rust stable 工具链。在 Arch Linux 上，如果 rustup 默认选择了其他工具链，
+可以在用于开发的 shell 中切换到 stable。
+
+```sh
+rustup update stable
+export RUSTUP_TOOLCHAIN=stable
+```
+
 在仓库根目录添加 WebAssembly 目标，并以可编辑方式安装项目和检查依赖：
 
 ```sh

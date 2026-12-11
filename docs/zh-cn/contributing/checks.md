@@ -34,7 +34,7 @@ uv run --no-sync python -m tools.check_docs
 
 ## 构建文档站
 
-使用 Node.js 22.23.4 或更高版本。在仓库根目录运行：
+使用 Node.js 26 或更高版本。在仓库根目录运行：
 
 ```sh
 uv run --no-sync python -m tools.build_wasm

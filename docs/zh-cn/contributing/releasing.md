@@ -29,13 +29,13 @@ kara-templater /absolute/path/to/karaoke.ass out.hook
 
 ## CI 产物与发布
 
-[发布工作流](https://github.com/sitiyou/python-kara-templater/blob/main/.github/workflows/release.yml)运行 Ruff 和 ty，构建并测试
-独立的 Wasm 产物，再从 Git 构建源码包。工作流检查源码包元数据，并在仓库之外
-测试安装结果，然后构建平台 Wheel。
+[发布工作流](https://github.com/sitiyou/python-kara-templater/blob/main/.github/workflows/release.yml)运行 Ruff、ty、Clippy 和
+Rust workspace 测试。工作流构建并测试独立的 Wasm 产物，再从 Git 构建源码包，
+检查源码包元数据，并在仓库之外测试安装结果，最后构建平台 Wheel。
 
-CI 使用 CPython 3.12 构建，每个平台产出一个 Wheel。Python 通过 `ctypes`
-载入原生库，因此 Wheel 标签使用 `py3-none-<platform>`。项目声明的 Python
-版本要求同样适用于这些 Wheel。
+CI 使用固定的 Rust 稳定版构建发布产物，并单独检查最低 Rust 版本。每个平台用
+CPython 3.12 构建一个 Wheel，再用 CPython 3.15 验证安装后的 Wheel。Python
+通过 `ctypes` 载入原生库，因此 Wheel 标签使用 `py3-none-<platform>`。
 
 | 平台 | Wheel 标签 | 桌面库 |
 | --- | --- | --- |

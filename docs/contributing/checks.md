@@ -35,7 +35,7 @@ languages, and generated API reference freshness.
 
 ## Build the documentation site
 
-Use Node.js 22.23.4 or later. From the repository root:
+Use Node.js 26 or later. From the repository root:
 
 ```sh
 uv run --no-sync python -m tools.build_wasm

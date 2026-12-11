@@ -32,14 +32,15 @@ when changing locked Rust dependencies. Build and test configuration lives in
 
 ## CI artifacts and publication
 
-The [release workflow](https://github.com/sitiyou/python-kara-templater/blob/main/.github/workflows/release.yml) runs Ruff and ty,
-builds and tests the standalone Wasm bundle, then builds the source archive
-from Git. It checks archive metadata and tests the installed package outside
-the checkout before building the platform wheels.
+The [release workflow](https://github.com/sitiyou/python-kara-templater/blob/main/.github/workflows/release.yml) runs Ruff, ty, Clippy, and
+the Rust workspace tests. It builds and tests the standalone Wasm bundle, then
+builds the source archive from Git. It checks archive metadata and tests the
+installed package outside the checkout before building the platform wheels.
 
-CI builds with CPython 3.12 and produces one wheel per platform. The
-`py3-none-<platform>` tags reflect the use of a native library loaded through
-`ctypes`. The project's Python requirement also applies to these wheels.
+CI uses a pinned stable Rust release for artifacts and checks the minimum Rust
+version separately. It builds one wheel per platform with CPython 3.12 and
+tests each built wheel on CPython 3.15. The `py3-none-<platform>` tags reflect
+the native library loaded through `ctypes`.
 
 | Platform | Wheel tag | Desktop library |
 | --- | --- | --- |
