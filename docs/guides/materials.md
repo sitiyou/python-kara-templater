@@ -18,6 +18,9 @@ pixels = DrawGradient(fill=((0, blue), (48, pink)), space="local")
 
 A lyric gradient uses fractions of its span. This ramp holds blue to 18% and reaches pink at 63%. Set `Track.gradient` for waiting text and `after_gradient` for sung text. A draw gradient instead uses positions in script pixels. Choose local space to keep the ramp attached to moving lettering.
 
+A gradient stop's alpha multiplies the fill or outline opacity. Use a
+transparent stop to fade that channel across the ramp.
+
 ## Lyric highlight passes and halos
 
 ```python
@@ -47,7 +50,11 @@ scene.add(TextDraw("揺らめく旋律", 0, 3, font="Noto Sans CJK JP",
 
 ## Live parameters with PaintInput
 
-The material retains glyph coverage through `ink.a`. `PaintInput` names a parameter that a preview host can expose. Inspect `scene.material_inputs()` to build a colour control. The gallery ribbon uses the same mechanism for width, softness and strength. [WGSL and extensions](wgsl-and-extensions.md)
+`ink.a` carries the paint opacity. The renderer multiplies the shader result by
+glyph coverage and the draw's animated opacity. `PaintInput` names a parameter
+that a preview host can expose. Inspect `scene.material_inputs()` to build a
+colour control. The gallery ribbon uses the same mechanism for width, softness
+and strength. [WGSL and extensions](wgsl-and-extensions.md)
 
 ## Next steps
 

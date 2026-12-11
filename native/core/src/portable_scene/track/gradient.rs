@@ -1,6 +1,6 @@
 //! Resolve local lyric ramps against undecorated layout before generating paint layers.
 use super::{Error, PlacedCell, Style, TrackLayout, TrackLine};
-use crate::gradient::{Axis, Gradient};
+use crate::gradient::{Axis, Gradient, Stop, StopColor};
 use serde::Deserialize;
 use std::{collections::HashMap, rc::Rc};
 
@@ -23,7 +23,7 @@ fn vertical() -> Axis {
 
 #[derive(Deserialize)]
 pub(super) struct Settings {
-    colors: Vec<[u8; 3]>,
+    colors: Vec<StopColor>,
     positions: Option<Vec<f64>>,
     #[serde(default = "vertical")]
     axis: Axis,
@@ -47,7 +47,7 @@ impl Settings {
         Ok(())
     }
 
-    fn ramp(&self, left: f64, width: f64) -> Vec<(f64, [u8; 3])> {
+    fn ramp(&self, left: f64, width: f64) -> Vec<Stop> {
         self.colors
             .iter()
             .enumerate()
@@ -56,7 +56,7 @@ impl Settings {
                     || width * i as f64 / (self.colors.len() - 1) as f64,
                     |p| width * p[i],
                 );
-                (left + offset, color)
+                (left + offset, color.rgba())
             })
             .collect()
     }

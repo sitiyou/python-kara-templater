@@ -2,7 +2,7 @@
 use std::{fmt::Write, io, slice, str, sync::OnceLock};
 
 const TEMPLATE: &str = include_str!("scene.glsl");
-const FEATURES: [&str; 9] = [
+const FEATURES: [&str; 10] = [
     "HAS_ANIMATED_COLORS",
     "HAS_GRADIENT",
     "HAS_FIXED_STROKE",
@@ -12,11 +12,11 @@ const FEATURES: [&str; 9] = [
     "HAS_BANDS",
     "HAS_BATCHES",
     "HAS_FRAGMENT_CLIP",
+    "HAS_SWEEP",
 ];
-const SLOTS: [&str; 10] = [
+const SLOTS: [&str; 9] = [
     "MOTION_FUNCTIONS",
     "MATERIAL_FUNCTIONS",
-    "SWEEP_COLOR",
     "MOTION_CASES",
     "PAINT_CASES",
     "APPLY_PAINT",
@@ -28,24 +28,19 @@ const SLOTS: [&str; 10] = [
 const APPLY_PAINT: &str = "
             int paint=refAt(p+8);
             if(paint>=0) {
-                float opacity=alpha*item(p+3);
                 applyPaint(paint,screen,local,coverage,time,ink,opacity,pen);
-                a=coverage*clamp(opacity,0.,1.);
             }
         ";
 const APPLY_MATERIALS: &str = "
             int materialList=refAt((bandSlot>=0 ? refAt(plane+1) : p)+11);
             if(materialList>=0 && coverage>0.) {
-                float opacity=a/coverage;
 ";
-const MATERIAL_APPLY: &str = "                if(applyMaterials(materialList,local,screen,coverage,time,kind,";
-const MATERIAL_RESULT: &str = "ink,opacity))
-                    a=coverage*clamp(opacity,0.,1.);
+const MATERIAL_APPLY: &str = "                applyMaterials(materialList,local,screen,coverage,time,kind,";
+const MATERIAL_RESULT: &str = "ink,opacity);
             }
 ";
-const MATERIAL_WIPE: &str = "                float wipeWeight=feather<0 ? 1. : (waiting ? 0. : (edgeDistance<item(feather+3) ? smoothstep(0.,1.,edgeDistance/item(feather+3)) : 1.));\n";
 
-pub(super) fn assemble(flags: u32, parts: [&str; 5], fps: f64, material_feather: bool) -> String {
+pub(super) fn assemble(flags: u32, parts: [&str; 4], fps: f64, material_feather: bool) -> String {
     static PLACEHOLDERS: OnceLock<Vec<(usize, usize, usize)>> = OnceLock::new();
     let placeholders = PLACEHOLDERS.get_or_init(|| {
         let mut matches = Vec::new();
@@ -59,7 +54,7 @@ pub(super) fn assemble(flags: u32, parts: [&str; 5], fps: f64, material_feather:
         matches.sort_unstable();
         matches
     });
-    let [motion, material, sweep, cases, paints] = parts;
+    let [motion, material, cases, paints] = parts;
     let mut clock = "PTS >= 0. ? PTS : ".to_owned();
     if fps == 0. {
         clock.push_str("-1.");
@@ -77,40 +72,28 @@ pub(super) fn assemble(flags: u32, parts: [&str; 5], fps: f64, material_feather:
         (true, _) => String::new(),
         (false, false) => format!("{APPLY_MATERIALS}{MATERIAL_APPLY}{MATERIAL_RESULT}"),
         (false, true) => format!(
-            "{APPLY_MATERIALS}{MATERIAL_WIPE}{MATERIAL_APPLY}wipeWeight,{MATERIAL_RESULT}"
+            "{APPLY_MATERIALS}{MATERIAL_APPLY}sweepWeight,{MATERIAL_RESULT}"
         ),
     };
     let slots = [
-        [motion, ""],
-        [material, sweep],
-        [
-            if sweep.is_empty() {
-                ""
-            } else {
-                "ink=paintSweep(ink,before,phase,refAt(feather+4));"
-            },
-            "",
-        ],
-        [cases, ""],
-        [paints, ""],
-        [if paints.is_empty() { "" } else { APPLY_PAINT }, ""],
-        [&apply_materials, ""],
-        ["64", ""],
-        ["2048", ""],
-        [&clock, ""],
+        motion,
+        material,
+        cases,
+        paints,
+        if paints.is_empty() { "" } else { APPLY_PAINT },
+        &apply_materials,
+        "64",
+        "2048",
+        &clock,
     ];
-    let mut source = String::with_capacity(
-        TEMPLATE.len() + slots.iter().flatten().map(|part| part.len()).sum::<usize>(),
-    );
+    let mut source = String::with_capacity(TEMPLATE.len() + slots.iter().map(|part| part.len()).sum::<usize>());
     let mut cursor = 0;
     for &(start, end, index) in placeholders {
         source.push_str(&TEMPLATE[cursor..start]);
         if index < FEATURES.len() {
             source.push(if flags & (1 << index) != 0 { '1' } else { '0' });
         } else {
-            for part in slots[index - FEATURES.len()] {
-                source.push_str(part);
-            }
+            source.push_str(slots[index - FEATURES.len()]);
         }
         cursor = end;
     }
@@ -123,13 +106,12 @@ pub(super) fn assemble(flags: u32, parts: [&str; 5], fps: f64, material_feather:
 fn shader_template_expands_only_its_own_placeholders() {
     let motion = "float KARA_CLOCK = 0.;\n";
     let material = "float custom_material = 0.;\n";
-    let sweep = "float custom_sweep = 0.;\n";
-    let source = assemble(0, [motion, material, sweep, "", ""], 60., false);
+    let source = assemble(512, [motion, material, "", ""], 60., false);
     assert!(source.contains(motion));
-    assert!(source.contains(&format!("{material}{sweep}void applyPaint")));
+    assert!(source.contains(&format!("{material}void applyPaint")));
     assert!(source
         .contains("float time = PTS >= 0. ? PTS : item(1) + float(frame-1)/6.000000000000e+01;"));
-    assert!(source.contains("ink=paintSweep(ink,before,phase,refAt(feather+4));"));
+    assert!(source.contains("int feather=1==1 ? refAt(p+7) : -1;"));
     assert!(!source.contains("HAS_MOTION"));
 }
 

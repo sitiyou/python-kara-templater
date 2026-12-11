@@ -92,20 +92,38 @@ float curveWeight(int curve,float p) {
     if(k+2>=knots+1+2*refAt(knots)) return item(k+1);
     return mix(item(k+1),item(k+3),(p-item(k))/(item(k+2)-item(k)));
 }
-vec3 rampColor(int stops,float t) {
-    int end=stops+1+4*refAt(stops);
-    for(int k=stops+5;k<end;k+=4) {
-        if(t<=item(k)) return mix(rgbAt(k-3),rgbAt(k+1),clamp((t-item(k-4))/(item(k)-item(k-4)),0.,1.));
-    }
-    return rgbAt(end-3);
+vec4 mixInk(vec4 before,vec4 after,float weight) {
+    if(before.a==after.a) return mix(before,after,weight);
+    vec2 a=vec2((1.-weight)*before.a,weight*after.a);
+    float opacity=a.x+a.y;
+    vec3 rgb=opacity>0. ? (before.rgb*a.x+after.rgb*a.y)/opacity : mix(before.rgb,after.rgb,weight);
+    return vec4(rgb,opacity);
 }
-vec3 paintColor(vec3 solid,int ramp,vec2 screen,vec2 local) {
+vec4 rampColor(int stops,float t) {
+    int count=refAt(stops);
+    bool translucent=count<0;
+    int stride=translucent ? 5 : 4;
+    int first=stops+1, end=first+stride*abs(count);
+    vec4 before=vec4(rgbAt(first+1),translucent ? item(first+4) : 1.);
+    for(int k=first+stride;k<end;k+=stride) {
+        vec4 after=vec4(rgbAt(k+1),translucent ? item(k+4) : 1.);
+        if(t<=item(k)) {
+            float weight=clamp((t-item(k-stride))/(item(k)-item(k-stride)),0.,1.);
+            return translucent ? mixInk(before,after,weight) : mix(before,after,weight);
+        }
+        before=after;
+    }
+    return before;
+}
+vec4 paintColor(vec4 solid,int ramp,vec2 screen,vec2 local) {
     if(HAS_GRADIENT==0) return solid;
     int stops=refAt(ramp);
     if(stops<0) return solid;
     vec2 pos=item(ramp+1)>0.?screen:local;
     float t=item(ramp+2)>0.?pos.y:pos.x;
-    return rampColor(stops,t);
+    vec4 color=rampColor(stops,t);
+    color.a*=solid.a;
+    return color;
 }
 mat2 basisOf(vec2 scale,vec2 skew,float angle) {
     float a=radians(angle), c=cos(a), s=sin(a);
@@ -400,27 +418,40 @@ vec4 karaSceneAt(vec4 bg, vec2 uv, float time) {
             float coverage=useFixed
                 ? fixedCoverage(fixedStroke,g,local,basis,toLocal,kind,alpha*item(p+10))
                 : sampleMask(g,local);
-            float a=coverage*item(p+3)*alpha;
-            int feather=refAt(p+7);
-            vec3 ink;
+            int feather=HAS_SWEEP==1 ? refAt(p+7) : -1;
+            float sweepWeight=1.;
+            vec4 color=vec4(rgbAt(p),item(p+3));
             if(kind==3 && refAt(p+4)>=0) {
                 int shading=refAt(p+4);
                 vec2 depthUV=pairAt(shading)+clamp(uv,vec2(0.5),size-0.5);
                 float moment=textureLod(KARAMASK,depthUV/vec2(textureSize(KARAMASK,0)),0.).r;
-                ink=mix(rgbAt(p),rgbAt(shading+2),clamp(moment/max(coverage,0.00001),0.,1.));
-            } else if(waiting && feather>=0) {
-                ink=paintColor(rgbAt(feather),feather+5,screen,local);
+                vec4 back=vec4(rgbAt(shading+2),item(shading+5));
+                color=mixInk(color,back,clamp(moment/max(coverage,0.00001),0.,1.));
             } else {
                 vec3 animatedInk=kind==0 ? animatedFill : kind==1 ? animatedOutline : vec3(-1.);
-                ink=paintColor(animatedInk.r>=0. ? animatedInk : rgbAt(p),p+4,screen,local);
-                if(feather>=0 && edgeDistance<item(feather+3)) {
-                    float phase=edgeDistance/item(feather+3);
-                    vec3 before=paintColor(rgbAt(feather),feather+5,screen,local);
-                    SWEEP_COLOR
+                if(animatedInk.r>=0.) color.rgb=animatedInk;
+                color=paintColor(color,p+4,screen,local);
+                if(feather>=0) {
+                    color.a*=item(feather+9);
+                    if(kind<=1 && (waiting || edgeDistance<item(feather+3))) {
+                        float phase=waiting ? 0. : edgeDistance/item(feather+3);
+                        sweepWeight=smoothstep(0.,1.,phase);
+                        vec4 before=paintColor(vec4(rgbAt(feather),item(feather+8)),feather+5,screen,local);
+                        color=mixInk(before,color,sweepWeight);
+                        int front=refAt(feather+4);
+                        if(front>=0) {
+                            float tint=smoothstep(0.,0.16,phase)*(1.-smoothstep(0.42,0.78,phase));
+                            color.rgb=mix(color.rgb,rgbAt(front),tint*item(front+3));
+                        }
+                    }
                 }
             }
+            vec3 ink=color.rgb;
+            float opacity=color.a;
             APPLY_PAINT
-APPLY_MATERIALS            bg.rgb=mix(bg.rgb,ink,a);
+            APPLY_MATERIALS
+            float a=coverage*alpha*clamp(opacity,0.,1.);
+            bg.rgb=mix(bg.rgb,ink,a);
             bg.a=a+bg.a*(1.-a);
         #if HAS_BATCHES
         }

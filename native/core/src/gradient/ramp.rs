@@ -1,4 +1,4 @@
-//! Author-time RGB samples used to localize a lyric brush to glyph ink.
+//! Author-time color samples used to localize a lyric brush to glyph ink.
 use super::Stop;
 
 fn rgb(c: u32) -> [u8; 3] {
@@ -22,14 +22,30 @@ fn mix(a: [u8; 3], b: [u8; 3], progress: f64) -> [u8; 3] {
     })
 }
 
-fn sample(stops: &[Stop], position: f64) -> [u8; 3] {
+fn sample(stops: &[Stop], position: f64) -> [u8; 4] {
     let i = stops.partition_point(|s| s.0 < position);
     if i == 0 || i == stops.len() {
         return stops[i.saturating_sub(1)].1;
     }
     let (a, left) = stops[i - 1];
     let (b, right) = stops[i];
-    mix(left, right, (position - a) / (b - a))
+    let p = (position - a) / (b - a);
+    let [r, g, b, alpha] = left;
+    if alpha == right[3] {
+        let [s, t, u, _] = right;
+        let [r, g, b] = mix([r, g, b], [s, t, u], p);
+        return [r, g, b, alpha];
+    }
+    let wa = (1. - p) * f64::from(left[3]);
+    let wb = p * f64::from(right[3]);
+    let alpha = wa + wb;
+    if alpha == 0. {
+        return [0; 4];
+    }
+    let [r, g, b] = std::array::from_fn(|i| {
+        ((wa * f64::from(left[i]) + wb * f64::from(right[i])) / alpha).round_ties_even() as u8
+    });
+    [r, g, b, alpha.round_ties_even() as u8]
 }
 
 pub(crate) fn restrict(stops: &[Stop], [left, right]: [f64; 2]) -> Vec<Stop> {

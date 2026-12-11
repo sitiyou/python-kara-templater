@@ -204,6 +204,8 @@ pub(super) fn prepare(
     bindings: &local_wipes::Bindings,
 ) -> Result<Bands, Error> {
     let ratio = f64::from(plan.height) / 1080.;
+    let color_opacity = crate::records::color_opacity(settings.color);
+    let strength = settings.strength * color_opacity;
     let brush = |style: &Style| -> Result<[f64; 3], Error> {
         let resolve = |field: &Option<Parameter>, default| -> Result<f64, Error> {
             field.as_ref().map_or(Ok(default), |v| {
@@ -215,7 +217,7 @@ pub(super) fn prepare(
         if width <= 0. || softness < 0. || !(0. ..=1.).contains(&settings.strength) {
             return Err("invalid scanline width, softness or strength".into());
         }
-        Ok([width, softness, settings.strength])
+        Ok([width, softness, strength])
     };
     let brushes = [brush(&plan.style)?, brush(&plan.ruby_style)?];
     let rim_widths = rims.map(|r| r.map_or(0., |r| r.width));
@@ -225,7 +227,7 @@ pub(super) fn prepare(
             mode: Mode::Color,
             brightness: 1.,
             border: style.border,
-            opacity: 1.,
+            opacity: color_opacity,
             rims: rim_widths.map(|w| (w > 0.).then_some([style.border + w, 1.])),
             host: None,
             feather: feathers[usize::from(reading)],
@@ -236,7 +238,7 @@ pub(super) fn prepare(
             solid_face: true,
             solid_rim: true,
             adjustable: false,
-            shader: settings.strength != 1.,
+            shader: strength != 1.,
         };
         let pen = paint.source_pen(plan.style.border, rim_widths, reading);
         (paint, pen)
@@ -384,7 +386,7 @@ pub(super) fn prepare(
     }
     Ok(Bands {
         glyphs,
-        strength: settings.strength,
+        strength,
         color: settings.color,
         transformed,
     })

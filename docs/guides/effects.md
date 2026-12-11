@@ -5,9 +5,13 @@
 `SwitchHighlight` changes the fill at syllable onset. `WipeHighlight`
 sweeps across the shaped text. A `Scanline` draws a band on the glyphs of
 the current timed unit, starting at its onset even when the glyphs pulse.
-Ruby uses its own timing. Set `feather` to soften the boundary and `front_color`
-to tint it. Use `pulse` to animate the glyph at note onset or `Track.stroke_flash`
-to flash its outline. See the [highlight parameters](../reference/tracks.md).
+Ruby uses its own timing. Set `feather` to blend both color and opacity across
+the boundary. For a translucent waiting fill and an opaque sung fill, give
+`Track.color` an alpha below 255 and use an opaque `WipeHighlight.color`.
+The ruby and outline colors work the same way. The alpha of `front_color` sets
+the strength of its tint. `Scanline.color` alpha multiplies `Scanline.strength`.
+Use `pulse` to animate the glyph at note onset or `Track.stroke_flash` to flash
+its outline. See the [highlight parameters](../reference/tracks.md).
 
 Use `pulse=ScalePulse(peak=1.1, peak_at=0.35)` to grow smoothly to 110% of
 the glyph size at 35% of its sung interval and return to its original size

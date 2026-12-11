@@ -8,6 +8,9 @@ with a `MaterialClip`. Extra WGSL arguments are positional and accept
 including local and screen coordinates, coverage, elapsed clip time in seconds,
 and normalized progress.
 
+Pass an opaque `Color` for a `vec3<f32>` tint. Pass the opacity separately as
+an `f32` when the shader needs to use it.
+
 `ctx.screen` measures scene pixels from the top-left of the canvas, with x right
 and y down. `ctx.local` uses draw coordinates before placement, scaling, or motion.
 For a lyric track glyph, local (0, 0) is the top-left of its glyph layout box.

@@ -16,6 +16,7 @@ from kara_templater import (
     Color,
     CuePath,
     Document,
+    DrawGradient,
     Extrusion,
     Glow,
     Gradient,
@@ -775,6 +776,79 @@ def test_lyric_material_follows_wipe_even_with_the_same_waiting_and_sung_color(t
             feathered += 30 < wiped[1] < 220 and red[1] < onset[1] < wiped[1]
     assert waiting > 50
     assert feathered > 10
+
+
+def test_feathered_wipe_blends_alpha_for_body_readings_and_outline(tmp_path: Path):
+    line = LyricSource("lead", 0.5, 1.5, "H", (
+        LyricUnit(0, 1, (LyricSegment(0.5, 1.5, "H"),)),
+    ))
+    clear = Color.hex("#FF000000")
+    white = Color.hex("#FFFFFF")
+    track = Track(
+        source=(line,), font="DejaVu Sans", size=86, ruby_size=48, rows=1,
+        anchor="center", color=clear, ruby_color=white, outline_color=white,
+        ruby_outline_color=clear, border=4, ruby_border=0,
+        highlight=WipeHighlight(white, ruby_color=clear, outline_color=clear,
+                                feather=24, ruby_feather=24),
+        transitions=TransitionPreset(enter="none", exit="none"), tail=1,
+    )
+    scene = Scene(width=W, height=H, fps=12).add(track)
+    span = scene.measure(track, {"line": LyricSpan("lead")})["line"]
+    [body], [ruby] = span.body, span.ruby
+    assert body.ink is not None and ruby.ink is not None
+    frames = _render_frames(scene.export(tmp_path / "rgba-wipe.hook"), fps=12, count=23)
+
+    def sample(frame: bytes, x: float, y: float) -> tuple[int, ...]:
+        offset = (round(y) * W + round(x)) * 3
+        return tuple(frame[offset:offset + 3])
+
+    # The crossbars span the transition. The red RGB of the transparent
+    # endpoint must not leak into either gray result.
+    for glyph, bright_at_end in ((body, True), (ruby, False)):
+        box = glyph.ink
+        assert box is not None
+        x, y = box.x + box.width / 2, box.y + box.height / 2
+        brightness = [sample(frame, x, y) for frame in frames]
+        solid = brightness[-1 if bright_at_end else 2]
+        clear_pixel = brightness[2 if bright_at_end else -1]
+        assert min(solid) > 245 and max(clear_pixel) < 36
+        feather = [pixel for pixel in brightness[6:20] if 55 < pixel[1] < 225]
+        assert len(feather) >= 2
+        assert all(abs(red - green) < 20 for red, green, _ in feather)
+
+    # A translucent outline must also fade into the sung state.
+    box = body.ink
+    outline = [sample(frame, box.x + 3, box.y + box.height + 2) for frame in frames]
+    assert min(outline[2]) > 200 and max(outline[-1]) < 36
+    assert any(55 < green < 225 for _, green, _ in outline[6:20])
+
+
+def test_gradient_stops_and_custom_material_respect_composite_opacity(tmp_path: Path):
+    shape = VectorPath.rectangle(160, 80)
+    gradient = DrawGradient(
+        fill=((-60, Color.hex("#FF000000")), (60, Color.hex("#FFFFFF"))),
+        axis="horizontal",
+    )
+    shade = ShaderPaint(
+        "opaque",
+        "fn shade(v:vec4<f32>, c:KaraPaintContext)->vec4<f32>{return vec4<f32>(1.);}",
+    )
+    ramp = PathDraw(shape, 0, 2, position=Vec2(160, 180), gradient=gradient)
+    painted = PathDraw(shape, 0, 2, position=Vec2(470, 180),
+                       materials=(MaterialClip("opaque"),))
+    scene = Scene(width=W, height=H).add(ramp, Group((painted,), opacity=.5))
+    scene.register_material(shade)
+    frame, = _render_frames(scene.export(tmp_path / "rgba-paint.hook"), count=1)
+
+    def pixel(x: int) -> tuple[int, ...]:
+        i = (180 * W + x) * 3
+        return tuple(frame[i:i + 3])
+
+    assert max(pixel(90)) < 36
+    assert min(pixel(230)) > 245
+    mid = pixel(160)
+    assert 110 < min(mid) <= max(mid) < 160
+    assert 110 < min(pixel(470)) <= max(pixel(470)) < 160
 
 
 def test_wipe_material_preserves_white_scanline_overlay(tmp_path: Path):

@@ -8,7 +8,7 @@ use crate::{
 use std::rc::Rc;
 
 pub(super) fn shine(color: u32) -> u32 {
-    crate::gradient::ramp::mix_rgb(color >> 8, 0xffffff, 0.8) << 8
+    (crate::gradient::ramp::mix_rgb(color >> 8, 0xffffff, 0.8) << 8) | (color & 255)
 }
 
 struct Stroke {

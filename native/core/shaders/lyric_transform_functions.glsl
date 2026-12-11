@@ -4,12 +4,16 @@ vec4 lyricOver(vec4 under,vec4 color,float mask) {
     return vec4(color.rgb*a,a)+under*(1.-a);
 }
 vec4 lyricColor(int style,int offset,int ramp,vec2 pos) {
-    vec3 rgb=rgbAt(style+offset);
+    vec4 color=vec4(rgbAt(style+offset),item(style+offset+3));
     if(ramp>=0) {
         int r=refAt(style+ramp);
-        if(r>0) rgb=rampColor(style+r,dot(pairAt(style+29),pos)+item(style+31));
+        if(r>0) {
+            float opacity=color.a;
+            color=rampColor(style+r,dot(pairAt(style+29),pos)+item(style+31));
+            color.a*=opacity;
+        }
     }
-    return vec4(rgb,item(style+offset+3));
+    return color;
 }
 float lyricDistance2(vec2 a,vec2 edge,float norm) {
     vec2 delta=a+edge*clamp(-dot(a,edge)/norm,0.,1.);

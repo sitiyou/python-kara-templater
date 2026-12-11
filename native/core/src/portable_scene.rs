@@ -195,6 +195,10 @@ struct Sweep {
     before_outline_color: u32,
     before_gradient: Option<super::gradient::Gradient>,
     front_color: Option<u32>,
+    #[serde(skip, default = "one")]
+    before_opacity: f64,
+    #[serde(skip, default = "one")]
+    after_opacity: f64,
 }
 impl Sweep {
     fn write(&self, kind: u32, out: &mut Vec<u8>) -> bool {
@@ -208,6 +212,8 @@ impl Sweep {
             .to_le_bytes(),
         );
         out.extend(self.width.to_le_bytes());
+        out.extend((self.before_opacity as f32).to_le_bytes());
+        out.extend((self.after_opacity as f32).to_le_bytes());
         out.extend(u32::from(self.front_color.is_some()).to_le_bytes());
         if let Some(color) = self.front_color {
             out.extend(color.to_le_bytes());
@@ -965,8 +971,10 @@ fn compile(
     let tile_index = hook_index::TileIndex::new(width, height, start, end)?;
     let mut builder = draws::SpanBuilder::new(flags, grid, tile_index);
     let mut paint_cases = BTreeMap::<&str, usize>::new();
-    let mut features = (u32::from(inherited) << 3) | (u32::from(bands) << 6)
-        | (u32::from(fragment_clips) << 8);
+    let mut features = (u32::from(inherited) << 3)
+        | (u32::from(bands) << 6)
+        | (u32::from(fragment_clips) << 8)
+        | (u32::from(sweeps) << 9);
     let mut atlas = SceneAtlas::default();
     let mut pixels = Cow::Borrowed(pixels);
     let orders = index.and_then(|p| p.lifetimes.window(start, end));
@@ -1058,14 +1066,11 @@ fn compile(
             }
         }
         descriptor.clear();
-        let face_opacity = draw
-            .shape
-            .as_ref()
-            .and_then(|s| s.face_opacity)
-            .unwrap_or(1.);
+        let face_opacity = draw.shape.as_ref().map_or(1., |s| s.face_alpha());
         if !(0. ..=1.).contains(&face_opacity) {
             return Err("invalid face opacity".into());
         }
+        let face_opacity = if draw.translucent_fill() { 0. } else { face_opacity };
         let mode = if draw.alternate_masks() {
             if ((1. - draw.opacity * face_opacity) * 255.).round_ties_even() == 0. {
                 1i32
@@ -1097,7 +1102,7 @@ fn compile(
                     &mut pixels,
                     &mut masks,
                     draw.fixed_stroke(),
-                    draw.opacity,
+                    draw.coverage_opacity(),
                 )
             })
             .transpose()
@@ -1264,7 +1269,9 @@ fn compile(
                 }
             }
             if sweeps {
-                if let Some(s) = draw.sweep.as_ref().filter(|_| p.kind <= 1) {
+                if let Some(s) = draw.sweep.as_ref().filter(|s| {
+                    p.kind <= 1 || (p.kind == 2 && s.after_opacity != 1.)
+                }) {
                     if s.write(p.kind, &mut descriptor) {
                         features |= 2;
                     }
@@ -1419,14 +1426,9 @@ fn compile(
         .map(|(body, id)| format!("case {id}: {{ {body} }} break;"))
         .collect::<Vec<_>>()
         .join("\n");
-    let sweep_shader = if sweeps {
-        material::sweep_shader().map_err(Error::Message)?
-    } else {
-        String::new()
-    };
     let source = shader::assemble(
         features,
-        [&functions, &paint_shader, &sweep_shader, &cases, &paints],
+        [&functions, &paint_shader, &cases, &paints],
         source_fps,
         materials.feathered,
     );

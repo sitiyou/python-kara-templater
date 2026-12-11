@@ -4,7 +4,11 @@
 
 `SwitchHighlight` 在音节起点切换填充色，`WipeHighlight` 沿整形后的文字
 扫色。`Scanline` 在当前计时单元的起音时绘制色带，并随该单元的字形缩放。
-注音沿用自己的计时。用 `feather` 柔化扫色前沿，用 `front_color` 为前沿着色。
+注音沿用自己的计时。`feather` 同时过渡扫色前沿的色彩和不透明度。
+若要让唱前字面半透明、唱后字面不透明，把 `Track.color` 的 Alpha 设为小于 255，
+并给 `WipeHighlight.color` 指定不透明的颜色。注音和描边的颜色也按此规则过渡。
+`front_color` 的 Alpha 控制前沿染色强度，`Scanline.color` 的 Alpha 与
+`Scanline.strength` 相乘。
 `pulse` 给字形加起音动效，`Track.stroke_flash` 在起音时闪亮描边。
 具体参数见[高亮参考](../../reference/tracks.md)。
 

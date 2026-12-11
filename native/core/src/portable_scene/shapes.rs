@@ -154,6 +154,18 @@ pub(super) struct Coverage {
     pub grid: Option<std::sync::Arc<[u32]>>,
 }
 impl Draw {
+    pub(super) fn translucent_fill(&self) -> bool {
+        self.gradient.as_ref().is_some_and(|g| g.translucent_fill())
+            || self.sweep.as_ref().is_some_and(|s| {
+                s.after_opacity != 1.
+                    || s.before_opacity * crate::records::color_opacity(s.before_color) < 1.
+                    || s.before_gradient.as_ref().is_some_and(|g| g.translucent_fill())
+            })
+    }
+    pub(super) fn coverage_opacity(&self) -> f64 {
+        // A variable-alpha fill needs a cutout so the pen cannot show through it.
+        if self.translucent_fill() { 0. } else { self.opacity }
+    }
     pub(super) fn alternate_masks(&self) -> bool {
         let animated_opacity = match &self.motion {
             None => false,
@@ -161,7 +173,7 @@ impl Draw {
             Some(Motion::Layers { layers }) => layers::changes_opacity(layers),
             Some(_) => true,
         };
-        (animated_opacity || self.band.is_some())
+        (animated_opacity || self.band.is_some()) && !self.translucent_fill()
             && self.shape.as_ref().is_some_and(|t| {
                 !t.solid_backing
                     && t.filled
@@ -225,7 +237,7 @@ impl Text {
 impl Shape {
     pub fn face_alpha(&self) -> f64 {
         self.face_opacity
-            .unwrap_or(1. - f64::from(self.color & 255) / 255.)
+            .unwrap_or_else(|| crate::records::color_opacity(self.color))
     }
     fn mask_paint(&self, fixed: bool, opacity: f64) -> crate::path::Paint {
         let shadow = self.shadow != [0.; 2] && self.shadow_color & 255 != 255;
@@ -437,7 +449,7 @@ pub(super) fn prefetch<'a>(
                 _ => return None,
             };
             let fixed = draw.fixed_stroke();
-            let main = shape.mask_paint(fixed, draw.opacity);
+            let main = shape.mask_paint(fixed, draw.coverage_opacity());
             let other = draw.alternate_masks().then(|| {
                 let alpha = if main.flags & 2 == 0 { 0.5 } else { 1. };
                 shape.mask_paint(fixed, alpha)

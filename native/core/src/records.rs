@@ -225,6 +225,15 @@ impl Table {
 
 
 
+pub(super) fn color_opacity(color: u32) -> f64 {
+    f64::from(255 - (color & 255)) / 255.
+}
+
+pub(super) fn color_words(color: u32) -> [u32; 4] {
+    let [r, g, b, transparency] = color.to_be_bytes();
+    [r, g, b, 255 - transparency].map(|v| (f32::from(v) / 255.).to_bits())
+}
+
 pub(super) fn plane_paint(
     table: &mut Table,
     color: u32,
@@ -234,13 +243,10 @@ pub(super) fn plane_paint(
     flags: u32,
 ) -> Result<u32, &'static str> {
     let [stops, feather, custom, material] = references;
-    let channel = |shift: u32| (((color >> shift) & 255) as f32 / 255.).to_bits();
+    let [r, g, b, a] = color_words(color);
     let word = |v: i32| (v as f32).to_bits();
     let fields = [
-        channel(24),
-        channel(16),
-        channel(8),
-        ((255 - (color & 255)) as f32 / 255.).to_bits(),
+        r, g, b, a,
         word(stops),
         word((flags & 1) as i32),
         word(((flags >> 1) & 1) as i32),

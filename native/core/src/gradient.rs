@@ -17,10 +17,32 @@ enum Space {
     Screen,
     Local,
 }
-type Stop = (f64, [u8; 3]);
+pub(crate) type Stop = (f64, [u8; 4]);
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum StopColor {
+    Rgb([u8; 3]),
+    Rgba([u8; 4]),
+}
+impl StopColor {
+    pub(crate) fn rgba(self) -> [u8; 4] {
+        match self {
+            Self::Rgb([r, g, b]) => [r, g, b, 255],
+            Self::Rgba(rgba) => rgba,
+        }
+    }
+}
+
+fn read_stops<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Vec<Stop>>, D::Error> {
+    let stops = Option::<Vec<(f64, StopColor)>>::deserialize(de)?;
+    Ok(stops.map(|stops| stops.into_iter().map(|(pos, color)| (pos, color.rgba())).collect()))
+}
 #[derive(Clone, Deserialize, PartialEq)]
 pub(super) struct Gradient {
+    #[serde(default, deserialize_with = "read_stops")]
     pub(crate) fill: Option<Vec<Stop>>,
+    #[serde(default, deserialize_with = "read_stops")]
     pub(crate) outline: Option<Vec<Stop>>,
     #[serde(default)]
     pub(crate) axis: Axis,
@@ -28,6 +50,9 @@ pub(super) struct Gradient {
     space: Space,
 }
 impl Gradient {
+    pub(crate) fn translucent_fill(&self) -> bool {
+        self.fill.as_ref().is_some_and(|stops| stops.iter().any(|(_, rgba)| rgba[3] != 255))
+    }
     pub(crate) fn local(axis: Axis, fill: Option<Vec<Stop>>, outline: Option<Vec<Stop>>) -> Self {
         Self {
             axis,
@@ -57,13 +82,22 @@ impl Gradient {
             _ => None,
         };
         buf.extend((stops.map_or(0, Vec::len) as u32).to_le_bytes());
-        for &(pos, [r, g, b]) in stops.into_iter().flatten() {
+        for &(pos, rgba) in stops.into_iter().flatten() {
             buf.extend(pos.to_le_bytes());
-            buf.extend([r, g, b, 0]);
+            buf.extend(rgba);
         }
         stops.is_some()
     }
 }
+pub(crate) fn packed_stops(stops: &[Stop]) -> impl Iterator<Item = f32> + '_ {
+    let with_alpha = stops.iter().any(|(_, rgba)| rgba[3] < 255);
+    let count = stops.len() as f32 * if with_alpha { -1. } else { 1. };
+    std::iter::once(count).chain(stops.iter().flat_map(move |&(pos, rgba)| {
+        let values = rgba.map(|v| f32::from(v) / 255.);
+        std::iter::once(pos as f32).chain(values.into_iter().take(3 + usize::from(with_alpha)))
+    }))
+}
+
 pub(super) fn record(table: &mut Table, r: &mut Reader, count: u32) -> Result<i32, &'static str> {
     if count == 0 {
         return Ok(-1);
@@ -78,7 +112,7 @@ pub(super) fn record(table: &mut Table, r: &mut Reader, count: u32) -> Result<i3
                 .ok_or("invalid gradient stop count")?,
         )?,
     );
-    let mut words = vec![(count as f32).to_bits()];
+    let mut stops = Vec::with_capacity(count as usize);
     let mut previous = f64::NEG_INFINITY;
     for _ in 0..count {
         let pos = data.time()?;
@@ -86,11 +120,9 @@ pub(super) fn record(table: &mut Table, r: &mut Reader, count: u32) -> Result<i3
             return Err("gradient needs strictly ordered stops");
         }
         previous = pos;
-        words.push((pos as f32).to_bits());
-        for &v in &data.take(4)?[..3] {
-            words.push((f32::from(v) / 255.).to_bits());
-        }
+        stops.push((pos, data.take(4)?.try_into().unwrap()));
     }
+    let words = packed_stops(&stops).map(f32::to_bits).collect::<Vec<_>>();
     table.add(&words, &[], false).map(|id| id as i32)
 }
 pub(super) fn read(table: &mut Table, r: &mut Reader) -> Result<(u32, i32), &'static str> {
@@ -101,19 +133,21 @@ pub(super) fn read(table: &mut Table, r: &mut Reader) -> Result<(u32, i32), &'st
     let count = r.u32()?;
     Ok((flags, record(table, r, count)?))
 }
-/// Waiting-side color or gradient and optional core strip of a fused wipe.
+/// Paint and opacity for both sides of a feathered wipe, plus its optional tint.
 pub(super) fn wipe_paint(
     table: &mut Table,
     r: &mut Reader,
     local: u8,
 ) -> Result<i32, &'static str> {
-    let rgb = |c: u32| [24, 16, 8].map(|s| (((c >> s) & 255u32) as f32 / 255.).to_bits());
-    let [red, green, blue] = rgb(r.u32()?);
+    use crate::records::color_words;
+    let [red, green, blue, alpha] = color_words(r.u32()?);
     let width = r.time()?;
+    let waiting_opacity = f32::from_bits(r.u32()?);
+    let sung_opacity = r.u32()?;
     let core = if r.u32()? == 0 {
         -1
     } else {
-        table.add(&rgb(r.u32()?), &[], false)? as i32
+        table.add(&color_words(r.u32()?), &[], false)? as i32
     };
     let (flags, stops) = read(table, r)?;
     let words = [
@@ -125,6 +159,8 @@ pub(super) fn wipe_paint(
         (stops as f32).to_bits(),
         ((flags & 1) as f32).to_bits(),
         ((flags >> 1) as f32).to_bits(),
+        (f32::from_bits(alpha) * waiting_opacity).to_bits(),
+        sung_opacity,
     ];
     let tags = [
         0,
@@ -133,6 +169,8 @@ pub(super) fn wipe_paint(
         0,
         if core >= 0 { local } else { 0 },
         if stops >= 0 { local } else { 0 },
+        0,
+        0,
         0,
         0,
     ];

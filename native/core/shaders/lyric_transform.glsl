@@ -25,11 +25,11 @@ vec2 uv=(local-origin)/max(extent,vec2(.001));
 vec2 a=pairAt(src+32)+uv*pairAt(src+34),b=pairAt(dst+32)+uv*pairAt(dst+34);
 float border=mix(item(src),item(dst),p),blur=mix(item(src+1),item(dst+1),p);
 float rim=mix(item(src+2),item(dst+2),p);
-vec4 col=lyricOver(vec4(0.),mix(lyricColor(src,19,-1,a),lyricColor(dst,19,-1,b),p),
+vec4 col=lyricOver(vec4(0.),mixInk(lyricColor(src,19,-1,a),lyricColor(dst,19,-1,b),p),
     lyricMask(dist.x,mix(item(src+3),item(dst+3),p),mix(item(src+4),item(dst+4),p)));
-col=lyricOver(col,mix(lyricColor(src,23,-1,a),lyricColor(dst,23,-1,b),p),lyricMask(dist.y,border+rim,blur));
-col=lyricOver(col,mix(lyricColor(src,15,-1,a),lyricColor(dst,15,-1,b),p),lyricMask(dist.x,border+rim,0.));
-if(border>0.) col=lyricOver(col,mix(lyricColor(src,11,28,a),lyricColor(dst,11,28,b),p),lyricMask(dist.x,border,blur));
-col=lyricOver(col,mix(lyricColor(src,7,27,a),lyricColor(dst,7,27,b),p),lyricMask(dist.x,0.,blur));
+col=lyricOver(col,mixInk(lyricColor(src,23,-1,a),lyricColor(dst,23,-1,b),p),lyricMask(dist.y,border+rim,blur));
+col=lyricOver(col,mixInk(lyricColor(src,15,-1,a),lyricColor(dst,15,-1,b),p),lyricMask(dist.x,border+rim,0.));
+if(border>0.) col=lyricOver(col,mixInk(lyricColor(src,11,28,a),lyricColor(dst,11,28,b),p),lyricMask(dist.x,border,blur));
+col=lyricOver(col,mixInk(lyricColor(src,7,27,a),lyricColor(dst,7,27,b),p),lyricMask(dist.x,0.,blur));
 coverage=col.a*mix(endpointOpacity.x,endpointOpacity.y,p);
 ink=col.rgb/max(col.a,1e-8);

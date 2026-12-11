@@ -7,11 +7,10 @@ pub(super) fn shaded_side(
     local: u8,
 ) -> Result<i32, &'static str> {
     let uv = [r.u32()?, r.u32()?].map(|v| (v as f32).to_bits());
-    let color = r.u32()?;
-    let rgb = [24, 16, 8].map(|s| (((color >> s) & 255u32) as f32 / 255.).to_bits());
+    let [red, green, blue, alpha] = crate::records::color_words(r.u32()?);
     Ok(table.add(
-        &[uv[0], uv[1], rgb[0], rgb[1], rgb[2]],
-        &[3 * local, 0, 0, 0, 0],
+        &[uv[0], uv[1], red, green, blue, alpha],
+        &[3 * local, 0, 0, 0, 0, 0],
         false,
     )? as i32)
 }

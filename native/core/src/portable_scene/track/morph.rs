@@ -284,11 +284,7 @@ impl Glyph {
             for (i, ramp) in [&g.fill, &g.outline].into_iter().enumerate() {
                 if let Some(stops) = ramp {
                     data[start + 27 + i] = (data.len() - start) as f32;
-                    data.push(stops.len() as f32);
-                    for (pos, rgb) in stops {
-                        data.push(*pos as f32);
-                        data.extend(rgb.map(|n| f32::from(n) / 255.));
-                    }
+                    data.extend(crate::gradient::packed_stops(stops));
                 }
             }
         }

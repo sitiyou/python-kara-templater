@@ -18,6 +18,8 @@ pixels = DrawGradient(fill=((0, blue), (48, pink)), space="local")
 
 歌词渐变按跨度的比例定位。本例前 18% 保持蓝色，在 63% 处达到粉色。用 `Track.gradient` 设置唱前渐变，`after_gradient` 设置唱后渐变。独立绘图的渐变用脚本像素定位，选择局部空间可让渐变随文字一起移动。
 
+渐变色标的 Alpha 与填充或描边的不透明度相乘。用透明色标可以让相应通道沿渐变逐渐隐去。
+
 ## 歌词高亮扫描与辉光
 
 ```python
@@ -47,7 +49,7 @@ scene.add(TextDraw("揺らめく旋律", 0, 3, font="Noto Sans CJK JP",
 
 ## 使用 PaintInput 暴露可调参数
 
-材质通过 `ink.a` 保留字形覆盖率。`PaintInput` 命名可交给预览宿主调节的参数。读取 `scene.material_inputs()` 即可生成对应的颜色控件。画廊的色带用同样方式调节宽度、柔度和强度。[WGSL 与扩展](wgsl-and-extensions.md)
+`ink.a` 表示材质的不透明度。渲染器会把着色器返回的 Alpha 与字形覆盖率和绘制项的动画不透明度相乘。`PaintInput` 命名可交给预览宿主调节的参数。读取 `scene.material_inputs()` 即可生成对应的颜色控件。画廊的色带用同样方式调节宽度、柔度和强度。[WGSL 与扩展](wgsl-and-extensions.md)
 
 ## 下一步
 

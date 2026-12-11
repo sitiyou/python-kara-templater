@@ -18,16 +18,14 @@ const CONTEXT: &str = r#"struct KaraPaintContext {
 }
 "#;
 const APPLY_SIGNATURE: &str =
-    "bool applyMaterials(int list,vec2 local,vec2 screen,float coverage,float time,int component,";
+    "void applyMaterials(int list,vec2 local,vec2 screen,float coverage,float time,int component,";
 const APPLY: &str = r#"
                     inout vec3 ink,inout float alpha) {
-    bool applied=false;
     vec4 material=vec4(ink,alpha);
     int count=refAt(list), end=list+1+count;
     for(int i=list+1;i<end;i++) {
         int effect=refAt(i);
         if(time<item(effect+1) || time>=item(effect+2)) continue;
-        applied=true;
         float t=time-item(effect+3);
         float progress=clamp(t/item(effect+4),0.,1.);
         int data=refAt(effect+5);
@@ -37,7 +35,6 @@ MATERIAL_CASES
     }
     ink=material.rgb;
     alpha=material.a;
-    return applied;
 }
 "#;
 const TRACK: &str = r#"float paintTrack(int track,float time) {
@@ -271,22 +268,6 @@ pub(super) struct Clip {
 pub(super) const SCANLINE: &str = "scanline";
 pub(super) const GLOW_MIX: &str = "glow_mix";
 
-pub(crate) fn sweep_shader() -> Result<String, String> {
-    let mut program = compile(
-        include_str!("../shaders/sweep_blend.wgsl"),
-        "kara_effect_sweep",
-        "shade",
-        &["vec3<f32>", "f32", "vec3<f32>", "f32"],
-    )?;
-    program = program.replace("kara_effect_sweep_", "kara_sweep_");
-    program.push_str(r#"
-vec3 paintSweep(vec3 ink,vec3 waiting,float phase,int core) {
-    kara_sweep_KaraPaintContext ctx=kara_sweep_KaraPaintContext(vec2(0.),vec2(0.),0.,0.,0.,0);
-    return kara_sweep_kara_compile_paint(vec4(ink,1.),ctx,waiting,phase,core>=0 ? rgbAt(core) : ink,float(core>=0)).rgb;
-}
-"#);
-    Ok(program)
-}
 impl Definition {
     pub fn scanline() -> Self {
         Self {
@@ -540,7 +521,7 @@ fn call_expression(ns: &str, args: &[String], mix: Mix) -> String {
         Mix::Fixed(bits) => format!("{:.9e}", f32::from_bits(bits)),
         Mix::Feathered(bits) => format!("mix({:.9e},1.,wipeWeight)", f32::from_bits(bits)),
     };
-    format!("material=mix(material,{result},{weight});")
+    format!("material=mixInk(material,{result},{weight});")
 }
 
 impl<'a> Library<'a> {

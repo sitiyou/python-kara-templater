@@ -294,8 +294,8 @@ pub(super) fn glow_mix(
     origin: f64,
     sigma: f64,
 ) -> Option<Draw> {
-    let alphas =
-        [before, after].map(|brush| brush.opacity * (1. - f64::from(brush.color & 255) / 255.));
+    let alphas = [before, after]
+        .map(|brush| brush.opacity * crate::records::color_opacity(brush.color));
     let opacity = alphas[0].max(alphas[1]);
     if opacity <= 0. {
         return None;
@@ -323,20 +323,36 @@ pub(super) fn glow_mix(
     Some(draw)
 }
 
-pub(super) fn feathered(
+pub(super) fn feather(
+    draw: &mut Draw,
     width: f64,
     before: Brush,
     before_gradient: Option<crate::gradient::Gradient>,
     front_color: Option<u32>,
-) -> crate::portable_scene::Sweep {
-    crate::portable_scene::Sweep {
+) -> Result<(), &'static str> {
+    if [before.opacity, draw.opacity]
+        .iter()
+        .any(|opacity| !(0. ..=1.).contains(opacity))
+    {
+        return Err("invalid wipe opacity");
+    }
+    let opacity = before.opacity.max(draw.opacity);
+    if opacity == 0. {
+        return Ok(());
+    }
+    draw.sweep = Some(crate::portable_scene::Sweep {
         width,
         edge: None,
         before_color: before.color,
         before_outline_color: before.outline_color,
         before_gradient,
         front_color,
-    }
+        before_opacity: before.opacity / opacity,
+        after_opacity: draw.opacity / opacity,
+    });
+    // Retain enough layer opacity to draw either endpoint in the feather.
+    draw.opacity = opacity;
+    Ok(())
 }
 
 impl Wipe {
@@ -662,10 +678,10 @@ impl Wipe {
                         wipe.clip(waiting, (slope != 0.).then_some([slope, pivot_y]))
                             .into(),
                     );
-                    if !waiting && width > 0. && before.opacity > 0. {
+                    if !waiting && width > 0. {
                         let front_color =
                             self.front_color.filter(|_| role.scanline && before.filled);
-                        draw.sweep = Some(feathered(width, before, paint(true).1, front_color));
+                        feather(&mut draw, width, before, paint(true).1, front_color)?;
                     }
                     if let Some(at) = line.underpaint(cell).filter(|&t| waiting && t < display[1]) {
                         if at > display[0] {

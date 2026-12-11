@@ -60,6 +60,11 @@ class Brush:
         return out
 
 
+def _gradient_color(color: Color) -> list[int]:
+    rgb = [color.r, color.g, color.b]
+    return rgb if color.a == 255 else [*rgb, color.a]
+
+
 @dataclass(frozen=True, slots=True)
 class Gradient:
     """Normalized [0, 1] multi-stop linear gradient for lyric Tracks."""
@@ -80,7 +85,7 @@ class Gradient:
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust Track gradient wire format."""
         return {
-            "colors": [[c.r, c.g, c.b] for _, c in self.stops],
+            "colors": [_gradient_color(c) for _, c in self.stops],
             "positions": [pos for pos, _ in self.stops],
             "axis": "x" if self.axis == "horizontal" else "y",
             "channel": self.target,
@@ -113,9 +118,9 @@ class DrawGradient:
             "space": self.space,
         }
         if self.fill:
-            out["fill"] = [[pos, [c.r, c.g, c.b]] for pos, c in self.fill]
+            out["fill"] = [[pos, _gradient_color(c)] for pos, c in self.fill]
         if self.outline:
-            out["outline"] = [[pos, [c.r, c.g, c.b]] for pos, c in self.outline]
+            out["outline"] = [[pos, _gradient_color(c)] for pos, c in self.outline]
         return out
 
 
@@ -165,7 +170,7 @@ class PaintInput:
         """Serialize to the native Rust material::NamedInput wire format."""
         encoded: float | list[float]
         if isinstance(self.value, Color):
-            encoded = self.value.to_rgb_f32()
+            encoded = _material_rgb(self.value)
         elif isinstance(self.value, tuple):
             encoded = [float(x) for x in self.value]
         else:
@@ -179,11 +184,17 @@ class PaintInput:
 MaterialArg = float | Color | Sequence[float] | PaintInput
 
 
+def _material_rgb(color: Color) -> list[float]:
+    if color.a != 255:
+        raise ValueError("WGSL Color arguments require opaque RGB. Pass opacity as a separate float.")
+    return color.to_rgb_f32()
+
+
 def _encode_material_arg(arg: MaterialArg) -> object:
     if isinstance(arg, PaintInput):
         return arg.to_portable()
     if isinstance(arg, Color):
-        return arg.to_rgb_f32()
+        return _material_rgb(arg)
     if isinstance(arg, Sequence) and not isinstance(arg, (str, bytes)):
         return [float(x) for x in arg]
     return float(arg)

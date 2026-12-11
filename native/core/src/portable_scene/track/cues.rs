@@ -129,13 +129,14 @@ pub(super) fn append(
             input[9] = plan.feather;
             let wipe = WipePath::new(&input, 0)?;
             for (waiting, brush) in [(true, before), (false, after)] {
-                if brush.opacity == 0. {
+                let feathered = !waiting && plan.feather > 0.;
+                if brush.opacity == 0. && (!feathered || before.opacity == 0.) {
                     continue;
                 }
                 let mut draw = draw_at(brush);
                 draw.clip = Some(wipe.clip(waiting, None).into());
-                if !waiting && plan.feather > 0. && before.opacity > 0. {
-                    draw.sweep = Some(super::wipe::feathered(plan.feather, before, None, None));
+                if feathered {
+                    super::wipe::feather(&mut draw, plan.feather, before, None, None)?;
                 }
                 draws.push(draw);
             }
