@@ -103,6 +103,12 @@ Python 的 `Track` 省略 `transitions` 时会在显示边界直接切换。传�
 | `wave_in` | `scatter_out` | 错开上浮的波浪入场；确定性径向散开退场 |
 | `stretch_in` | `stretch_out` | 字符横向拉伸并附带五层淡出描边残影 |
 | `glow_in` | `glow_out` | 同步辉光配水平残影与清晰正文层 |
+| `write` | `unwrite` | 沿每个字形的轮廓描线再填色，退场时从末字开始逆放 |
+
+使用 `TransitionPreset(enter="write", exit="unwrite", enter_duration=0.8, exit_duration=0.8)`
+在开唱前描出歌词，唱完后擦除。`stagger` 控制字形间的错峰幅度。注音默认跟随对应正文。
+用 `enter_unit="character"` 或 `exit_unit="character"` 可以让注音独立错峰。
+描线的顺序由当前字体或歌词符号的轮廓决定。
 
 ## 计时装饰与粒子
 

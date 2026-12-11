@@ -67,6 +67,9 @@ begin rotating and shrinking when their lyric unit finishes, even within a line.
 The same timing applies to `exit_by_line` overrides. Use `exit="fade"` to fade out
 the whole line during its exit window.
 
+`enter="write"` traces each glyph's contours before revealing its paint.
+`exit="unwrite"` reverses the animation, starting with the last glyph.
+
 ```python
 TransitionPreset(
     enter: TransitionKind | PhaseMotion = 'fade',
@@ -130,7 +133,7 @@ def four_way_in() -> 'PhaseMotion'
 ## `TransitionKind`
 
 ```python
-TransitionKind = Literal['none', 'fade', 'rise', 'slide_in', 'slide_out', 'wave_in', 'tracking_in', 'stretch_in', 'stretch_out', 'glow_in', 'glow_out', 'utopia', 'char_fade', 'char_drip', 'tilt_pop', 'spin_flip', 'scatter_out', 'converge_out', 'sparkle', 'assemble_in', 'dissolve_out', 'ripple', 'note', 'petal', 'snow', 'snow_solid']
+TransitionKind = Literal['none', 'fade', 'rise', 'slide_in', 'slide_out', 'wave_in', 'tracking_in', 'stretch_in', 'stretch_out', 'glow_in', 'glow_out', 'write', 'unwrite', 'utopia', 'char_fade', 'char_drip', 'tilt_pop', 'spin_flip', 'scatter_out', 'converge_out', 'sparkle', 'assemble_in', 'dissolve_out', 'ripple', 'note', 'petal', 'snow', 'snow_solid']
 ```
 
 ## `TransitionUnit`

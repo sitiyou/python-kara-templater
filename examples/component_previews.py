@@ -1237,6 +1237,12 @@ def build(effect: str) -> Scene:
             size=58,
             bold=True,
         )
+        if effect in {"entry-write", "exit-unwrite"}:
+            base = replace(
+                base,
+                source=(sample_line(("星|ほし", 0.55), ("の", 0.35), ("声|こえ", 1.1)),),
+                size=72,
+            )
     else:
         base = replace(
             sample_track(
@@ -1397,6 +1403,7 @@ def build(effect: str) -> Scene:
                 "fade": (0.1, 0.85),
                 "note": (0.1, 1.5),
                 "petal": (0.1, 1.5),
+                "write": (0.12, 1.45),
             }.get(name, (0.1, 1.15))
             if name == "four-way-in":
                 base = replace(
@@ -1412,6 +1419,8 @@ def build(effect: str) -> Scene:
             scene.start, scene.end = 3.15, 3.95
             if name == "glow-out":
                 scene.end = 3.7
+            elif name == "unwrite":
+                scene.start, scene.end = 3.1, 4.4
             elif name == "none":
                 scene.start, scene.end = 3.6, 4
             elif name == "utopia":
@@ -1435,8 +1444,8 @@ def build(effect: str) -> Scene:
             transitions=TransitionPreset(
                 enter=kind if side == "entry" else "none",
                 exit=kind if side == "exit" else "none",
-                enter_duration=0.65,
-                exit_duration=0.65,
+                enter_duration=1.0 if name == "write" else 0.65,
+                exit_duration=1.0 if name == "unwrite" else 0.65,
             ),
         )
     elif cue:

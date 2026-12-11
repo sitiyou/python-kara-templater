@@ -24,6 +24,7 @@ from kara_templater import (
     LyricCue,
     LyricSegment,
     LyricSource,
+    LyricSpan,
     LyricUnit,
     MaterialClip,
     Motion,
@@ -38,6 +39,7 @@ from kara_templater import (
     ShaderPaint,
     SignalCue,
     StepWipeCue,
+    SwitchHighlight,
     TextCue,
     TextDraw,
     Track,
@@ -307,6 +309,50 @@ def test_default_scene_fps_renders_and_animates_in_vulkan(tmp_path: Path):
     frames = _render_frames(hook, fps=60, count=90)
     assert _diff_pixels(frames[45], ref) > 1000
     assert _diff_pixels(frames[20], frames[75]) > 1000
+
+
+@pytest.mark.parametrize("vertical", [False, True])
+def test_write_and_unwrite_trace_body_and_ruby_in_reverse_order(tmp_path: Path, vertical: bool):
+    source = LyricSource("title", 1.25, 2.25, "OO", (
+        LyricUnit(0, 1, (LyricSegment(1.25, 1.75, "o"),)),
+        LyricUnit(1, 2, (LyricSegment(1.75, 2.25, "o"),)),
+    ))
+    track = Track(
+        (source,), font="DejaVu Sans", size=86, ruby_size=36, rows=1, vertical=vertical,
+        anchor="center", preview=1, tail=1, border=0, ruby_border=0,
+        color=Color(255, 0, 0), highlight=SwitchHighlight(color=Color(0, 255, 0)),
+        transitions=TransitionPreset(enter="write", exit="unwrite", enter_duration=1,
+                                     exit_duration=1, stagger=0.5),
+    )
+    scene = Scene(width=W, height=H, fps=24, end=3.5).add(track)
+    hook = tmp_path / "writing.hook"
+    scene.export(hook)
+    frames = _render_frames(hook, count=84)
+    line = scene.measure(track, {"line": LyricSpan(source.id)})["line"]
+    cells = (*line.body, *line.ruby)
+    assert [cell.text for cell in cells] == ["O", "O", "o", "o"]
+
+    def ink(time, green=False):
+        frame = frames[round(time * 24)]
+        counts = []
+        for cell in cells:
+            assert cell.ink is not None
+            x, y, w, h = cell.ink.to_list()
+            pixels = (3 * (yy * W + xx) for yy in range(round(y), round(y + h))
+                      for xx in range(round(x), round(x + w)))
+            color, other = (1, 0) if green else (0, 1)
+            counts.append(sum(frame[i + color] > frame[i + other] + 70 for i in pixels))
+        return counts
+
+    early, traced = ink(0.375), ink(0.5)
+    assert [count > 0 for count in early] == [True, False, True, False]
+    assert traced[0] > early[0] and traced[2] > early[2]
+    full = ink(2.125, green=True)
+    assert all(count > 20 for count in full)
+    late = ink(3.125, green=True)
+    assert [count > 0 for count in late] == [True, False, True, False]
+    assert 0 < late[0] < full[0] and 0 < late[2] < full[2]
+    assert frames[81] == frames[0]
 
 
 def test_wgsl_shader_motion_and_paint_actually_render_and_move_in_vulkan(tmp_path: Path):

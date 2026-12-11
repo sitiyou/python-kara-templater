@@ -44,14 +44,14 @@ fn line_motion(kind: &str) -> bool {
 fn window(kind: &str, seconds: f64, entering: bool) -> Result<f64, &'static str> {
     let supported = match kind {
         "slide_in" | "tilt_pop" | "tracking_in" | "wave_in" | "stretch_in" | "glow_in"
-        | "assemble_in" => entering,
+        | "assemble_in" | "write" => entering,
         "slide_out" | "scatter_out" | "converge_out" | "stretch_out" | "glow_out"
-        | "dissolve_out" => !entering,
+        | "dissolve_out" | "unwrite" => !entering,
         "none" | "utopia" | "rise" | "fade" | "sparkle" | "ripple" | "note" | "petal" | "snow"
         | "snow_solid" => true,
         k => character(k),
     };
-    if !supported || seconds < 0. {
+    if !supported || !seconds.is_finite() || seconds < 0. {
         return Err("invalid karaoke transition kind or duration");
     }
     Ok(if kind == "none" || seconds == 0. {
@@ -64,7 +64,7 @@ fn window(kind: &str, seconds: f64, entering: bool) -> Result<f64, &'static str>
         }
     } else if character(kind) {
         0.60
-    } else if line_motion(kind) {
+    } else if line_motion(kind) || matches!(kind, "write" | "unwrite") {
         seconds
     } else {
         seconds.clamp(0.12, 3.)
@@ -209,7 +209,7 @@ impl Request {
         for (entering, (kind, total, individual)) in [(true, &self.entry), (false, &self.exit)] {
             let kind = kind.as_str();
             window(kind, *total, entering)?;
-            if kind == "none" || *total == 0. {
+            if matches!(kind, "none" | "write" | "unwrite") || *total == 0. {
                 continue;
             }
             if !individual && !entering && kind == "utopia" {

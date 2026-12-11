@@ -204,6 +204,19 @@ pub(crate) fn bounds(path: &[Contour]) -> [f64; 4] {
 }
 
 pub(super) fn grid(path: &[Contour], pad: f64, force_close: bool) -> Result<Vec<f64>> {
+    Ok(stroke_grid(path, pad, force_close, false)?.0)
+}
+
+pub(crate) fn writing_grid(path: &[Contour], pad: f64) -> Result<(Vec<f64>, f64)> {
+    stroke_grid(path, pad, false, true)
+}
+
+fn stroke_grid(
+    path: &[Contour],
+    pad: f64,
+    force_close: bool,
+    distances: bool,
+) -> Result<(Vec<f64>, f64)> {
     let [l, t, w, h] = bounds(path);
     let (x, y) = ((l - pad).floor(), (t - pad).floor());
     let (w, h) = ((l + w + pad).ceil() - x, (t + h + pad).ceil() - y);
@@ -220,11 +233,18 @@ pub(super) fn grid(path: &[Contour], pad: f64, force_close: bool) -> Result<Vec<
     data[..4].copy_from_slice(&[x, y, cols as f64, rows as f64]);
     let mut buckets = HashMap::<usize, Vec<usize>>::new();
     let mut words = 4 + 2 * count;
+    let mut length = 0.;
     for contour in path {
         for line in Flatten::contour(contour, 0.125, 4096, force_close)?.windows(2) {
             let (a, b) = (line[0], line[1]);
             let i = data.len();
-            data.extend([a.0, a.1, b.0 - a.0, b.1 - a.1]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            data.extend([a.0, a.1, dx, dy]);
+            if distances {
+                let step = dx.hypot(dy);
+                data.extend([length, step]);
+                length += step;
+            }
             let range = |a: f64, b: f64, start: f64, n: usize| {
                 let low = ((a.min(b) - pad - start) / 16.).floor();
                 let high = ((a.max(b) + pad - start) / 16.).floor() + 1.;
@@ -232,7 +252,7 @@ pub(super) fn grid(path: &[Contour], pad: f64, force_close: bool) -> Result<Vec<
             };
             let rx = range(a.0, b.0, x, cols);
             let ry = range(a.1, b.1, y, rows);
-            words += 4 + rx.len() * ry.len();
+            words += 4 + 2 * usize::from(distances) + rx.len() * ry.len();
             if words > CAPACITY {
                 return Err("stroke grid exceeds data texture capacity");
             }
@@ -251,7 +271,7 @@ pub(super) fn grid(path: &[Contour], pad: f64, force_close: bool) -> Result<Vec<
         data.extend(bucket.iter().map(|&v| v as f64));
     }
     out.extend(data);
-    Ok(out)
+    Ok((out, length))
 }
 
 fn compute(input: &[u8], op: u32, arg: f64, limit: u32) -> Result<Vec<f64>> {

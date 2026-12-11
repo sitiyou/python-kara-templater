@@ -104,6 +104,13 @@ A Python `Track` with no transitions cuts at its display boundaries. Adding `Tra
 | `wave_in` | `scatter_out` | Staggered upward wave; seeded radial scatter |
 | `stretch_in` | `stretch_out` | Horizontal glyph stretch with five fading outline echoes |
 | `glow_in` | `glow_out` | Synchronous glow with horizontal echoes and a sharp core layer |
+| `write` | `unwrite` | Trace glyph contours and fill them. Reverse the animation from the last glyph on exit. |
+
+Use `TransitionPreset(enter="write", exit="unwrite", enter_duration=0.8, exit_duration=0.8)`
+to draw and erase a line around its singing window. `stagger` controls overlap between glyphs.
+Ruby follows its body text by default. Use `enter_unit="character"` or
+`exit_unit="character"` to stagger ruby separately. The trace follows the contours
+stored in the font or lyric symbol, so its path depends on that outline.
 
 ## Timing decorations and particles
 

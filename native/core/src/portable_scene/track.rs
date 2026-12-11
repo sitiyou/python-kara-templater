@@ -13,6 +13,7 @@ mod replacement;
 mod scanline;
 pub(super) mod selection;
 mod wipe;
+mod writing;
 use super::shapes::{Source, Text};
 use super::{white, Draw, Error, Font, Shape};
 use crate::highlights::paint::{opaque, Glow, Paint, Rim};
@@ -643,6 +644,7 @@ impl Output {
         for link in &row_links {
             draws.extend(row_endpoints.transition(link)?);
         }
+        writing::Writing::prepare(&plan, [body, reading], fonts)?.apply(&mut draws);
         draws.extend(stars);
         draws.retain(|draw| draw.opacity > 0.);
         let mut materials = std::collections::BTreeMap::new();

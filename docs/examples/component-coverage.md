@@ -23,6 +23,7 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 | Close letter spacing | [`enter="tracking_in"`](../reference/motion.md#transitionpreset) |
 | Stretch in | [`enter="stretch_in"`](../reference/motion.md#transitionpreset) |
 | Glow in | [`enter="glow_in"`](../reference/motion.md#transitionpreset) |
+| Write | [`enter="write"`](../reference/motion.md#transitionpreset) |
 | Utopia | [`enter="utopia"`](../reference/motion.md#transitionpreset) |
 | Staggered fade-in | [`enter="char_fade"`](../reference/motion.md#transitionpreset) |
 | Character shear | [`enter="char_drip"`](../reference/motion.md#transitionpreset) |
@@ -46,6 +47,7 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 | Slide out | [`exit="slide_out"`](../reference/motion.md#transitionpreset) |
 | Stretch out | [`exit="stretch_out"`](../reference/motion.md#transitionpreset) |
 | Glow out | [`exit="glow_out"`](../reference/motion.md#transitionpreset) |
+| Unwrite | [`exit="unwrite"`](../reference/motion.md#transitionpreset) |
 | Utopia (exit after each sung unit) | [`exit="utopia"`](../reference/motion.md#transitionpreset) |
 | Staggered fade-out | [`exit="char_fade"`](../reference/motion.md#transitionpreset) |
 | Character shear | [`exit="char_drip"`](../reference/motion.md#transitionpreset) |

@@ -23,6 +23,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 字距收拢 | [`enter="tracking_in"`](../../reference/motion.md#transitionpreset) |
 | 拉伸入场 | [`enter="stretch_in"`](../../reference/motion.md#transitionpreset) |
 | 辉光入场 | [`enter="glow_in"`](../../reference/motion.md#transitionpreset) |
+| 逐字描线 | [`enter="write"`](../../reference/motion.md#transitionpreset) |
 | Utopia | [`enter="utopia"`](../../reference/motion.md#transitionpreset) |
 | 逐字淡入 | [`enter="char_fade"`](../../reference/motion.md#transitionpreset) |
 | 逐字倾斜 | [`enter="char_drip"`](../../reference/motion.md#transitionpreset) |
@@ -46,6 +47,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 滑出 | [`exit="slide_out"`](../../reference/motion.md#transitionpreset) |
 | 拉伸退场 | [`exit="stretch_out"`](../../reference/motion.md#transitionpreset) |
 | 辉光退场 | [`exit="glow_out"`](../../reference/motion.md#transitionpreset) |
+| 逆序擦除 | [`exit="unwrite"`](../../reference/motion.md#transitionpreset) |
 | Utopia（唱完即退） | [`exit="utopia"`](../../reference/motion.md#transitionpreset) |
 | 逐字淡出 | [`exit="char_fade"`](../../reference/motion.md#transitionpreset) |
 | 逐字倾斜 | [`exit="char_drip"`](../../reference/motion.md#transitionpreset) |

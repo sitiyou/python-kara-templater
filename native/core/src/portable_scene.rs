@@ -14,6 +14,7 @@ mod vector_shapes;
 mod transform;
 use shapes::{Coverage, Shape};
 mod track;
+mod writing;
 use super::{
     atlas::{Atlas, WIDTH as ATLAS_WIDTH},
     draws, hook_index, motion_shader, records::Table, shader,
@@ -1139,6 +1140,7 @@ fn compile(
             if p.program.source.trim().is_empty()
                 || p.program.source.contains("//!")
                 || p.program.functions.contains("//!")
+                || !p.border.is_finite()
                 || p.border < 0.
                 || !p.parameters.iter().all(|v| v.is_finite())
             {

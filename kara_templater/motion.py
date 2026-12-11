@@ -150,6 +150,8 @@ TransitionKind = Literal[
     "stretch_out",
     "glow_in",
     "glow_out",
+    "write",
+    "unwrite",
     "utopia",
     "char_fade",
     "char_drip",
@@ -226,6 +228,9 @@ class TransitionPreset:
     begin rotating and shrinking when their lyric unit finishes, even within a line.
     The same timing applies to `exit_by_line` overrides. Use `exit="fade"` to fade out
     the whole line during its exit window.
+
+    `enter="write"` traces each glyph's contours before revealing its paint.
+    `exit="unwrite"` reverses the animation, starting with the last glyph.
     """
 
     enter: TransitionKind | PhaseMotion = "fade"

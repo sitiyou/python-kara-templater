@@ -88,6 +88,17 @@ zh_details = "每个字在开唱前依次轻落并淡入归位。"
 still = 0.68
 
 [[component]]
+id = "entry-write"
+group = "entry"
+api = "enter=\"write\""
+reference = "motion#transitionpreset"
+title = "Write"
+zh = "逐字描线"
+details = "Traces the contours of each glyph, then reveals its fill and outline."
+zh_details = "依次沿字形轮廓描线，再显出填充和描边。"
+still = 0.56
+
+[[component]]
 id = "entry-char-fade"
 group = "entry"
 api = "enter=\"char_fade\""
@@ -180,6 +191,17 @@ title = "Utopia (exit after each sung unit)"
 zh = "Utopia（唱完即退）"
 details = "Each syllable exits right after it finishes singing instead of waiting for the whole line."
 zh_details = "每个音节唱完后立刻各自退场，无需等待整行唱完。"
+
+[[component]]
+id = "exit-unwrite"
+group = "exit"
+api = "exit=\"unwrite\""
+reference = "motion#transitionpreset"
+title = "Unwrite"
+zh = "逆序擦除"
+details = "Returns each glyph to its contour and retracts it, starting with the last glyph."
+zh_details = "从末字开始退回轮廓，再沿原路径收回。"
+still = 3.83
 
 [[component]]
 id = "exit-char-fade"

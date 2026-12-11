@@ -135,6 +135,7 @@ pub(crate) struct Schedule {
     zoom: bool,
     patterns: [Option<Pattern>; 2],
     underpaint: Option<super::ornament::Underpaint>,
+    writing_individual: [bool; 2],
     pub phases: Phases,
 }
 impl Preset {
@@ -166,6 +167,8 @@ impl Preset {
             Ok(match name {
                 "none" => "none",
                 "fade" => "fade",
+                "write" if entering => "write",
+                "unwrite" if !entering => "unwrite",
                 "rise" => "rise",
                 "slide_in" if entering => "slide_in",
                 "slide_out" if !entering => "slide_out",
@@ -305,8 +308,20 @@ impl Preset {
         .bindings()?;
         let mut schedule = Schedule {
             authored,
-            enter: if patterns[0].is_some() { entrance } else { 0. },
-            exit: if patterns[1].is_some() { departure } else { 0. },
+            enter: if patterns[0].is_some() || entry == "write" {
+                entrance
+            } else {
+                0.
+            },
+            exit: if patterns[1].is_some() || exit == "unwrite" {
+                departure
+            } else {
+                0.
+            },
+            writing_individual: [
+                self.entry_unit == Unit::Character,
+                self.exit_unit == Unit::Character,
+            ],
             patterns,
             phases: Phases {
                 entry: (entry, entrance),
@@ -357,6 +372,15 @@ impl Schedule {
         phases.entry.1 *= enter;
         phases.exit.1 *= exit;
         phases
+    }
+
+    pub(crate) fn writing(&self, timing: [f64; 2], display: [f64; 2]) -> [(f64, bool); 2] {
+        let phases = self.fitted_phases(timing, display);
+        std::array::from_fn(|side| {
+            let (kind, duration) = [phases.entry, phases.exit][side];
+            let active = kind == ["write", "unwrite"][side];
+            (if active { duration } else { 0. }, self.writing_individual[side])
+        })
     }
     pub fn fit(&self, timing: [f64; 2], display: [f64; 2]) -> [f64; 2] {
         crate::track_window::transition_fit(
