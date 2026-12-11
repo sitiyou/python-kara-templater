@@ -11,6 +11,41 @@ const RASTER_BUDGET: usize = 4_000_000;
 
 pub(super) type Bounds = [[f32; 2]; 2];
 
+pub(super) enum Shader {
+    Wave,
+    Swarm,
+    Ambient,
+    Vignette,
+    Wake,
+}
+
+impl Shader {
+    pub(super) fn program(self) -> GlslProgram {
+        const LIBRARY: &str = include_str!(concat!(env!("OUT_DIR"), "/stipple.glsl"));
+        macro_rules! particles {
+            ($entry:literal) => {
+                concat!(
+                    "vec4 col = kara_effect_stipple_",
+                    $entry,
+                    "(data, local, time); ",
+                    "coverage = col.a; ink = col.rgb / max(col.a, 1e-8);"
+                )
+            };
+        }
+        let source = match self {
+            Self::Wave => "coverage *= kara_effect_stipple_wave(data, local, time);",
+            Self::Swarm => particles!("swarm"),
+            Self::Ambient => particles!("ambient"),
+            Self::Vignette => particles!("vignette"),
+            Self::Wake => particles!("wake"),
+        };
+        GlslProgram {
+            source: source.into(),
+            functions: LIBRARY.into(),
+        }
+    }
+}
+
 pub(super) fn color_rgba(color: u32) -> [f32; 4] {
     let [r, g, b, t] = color.to_be_bytes();
     [
@@ -244,10 +279,7 @@ impl Grid {
                 kind: 0,
             }],
             paint: Some(ShaderPaint {
-                program: GlslProgram {
-                    source: shader.into(),
-                    functions: include_str!("../../shaders/stipple.glsl").into(),
-                },
+                program: shader.program(),
                 parameters: data.into(),
                 mask: mask.cloned(),
                 border: 0.,
@@ -260,7 +292,7 @@ pub(super) struct Paint<'a> {
     pub window: [f64; 2],
     pub transform: [f64; 6],
     pub motion: Option<Motion>,
-    pub shader: &'static str,
+    pub shader: Shader,
     pub data: Vec<f32>,
     pub offsets: [usize; 2],
     pub mask: Option<&'a path::ParticleShape>,

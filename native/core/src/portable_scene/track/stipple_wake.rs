@@ -8,7 +8,7 @@ use crate::{
     portable_scene::{
         Motion, identity,
         layers::Layer,
-        stipple::{Grid, Paint, Raster, SplitMix64, TIME_BINS, color_rgba},
+        stipple::{Grid, Paint, Raster, Shader, SplitMix64, TIME_BINS, color_rgba},
     },
 };
 use serde::Deserialize;
@@ -357,7 +357,7 @@ impl<'a> Emission<'a> {
             window: [first, stop],
             transform: identity(),
             motion,
-            shader: include_str!("../../../shaders/stipple_wake.glsl"),
+            shader: Shader::Wake,
             data,
             offsets: [9, 10],
             mask: wake.particle_shape.as_ref(),

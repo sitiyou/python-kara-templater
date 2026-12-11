@@ -52,7 +52,7 @@ impl Stroke {
         draw.paint = Some(ShaderPaint {
             program: GlslProgram {
                 source: include_str!("../../../shaders/contour_stroke.glsl").into(),
-                functions: String::new(),
+                functions: Default::default(),
             },
             parameters: self.grid.clone(),
             mask: None,

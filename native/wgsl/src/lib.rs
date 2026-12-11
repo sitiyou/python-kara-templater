@@ -2,23 +2,70 @@ mod offset;
 
 use naga::back::glsl::{Options, PipelineOptions, Version, Writer};
 use naga::valid::{Capabilities, ShaderStages, ValidationFlags, Validator};
-use naga::{ShaderStage, TypeInner};
+use naga::{ImageClass, ImageDimension, Module, ScalarKind, ShaderStage, TypeInner};
+use std::collections::BTreeMap;
 
 const FRAGMENT: &str = "kara_compile_fragment";
 const EFFECT: &str = "kara_compile_paint";
 const CONTEXT: &str = "KaraPaintContext";
 
-fn compile(source: &str, namespace: &str, entry: &str) -> Result<String, String> {
+#[derive(Clone, Copy)]
+enum Resources {
+    Arguments,
+    SceneTextures,
+}
+
+impl Resources {
+    fn validate(self, module: &Module) -> Result<(), String> {
+        if !module.overrides.is_empty() {
+            return Err("shader libraries may not declare overrides".into());
+        }
+        for (_, global) in module.global_variables.iter() {
+            if matches!(self, Self::Arguments) {
+                return Err(
+                    "effect modules receive resources and parameters through their arguments"
+                        .into(),
+                );
+            }
+            let binding = global.binding.as_ref().map(|b| (b.group, b.binding));
+            let ty = &module.types[global.ty].inner;
+            match (binding, ty) {
+                (
+                    Some((0, 0 | 1)),
+                    TypeInner::Image {
+                        dim: ImageDimension::D2,
+                        arrayed: false,
+                        class:
+                            ImageClass::Sampled {
+                                kind: ScalarKind::Float,
+                                multi: false,
+                            },
+                    },
+                )
+                | (Some((0, 2)), TypeInner::Sampler { comparison: false }) => {}
+                _ => {
+                    return Err(
+                        "renderer modules may only read the scene data and mask textures".into(),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn compile(
+    source: &str,
+    namespace: &str,
+    entry: &str,
+    resources: Resources,
+) -> Result<String, String> {
     let mut module =
         naga::front::wgsl::parse_str(source).map_err(|err| err.emit_to_string(source))?;
     if module.entry_points.len() != 1 || module.entry_points[0].name != FRAGMENT {
         return Err("effect modules may only declare ordinary functions".into());
     }
-    if !module.global_variables.is_empty() || !module.overrides.is_empty() {
-        return Err(
-            "effect modules receive resources and parameters through their arguments".into(),
-        );
-    }
+    resources.validate(&module)?;
     let effect = module
         .functions
         .iter()
@@ -60,7 +107,7 @@ fn compile(source: &str, namespace: &str, entry: &str) -> Result<String, String>
     }
 
     let mut generated = String::new();
-    Writer::new(
+    let reflection = Writer::new(
         &mut generated,
         &module,
         &info,
@@ -78,6 +125,30 @@ fn compile(source: &str, namespace: &str, entry: &str) -> Result<String, String>
     .and_then(|mut writer| writer.write())
     .map_err(|err| err.to_string())?;
 
+    // Link only the reflected scene resources. The host owns both sampler uniforms.
+    let textures = reflection
+        .texture_mapping
+        .iter()
+        .map(|(name, mapping)| {
+            let binding = module.global_variables[mapping.texture]
+                .binding
+                .as_ref()
+                .map(|b| (b.group, b.binding));
+            let sampler = mapping.sampler.map(|handle| {
+                module.global_variables[handle]
+                    .binding
+                    .as_ref()
+                    .map(|b| (b.group, b.binding))
+            });
+            let host = match (binding, sampler) {
+                (Some((0, 0)), None) => "KARADATA",
+                (Some((0, 1)), None | Some(Some((0, 2)))) => "KARAMASK",
+                _ => return Err("invalid renderer texture or sampler combination".to_owned()),
+            };
+            Ok((name.as_str(), host))
+        })
+        .collect::<Result<BTreeMap<_, _>, _>>()?;
+
     // The renderer owns the stage and framebuffer. Retain only the library
     // body from Naga's validated fragment entry and its ordinary functions.
     let body = generated
@@ -91,18 +162,31 @@ fn compile(source: &str, namespace: &str, entry: &str) -> Result<String, String>
     }
     let mut library = String::new();
     for line in body.lines() {
+        let uniform = line
+            .strip_prefix("uniform highp sampler2D ")
+            .or_else(|| line.strip_prefix("uniform sampler2D "))
+            .and_then(|name| name.strip_suffix(';'));
+        if uniform.is_some_and(|name| textures.contains_key(name)) {
+            continue;
+        }
         match line {
             "#version 300 es"
             | "precision highp float;"
             | "precision highp int;"
             | "layout(location = 0) out vec4 _fs2p_location0;" => continue,
-            _ if line.starts_with('#') || line.starts_with("layout(") => {
+            _ if line.starts_with('#')
+                || line.starts_with("layout(")
+                || line.starts_with("uniform ") =>
+            {
                 return Err(format!("unsupported GLSL stage declaration: {line}"));
             }
             _ => {}
         }
         library.push_str(line);
         library.push('\n');
+    }
+    for (name, binding) in textures {
+        library = replace_identifier(&library, name, binding);
     }
     // Naga's math compatibility helpers are local to each generated module.
     for helper in ["naga_modf", "naga_frexp"] {
@@ -111,10 +195,26 @@ fn compile(source: &str, namespace: &str, entry: &str) -> Result<String, String>
     Ok(library)
 }
 
-pub fn translate(source: &str, namespace: &str, entry: &str) -> Result<String, String> {
-    if namespace == "--offset-ir" {
-        return offset::instructions(source, entry);
+fn replace_identifier(source: &str, name: &str, replacement: &str) -> String {
+    let mut result = String::with_capacity(source.len());
+    let mut start = 0;
+    let ident = |c: char| c == '_' || c.is_ascii_alphanumeric();
+    for (index, _) in source.match_indices(name) {
+        let end = index + name.len();
+        if source[..index].chars().next_back().is_some_and(ident)
+            || source[end..].chars().next().is_some_and(ident)
+        {
+            continue;
+        }
+        result.push_str(&source[start..index]);
+        result.push_str(replacement);
+        start = end;
     }
+    result.push_str(&source[start..]);
+    result
+}
+
+fn validate_namespace(namespace: &str) -> Result<(), String> {
     if !namespace.starts_with("kara_effect_")
         || !namespace
             .bytes()
@@ -122,5 +222,57 @@ pub fn translate(source: &str, namespace: &str, entry: &str) -> Result<String, S
     {
         return Err("invalid shader namespace".into());
     }
-    compile(source, namespace, entry)
+    Ok(())
+}
+
+/// Compile a built-in fragment library with the renderer's read-only textures.
+pub fn translate_renderer(source: &str, namespace: &str, entry: &str) -> Result<String, String> {
+    validate_namespace(namespace)?;
+    compile(source, namespace, entry, Resources::SceneTextures)
+}
+
+pub fn translate(source: &str, namespace: &str, entry: &str) -> Result<String, String> {
+    if namespace == "--offset-ir" {
+        return offset::instructions(source, entry);
+    }
+    validate_namespace(namespace)?;
+    compile(source, namespace, entry, Resources::Arguments)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{translate, translate_renderer};
+
+    const SCENE_TEXTURES: &str = r#"
+@group(0) @binding(0) var records: texture_2d<f32>;
+@group(0) @binding(1) var atlas: texture_2d<f32>;
+@group(0) @binding(2) var atlas_sampler: sampler;
+fn paint() -> vec4f {
+    return textureLoad(records, vec2i(0), 0) + textureSampleLevel(atlas, atlas_sampler, vec2f(0.5), 0.0);
+}
+@fragment fn kara_compile_fragment() -> @location(0) vec4f {
+    return paint();
+}
+"#;
+
+    #[test]
+    fn builtin_scene_bindings_link_to_the_host_samplers() {
+        let glsl = translate_renderer(SCENE_TEXTURES, "kara_effect_test", "paint").unwrap();
+        assert!(glsl.contains("texelFetch(KARADATA,"));
+        assert!(glsl.contains("textureLod(KARAMASK,"));
+        assert!(!glsl.contains("uniform "));
+    }
+
+    #[test]
+    fn author_effects_use_arguments_for_resources() {
+        let error = translate(SCENE_TEXTURES, "kara_effect_test", "paint").unwrap_err();
+        assert!(error.contains("through their arguments"));
+    }
+
+    #[test]
+    fn builtin_scene_bindings_reject_unmapped_resources() {
+        let source = SCENE_TEXTURES.replace("@binding(1)", "@binding(4)");
+        let error = translate_renderer(&source, "kara_effect_test", "paint").unwrap_err();
+        assert!(error.contains("scene data and mask textures"));
+    }
 }

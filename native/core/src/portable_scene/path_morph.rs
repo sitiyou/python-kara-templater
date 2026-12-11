@@ -59,7 +59,7 @@ impl PathMorph {
         draw.paint = Some(ShaderPaint {
             program: GlslProgram {
                 source: include_str!("../../shaders/path_morph.glsl").into(),
-                functions: String::new(),
+                functions: Default::default(),
             },
             parameters: geom.data.into(),
             mask: None,

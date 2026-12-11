@@ -1,7 +1,7 @@
 //! Persistent stipple silhouettes on the scene timeline.
 use super::{
     Draw, Error, identity,
-    stipple::{Bounds, Grid, Paint, Raster, SplitMix64, TIME_BINS, color_rgba, sort_in_bands},
+    stipple::{Bounds, Grid, Paint, Raster, Shader, SplitMix64, TIME_BINS, color_rgba, sort_in_bands},
 };
 use crate::path;
 use serde::Deserialize;
@@ -293,7 +293,7 @@ impl Stage<'_> {
             window: self.window,
             transform: self.vignette.transform,
             motion: None,
-            shader: include_str!("../../shaders/stipple_ambient.glsl"),
+            shader: Shader::Ambient,
             data,
             offsets: [14, 15],
             mask: self.mask,
@@ -397,7 +397,7 @@ impl Stage<'_> {
             window,
             transform: self.vignette.transform,
             motion: None,
-            shader: include_str!("../../shaders/stipple_vignette.glsl"),
+            shader: Shader::Vignette,
             data,
             offsets: [20, 21],
             mask: self.mask,

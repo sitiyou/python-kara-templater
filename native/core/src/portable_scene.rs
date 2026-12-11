@@ -176,7 +176,7 @@ struct Draw {
 struct GlslProgram {
     source: String,
     #[serde(default)]
-    functions: String,
+    functions: Cow<'static, str>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -502,7 +502,7 @@ struct OffsetBounds {
 
 struct Programs<'a> {
     modules: &'a BTreeMap<String, MotionProgram>,
-    functions: Vec<String>,
+    functions: Vec<Cow<'static, str>>,
     cases: Vec<String>,
     ids: HashMap<(String, u32), u32>,
     offsets: HashMap<String, OffsetBounds>,
@@ -513,6 +513,14 @@ fn glyph_args(effect: &str) -> Result<usize> {
 }
 
 impl Programs<'_> {
+    fn add_functions(&mut self, functions: Cow<'static, str>) {
+        if !functions.is_empty() && !self.functions.iter().any(|linked| {
+            std::ptr::eq::<str>(linked.as_ref(), functions.as_ref()) || *linked == functions
+        }) {
+            self.functions.push(functions);
+        }
+    }
+
     fn id(&mut self, name: &str, options: u32) -> std::result::Result<u32, Error> {
         let key = (name.to_owned(), options);
         if let Some(&id) = self.ids.get(&key) {
@@ -531,17 +539,13 @@ impl Programs<'_> {
                     {
                         return Err("invalid custom motion program".into());
                     }
-                    if !functions.is_empty() && !self.functions.contains(functions) {
-                        self.functions.push(functions.clone());
-                    }
+                    self.add_functions(functions.clone().into());
                     source.clone()
                 }
                 MotionProgram::Wgsl { wgsl, entry, arity } => {
                     let (functions, body) =
                         compile_wgsl_motion(wgsl, entry, *arity).map_err(Error::Message)?;
-                    if !functions.is_empty() && !self.functions.contains(&functions) {
-                        self.functions.push(functions);
-                    }
+                    self.add_functions(functions.into());
                     body
                 }
             }
@@ -1156,10 +1160,7 @@ fn compile(
             {
                 return Err("invalid shader paint".into());
             }
-            if !p.program.functions.is_empty() && !programs.functions.contains(&p.program.functions)
-            {
-                programs.functions.push(p.program.functions.clone());
-            }
+            programs.add_functions(p.program.functions.clone());
             let next = paint_cases.len();
             Some(*paint_cases.entry(&p.program.source).or_insert(next))
         } else {

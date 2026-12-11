@@ -2,11 +2,11 @@
 use super::morph::{Glyph, Row};
 use super::{Brush, Draw, Error};
 use crate::portable_scene::stipple::{
-    DOT_INDEX_BITS, Grid, Paint, Raster, SplitMix64, TIME_BINS, color_rgba, sort_in_bands,
+    DOT_INDEX_BITS, Grid, Paint, Raster, Shader, SplitMix64, TIME_BINS, color_rgba, sort_in_bands,
 };
 use crate::{
     path,
-    portable_scene::{GlslProgram, ShaderPaint, Shape},
+    portable_scene::{ShaderPaint, Shape},
 };
 use std::collections::HashMap;
 
@@ -194,10 +194,7 @@ fn wave_draw(
         materials: Vec::new(),
         planes: Vec::new(),
         paint: Some(ShaderPaint {
-            program: GlslProgram {
-                source: include_str!("../../../shaders/stipple_wave.glsl").into(),
-                functions: String::new(),
-            },
+            program: Shader::Wave.program(),
             parameters: params.into(),
             mask: None,
             border: 0.,
@@ -405,7 +402,7 @@ pub(super) fn transition(
     data.extend(palette.iter().flatten().copied());
     draws.push(grid.draw(Paint {
         window, transform: crate::portable_scene::identity(), motion: None,
-        shader: include_str!("../../../shaders/stipple_swarm.glsl"), data,
+        shader: Shader::Swarm, data,
         offsets: [18, 19], mask: particle_shape.as_ref(),
     })?);
     Ok(draws)
