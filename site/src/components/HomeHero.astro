@@ -1,7 +1,7 @@
 ---
 import LivePreview from "./LivePreview.astro";
-import {localizeDemo, previewUrl, recipes, url} from "../lib/gallery";
-import {detectLocale, getUi} from "../lib/i18n";
+import {localizeDemo, recipes, url} from "../lib/gallery";
+import {assetUrl, detectLocale, getUi} from "../lib/i18n";
 
 const locale = detectLocale(Astro.locals.starlightRoute.locale);
 const ui = getUi(locale);
@@ -80,7 +80,7 @@ if (!initial) throw new Error("The homepage needs a gallery combination");
 							style={`--tab-accent:${demo.accent}`}
 							aria-pressed={index === 0 ? "true" : "false"}
 							title={demo.title}
-							data-switch-resources={previewUrl(demo)}
+							data-switch-resources={assetUrl(demo.scene)}
 							data-switch-still={demo.still}
 							data-switch-width={demo.width}
 							data-switch-height={demo.height}

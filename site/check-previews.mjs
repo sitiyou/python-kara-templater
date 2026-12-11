@@ -1,33 +1,60 @@
-// Exercise the packaged compiler and fonts directly from the published static tree.
+// Exercise the packaged compiler, fonts and loop timing from the published site.
+import assert from "node:assert/strict";
 import {globSync, readFileSync} from "node:fs";
 import {dirname, resolve} from "node:path";
-import {fileURLToPath, pathToFileURL} from "node:url";
+import {fileURLToPath} from "node:url";
+import {gunzipSync} from "node:zlib";
+import {loopFrame} from "./src/lib/preview-renderer.js";
+import {loadCore} from "../native/core/wrapper.mjs";
 
-const dist = fileURLToPath(new URL("../build/docs-site/dist/", import.meta.url));
-const {loadCore} = await import(pathToFileURL(resolve(dist, "runtime/wrapper.mjs")));
-const core = await loadCore(readFileSync(resolve(dist, "runtime/kara_core.wasm")));
-const scenes = globSync("**/scene.json", {cwd: dist});
-if (!scenes.length) throw new Error("Missing interactive examples");
-for (const file of scenes) {
-  const {scene, runtime, fonts} = JSON.parse(readFileSync(resolve(dist, file), "utf8"));
-  const faces = [];
-  try {
-    for (const font of fonts) {
-      faces.push(new core.FontFace(readFileSync(resolve(dist, dirname(file), runtime, "fonts", font))));
-    }
+const build = fileURLToPath(new URL("../build/docs-site/", import.meta.url));
+const dist = resolve(build, "dist");
+const gallery = JSON.parse(readFileSync(resolve(build, "gallery.json"), "utf8"));
+const {cards} = JSON.parse(readFileSync(resolve(build, "components.json"), "utf8"));
+const entries = [...gallery, ...Object.values(cards)];
+const scenes = [...new Set(entries.map(entry => entry.scene))].sort();
+assert.deepEqual(globSync("scenes/*.json", {cwd: dist}).sort(), scenes);
+const fontCache = new Map();
+const first = JSON.parse(readFileSync(resolve(dist, scenes[0]), "utf8"));
+const wasmPath = resolve(dist, dirname(scenes[0]), first.runtime, first.wasm);
+const core = await loadCore(gunzipSync(readFileSync(wasmPath)));
+
+try {
+  for (const file of scenes) {
+    const {scene, runtime, fonts, wasm} = JSON.parse(readFileSync(resolve(dist, file), "utf8"));
+    assert.equal(resolve(dist, dirname(file), runtime, wasm), wasmPath);
+    const faces = fonts.map(font => {
+      const path = resolve(dist, dirname(file), runtime, "fonts", font);
+      if (!fontCache.has(path)) {
+        fontCache.set(path, new core.FontFace(readFileSync(path)));
+      }
+      return fontCache.get(path);
+    });
     const packed = core.sceneResources(scene, faces);
     const header = new DataView(packed.buffer, packed.byteOffset, packed.byteLength);
     const metaLength = header.getUint32(0, true);
     const shaderLength = header.getUint32(4, true);
     const maskLength = header.getUint32(8, true);
     const meta = JSON.parse(new TextDecoder().decode(packed.subarray(12, 12 + metaLength)));
+    assert.equal((12 + metaLength + shaderLength + maskLength) % 4, 0, file);
     const tableLength = meta.KARADATA[0] * meta.KARADATA[1] * 16;
     if (!shaderLength || maskLength !== meta.KARAMASK[0] * meta.KARAMASK[1] ||
         packed.length !== 12 + metaLength + shaderLength + maskLength + tableLength) {
       throw new Error(file + ": incomplete WebGL resources");
     }
-  } finally {
-    for (const face of faces) face.close();
+    assert.equal(meta.time.start, scene.start, file);
+    assert.equal(meta.time.end, scene.end, file);
   }
+} finally {
+  for (const face of fontCache.values()) face.close();
 }
-console.log(`Compiled ${scenes.length} static examples with the published Wasm bundle`);
+
+const exit = cards["exit-slide-out"];
+const {scene} = JSON.parse(readFileSync(resolve(dist, exit.scene), "utf8"));
+const clip = {fps: 60, duration: scene.end - scene.start, continuous: true};
+const sampleCount = Math.ceil(clip.duration * 30 - 1e-9);
+assert.equal(loopFrame(clip, exit.hold - 0.001, exit.hold, 30), 0);
+assert.equal(loopFrame(clip, exit.hold + 0.205, exit.hold, 30), 12);
+assert.equal(loopFrame(clip, exit.hold + sampleCount / 30 + 0.05, exit.hold, 30), (sampleCount - 1) * 2);
+assert.equal(loopFrame(clip, 2 * exit.hold + sampleCount / 30 + 0.001, exit.hold, 30), 0);
+console.log(`Compiled ${scenes.length} published scenes for ${entries.length} previews with ${fontCache.size} shared fonts`);

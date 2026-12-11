@@ -2,23 +2,27 @@
 import {getUi, type Locale} from "../lib/i18n";
 
 interface Props {
-	folder: string;
+	scene: string;
+	still: number;
+	hold?: number;
+	width?: number;
+	height?: number;
 	title: string;
 	locale: Locale;
 	animated?: boolean;
 }
 
-const {folder, title, locale, animated = true} = Astro.props;
-const {playCard, pauseCard} = getUi(locale).preview;
+const {scene, title, locale, still, hold = 0, width, height, animated = true} = Astro.props;
+const {playCard, pauseCard, unavailable, noscript} = getUi(locale).preview;
 const play = playCard.replace("{title}", title);
 const pause = pauseCard.replace("{title}", title);
 ---
 
-<div class="card-preview">
-	<img src={`${folder}card.jpg`} alt="" loading="lazy" decoding="async" />
+<div class="card-preview" data-scene={scene} data-still={still} data-hold={hold} data-width={width} data-height={height}>
+	<span class="card-status" role="status" hidden>{unavailable}</span>
+	<noscript><span class="card-status">{noscript}</span></noscript>
 	{animated && (
 		<>
-			<video data-src={`${folder}card.mp4`} preload="none" muted loop playsinline aria-hidden="true"></video>
 			<button class="preview-play card-play" type="button" data-play={play} data-pause={pause} aria-label={play} title={play} hidden>
 				<span class="icon-play" aria-hidden="true">▶</span>
 				<span class="icon-pause" aria-hidden="true">Ⅱ</span>

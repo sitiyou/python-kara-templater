@@ -1,6 +1,6 @@
 ---
-import {localizeDemo, previewUrl, recipes, url} from "../lib/gallery";
-import type {Locale} from "../lib/i18n";
+import {localizeDemo, recipes, url} from "../lib/gallery";
+import {assetUrl, type Locale} from "../lib/i18n";
 import CardPreview from "./CardPreview.astro";
 import PreviewGrid from "./PreviewGrid.astro";
 
@@ -16,7 +16,7 @@ const localized = recipes.map((demo) => localizeDemo(demo, locale));
 	<div class="gallery-grid">
 		{localized.map((demo) => (
 			<article class="gallery-card" style={`--sample-accent:${demo.accent}`}>
-				<CardPreview folder={previewUrl(demo)} title={demo.title} locale={locale} />
+				<CardPreview scene={assetUrl(demo.scene)} still={demo.still} title={demo.title} locale={locale} />
 				<div class="gallery-caption">
 					<h2><a href={url(`gallery/${demo.id}/`, locale)}>{demo.title}</a></h2>
 					<p>{demo.summary}</p>

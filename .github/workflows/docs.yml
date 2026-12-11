@@ -35,7 +35,7 @@ jobs:
           rustup default 1.87.0
           rustup target add wasm32-unknown-unknown
           sudo apt-get update
-          sudo apt-get install -y ffmpeg mesa-vulkan-drivers fonts-dejavu-core fonts-noto-cjk
+          sudo apt-get install -y fonts-dejavu-core fonts-noto-cjk
           mkdir -p "$HOME/.local/share/fonts"
           curl -fsSL --retry 3 https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf -o "$HOME/.local/share/fonts/ZenMaruGothic-Black.ttf"
           fc-cache "$HOME/.local/share/fonts"

@@ -4,6 +4,7 @@ import json
 import os
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote, urljoin, urlsplit
 
 from tools.build_docs_site import BUILD, DOCS, document_path
@@ -16,6 +17,7 @@ class Page(HTMLParser):
         super().__init__()
         self.ids: set[str] = set()
         self.links: set[str] = set()
+        self.card_scenes: list[str] = []
         self.has_body = False
         self.has_native_select = False
         self.markdown_depth = 0
@@ -31,6 +33,9 @@ class Page(HTMLParser):
                 self.markdown_depth += 1
         if self.markdown_depth and tag in BODY_BLOCKS:
             self.body_depth += 1
+        attributes = dict(attrs)
+        if scene := attributes.get("data-scene"):
+            self.card_scenes.append(scene)
         for name, value in attrs:
             if not value:
                 continue
@@ -39,7 +44,7 @@ class Page(HTMLParser):
             if (
                 (tag in {"a", "link"} and name == "href")
                 or name == "src"
-                or (tag == "video" and name == "data-src")
+                or name in {"data-scene", "data-resources", "data-switch-resources"}
             ):
                 self.links.add(value)
 
@@ -103,14 +108,18 @@ def check_links(dist: Path, prefix: str) -> tuple[int, list[str]]:
     return len(pages), errors
 
 
-def check_card(folder: Path, *, animated: bool = True) -> None:
-    if animated:
-        with (folder / "card.mp4").open("rb") as video:
-            if video.read(8)[4:] != b"ftyp":
-                raise ValueError(f"{folder.name}: invalid MP4 preview")
-    with (folder / "card.jpg").open("rb") as poster:
-        if poster.read(2) != b"\xff\xd8":
-            raise ValueError(f"{folder.name}: invalid JPEG poster")
+def check_scene(dist: Path, entry: dict[str, Any]) -> None:
+    path = dist / entry["scene"]
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    runtime = (path.parent / manifest["runtime"]).resolve()
+    if not runtime.is_relative_to(dist) or not (runtime / manifest["wasm"]).is_file():
+        raise ValueError(f"{entry['id']}: missing static Wasm compiler")
+    scene = manifest["scene"]
+    if not scene["draws"] or not 0 <= entry["still"] < scene["end"] - scene["start"]:
+        raise ValueError(f"{entry['id']}: missing draws or invalid still time")
+    for name in manifest["fonts"]:
+        if not (runtime / "fonts" / name).is_file():
+            raise ValueError(f"{entry['id']}: missing font {name}")
 
 
 def check_previews(dist: Path, prefix: str) -> int:
@@ -129,6 +138,9 @@ def check_previews(dist: Path, prefix: str) -> int:
             for href in page.links
             if href.startswith(gallery_path) and href != gallery_path
         }
+        expected = [f"{prefix}/{entry['scene']}" for entry in entries if entry["id"] in recipes]
+        if page.card_scenes != expected:
+            raise ValueError(f"{gallery_path}: wrong card scenes")
         if listed != recipes:
             raise ValueError(f"{gallery_path}: wrong combinations: {listed ^ recipes}")
     for entry in entries:
@@ -140,7 +152,7 @@ def check_previews(dist: Path, prefix: str) -> int:
                     f"{slug}: expected at least two distinct component cards"
                 )
         folder = dist / "previews" / slug
-        check_card(folder)
+        check_scene(dist, entry)
         source = folder / entry["source"]
         if source.read_text(encoding="utf-8") != entry["code"]:
             raise ValueError(f"{slug}: downloadable script differs from displayed code")
@@ -148,22 +160,12 @@ def check_previews(dist: Path, prefix: str) -> int:
             raise ValueError(f"{slug}: missing English example page")
         if not (dist / "zh-cn" / "gallery" / slug / "index.html").is_file():
             raise ValueError(f"{slug}: missing Chinese example page")
-        manifest = json.loads((folder / "scene.json").read_text())
-        runtime = (folder / manifest["runtime"]).resolve()
-        if (
-            not runtime.is_relative_to(dist)
-            or not (runtime / "kara_core.wasm").is_file()
-        ):
-            raise ValueError(f"{slug}: missing static Wasm compiler")
-        if not manifest["scene"]["draws"] or not entry.get("zh-cn", {}).get("title"):
-            raise ValueError(f"{slug}: missing scene or translation")
-        for name in manifest["fonts"]:
-            if not (runtime / "fonts" / name).is_file():
-                raise ValueError(f"{slug}: missing font {name}")
+        if not entry.get("zh-cn", {}).get("title"):
+            raise ValueError(f"{slug}: missing translation")
     return len(entries)
 
 
-def check_components(dist: Path) -> int:
+def check_components(dist: Path, prefix: str) -> int:
     catalog = json.loads((BUILD / "components.json").read_text(encoding="utf-8"))
     entries = catalog["cards"].values()
     if not entries:
@@ -173,11 +175,10 @@ def check_components(dist: Path) -> int:
         for entry in entries:
             if entry["id"] not in page.ids:
                 raise ValueError(f"{locale / 'components'}: missing #{entry['id']}")
+        if sorted(page.card_scenes) != sorted(f"{prefix}/{entry['scene']}" for entry in entries):
+            raise ValueError(f"{locale / 'components'}: wrong card scenes")
     for entry in entries:
-        check_card(
-            (dist / entry["poster"]).parent,
-            animated="video" in entry,
-        )
+        check_scene(dist, entry)
     return len(entries)
 
 
@@ -187,7 +188,9 @@ def main() -> None:
     dist = BUILD / "dist"
     pages, errors = check_links(dist, prefix)
     previews = check_previews(dist, prefix)
-    components = check_components(dist)
+    components = check_components(dist, prefix)
+    if any(dist.glob("**/card*.mp4")) or any(dist.glob("**/card*.jpg")):
+        errors.append("Unexpected pre-rendered card media")
     if errors:
         raise SystemExit("\n".join(errors))
     print(

@@ -91,7 +91,7 @@ README、指南、API 参考和示例都以当前检出的代码为准。接口�
 
 ## 本地构建与预览
 
-安装[开发工具](setup.md)、Node.js 22.23.4 或更新版本、DejaVu Sans、Noto Sans CJK JP、Noto Serif CJK JP，以及支持 libplacebo、libx264 和 Vulkan 的 FFmpeg。构建棒棒糖预览还需要安装[持续集成使用的 Zen Maru Gothic Black](https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf)。
+安装[开发工具](setup.md)、Node.js 22.23.4 或更新版本、DejaVu Sans、Noto Sans CJK JP 和 Noto Serif CJK JP。构建棒棒糖预览还需要安装[持续集成使用的 Zen Maru Gothic Black](https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf)。
 
 ```sh
 uv run --no-sync python -m tools.check_docs
@@ -103,7 +103,7 @@ node site/check-previews.mjs
 npm --prefix site run preview
 ```
 
-产物 `build/docs-site/dist/` 是静态目录，本地提供该目录即可检查发布效果。编辑 Astro 和 CSS 时可以使用开发服务器；修改指南和示例场景后重启以重新生成内容。
+产物 `build/docs-site/dist/` 是静态目录，本地提供该目录即可检查发布效果。浏览器通过共享的 Wasm Worker 编译进入视口的示例。预览按屏幕像素密度绘制，倍率最高取 2×。详情播放器至少保留场景尺寸。卡片共用透明的 WebGL 2 绘制层，帧率下降时最低降至 1×。构建程序按源字体的字面生成子集，仅保留示例使用的字符。中英文页面、卡片、详情播放器和组件弹窗共用这些场景和字体地址。编辑 Astro 和 CSS 时可以使用开发服务器；修改指南和示例场景后重启以重新生成内容。
 
 ## 选择预览放在哪里
 
@@ -112,11 +112,11 @@ npm --prefix site run preview
 
 ## 向画廊添加效果组合
 
-在 [component_previews.py](../../../examples/component_previews.py) 中添加场景工厂并登记到画廊。在 [gallery.toml](../../../docs/examples/gallery.toml) 填写 ID、组件 ID、封面时刻、关联指南和双语说明。构建程序生成下载脚本、Hook 渲染的卡片、便携场景和字体子集。请在双语页面检查代码并拖动进度条核对。
+在 [component_previews.py](../../../examples/component_previews.py) 中添加场景工厂并登记到画廊。在 [gallery.toml](../../../docs/examples/gallery.toml) 填写 ID、组件 ID、静止画面时刻、关联指南和双语说明。构建程序生成下载脚本，以及卡片和详情播放器共用的便携场景。请在双语页面检查代码并拖动进度条核对。
 
 ## 添加组件
 
-在 [components.toml](../../../docs/examples/components.toml) 添加双语条目，并在示例脚本中实现同一 ID。对照变体沿用相同的文字和计时。用组件场景的 `start` 和 `end` 框住目标动作。卡片视频会在首帧和末帧各停留约四分之一秒。目录中的可选字段 `still` 按场景的绝对秒数选取封面。发布前检查静态封面与循环动画是否一致。见[组件预览](../examples/component-coverage.md)。
+在 [components.toml](../../../docs/examples/components.toml) 添加双语条目，并在示例脚本中实现同一 ID。对照变体沿用相同的文字和计时。用组件场景的 `start` 和 `end` 框住目标动作。动画卡片会在首帧和末帧各停留约四分之一秒。目录中的可选字段 `still` 按场景的绝对秒数选取静止画面。发布前核对静止画面和循环动画。见[组件预览](../examples/component-coverage.md)。
 
 ## 部署到 GitHub Pages
 

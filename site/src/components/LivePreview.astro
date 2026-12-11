@@ -1,40 +1,39 @@
 ---
 import type {Demo} from "../lib/gallery";
-import {previewUrl} from "../lib/gallery";
-import {getUi, type Locale} from "../lib/i18n";
+import {assetUrl, getUi, type Locale} from "../lib/i18n";
 
 interface Props {
-	demo: Pick<Demo, "id" | "title" | "width" | "height" | "still" | "accent" | "labels">;
+	demo?: Pick<Demo, "scene" | "title" | "width" | "height" | "still" | "accent" | "labels">;
 	locale?: Locale;
 	compact?: boolean;
 	id?: string;
-	resources?: string;
+	labels?: Record<string, string>;
 }
 
-const {demo, locale = "en", compact = false, id, resources} = Astro.props;
+const {demo, locale = "en", compact = false, id, labels} = Astro.props;
 const ui = getUi(locale);
 ---
 
 <kara-preview
 	id={id}
 	class:list={["preview", {compact}]}
-	data-resources={resources ?? previewUrl(demo)}
-	data-still={demo.still}
-	data-labels={JSON.stringify(demo.labels ?? {})}
+	data-resources={demo && assetUrl(demo.scene)}
+	data-still={demo?.still}
+	data-labels={JSON.stringify(demo?.labels ?? labels ?? {})}
 	data-play={ui.preview.play}
 	data-pause={ui.preview.pause}
 	data-unavailable={ui.preview.unavailable}
 	data-loading={ui.preview.loading}
 	data-seconds={ui.preview.secondsUnit}
 	data-reset={ui.preview.reset}
-	style={`--sample-accent:${demo.accent}`}
+	style={demo && `--sample-accent:${demo.accent}`}
 >
 	<div class="preview-screen">
 		<canvas
-			width={demo.width}
-			height={demo.height}
+			width={demo?.width}
+			height={demo?.height}
 			role="img"
-			aria-label={`${demo.title}`}
+			aria-label={demo?.title}
 		></canvas>
 	</div>
 	<div class="preview-controls" hidden>

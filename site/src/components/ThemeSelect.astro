@@ -44,9 +44,10 @@ const themes = [
 	}
 
 	function applyTheme(theme: Theme): void {
-		document.documentElement.dataset.theme = theme === "auto"
+		const resolved = theme === "auto"
 			? systemTheme.matches ? "light" : "dark"
 			: theme;
+		document.documentElement.dataset.theme = resolved;
 		for (const dropdown of document.querySelectorAll<HTMLElement>("[data-theme-dropdown] kara-dropdown")) {
 			dropdown.dataset.value = theme;
 		}

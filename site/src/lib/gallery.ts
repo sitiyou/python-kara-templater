@@ -17,6 +17,7 @@ export interface Demo {
   summary: string;
   details: string;
   source: string;
+  scene: string;
   guide: string;
   accent: string;
   still: number;

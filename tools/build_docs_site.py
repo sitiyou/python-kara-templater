@@ -1,6 +1,7 @@
-"""Compile the bilingual catalogue examples and render their preview cards."""
+"""Stage the bilingual documentation and its browser-rendered examples."""
 
 import ast
+import gzip
 import hashlib
 import inspect
 import io
@@ -8,27 +9,24 @@ import json
 import os
 import re
 import shutil
-import subprocess
-import tempfile
 import tomllib
 from pathlib import Path
+from typing import Any, NamedTuple
 from urllib.parse import quote, unquote, urlsplit
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
 
 from examples import component_previews as examples
-from kara_templater import Scene
+from kara_templater import Document, Scene
+from kara_templater.fonts import FontSource
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 BUILD = ROOT / "build/docs-site"
 ASSETS = BUILD / "assets"
-CACHE = BUILD / "card-cache"
 SOURCE = Path(examples.__file__)
-SIZE = f"{examples.WIDTH}x{examples.HEIGHT}"
-FPS = 30
-COMPONENT_HOLD_FRAMES = round(0.25 * FPS)
+COMPONENT_HOLD = round(0.25 * 30) / 30
 
 
 def document_path(source: Path) -> Path:
@@ -202,94 +200,97 @@ def stage_docs(stage: Path, base: str, source_ref: str) -> None:
     shutil.copyfile(ROOT / "site" / "favicon.png", stage / "assets/favicon.png")
 
 
-def render(
-    effect: str,
-    scene: Scene,
-    still: float,
-    *,
-    animated: bool = True,
-    hold_frames: int = 0,
-) -> Path:
-    if scene.end is None or not scene.start <= still < scene.end:
-        raise ValueError(f"{effect}: poster time {still} outside the preview window")
-    start = scene.start if animated else still
-    end = scene.end if animated else still + 1 / FPS
-    with scene.prepare() as prepared:
-        # FFmpeg's libplacebo can use the Hook's frame-number fallback.
-        hook = prepared.export_hook(start=start, end=end, fps=FPS)
-        settings = f"{SIZE}/{FPS}/{start}/{end}/{still}/{animated}/4"
-        if hold_frames:
-            settings += f"/hold={hold_frames}"
-        key = hashlib.sha256(hook + settings.encode()).hexdigest()
-        cache = CACHE / key
-        if cache.exists():
-            return cache
-        print(f"Rendering {effect}", flush=True)
-        with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
-            work = Path(tmp)
-            folder = work / "resources"
-            folder.mkdir()
-            (work / "scene.hook").write_bytes(hook)
-            ffmpeg = ["ffmpeg", "-nostdin", "-v", "error", "-y"]
-            output = (
-                [
-                    "-c:v",
-                    "libx264",
-                    "-threads",
-                    "2",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-movflags",
-                    "+faststart",
-                    str(folder / "card.mp4"),
-                ]
-                if animated
-                else ["-frames:v", "1", "-q:v", "2", str(folder / "card.jpg")]
-            )
-            filters = (
-                # Use scene time in the shader and local time in the resulting MP4.
-                f"settb=AVTB,setpts=PTS+round({start}/TB),format=rgba,hwupload,"
-                "libplacebo=custom_shader_path=scene.hook:format=rgba,"
-                "hwdownload,format=rgba,setpts=PTS-STARTPTS"
-            )
-            if hold_frames:
-                filters += f",tpad=start={hold_frames}:stop={hold_frames}:start_mode=clone:stop_mode=clone"
-            subprocess.run(
-                [
-                    *ffmpeg,
-                    "-init_hw_device",
-                    "vulkan=vk",
-                    "-filter_hw_device",
-                    "vk",
-                    "-f",
-                    "lavfi",
-                    "-i",
-                    f"color=c=0x172032:s={SIZE}:r={FPS}:d={end - start:.6f}",
-                    "-vf",
-                    filters,
-                    *output,
-                ],
-                cwd=work,
-                check=True,
-            )
-            if animated:
-                subprocess.run(
-                    [
-                        *ffmpeg,
-                        "-ss",
-                        f"{still - start + hold_frames / FPS:.6f}",
-                        "-i",
-                        str(folder / "card.mp4"),
-                        "-frames:v",
-                        "1",
-                        "-q:v",
-                        "2",
-                        str(folder / "card.jpg"),
-                    ],
-                    check=True,
-                )
-            folder.rename(cache)
-    return cache
+def scene_characters(node: object) -> set[str]:
+    """Collect text passed to shaping, including structured lyrics and cue labels."""
+    chars: set[str] = set()
+    if isinstance(node, list):
+        for item in node:
+            chars.update(scene_characters(item))
+    if isinstance(node, dict):
+        track = node.get("track")
+        ass = track.get("source") if isinstance(track, dict) else node.get("ass")
+        if isinstance(ass, str):
+            for event in Document.parse(ass).events:
+                if event.kind.lower() == "dialogue":
+                    value = re.sub(r"\{[^}]*\}", "", event.text)
+                    chars.update(value.replace(r"\N", " ").replace(r"\n", " ").replace(r"\h", "\u00a0"))
+        if node.get("guideSymbols"):
+            chars.add("M")  # The layout engine measures each guide marker with this glyph.
+        for field in ("text", "reading"):
+            value = node.get(field)
+            if field == "text" and isinstance(value, dict):
+                value = value.get("value")
+            if isinstance(value, str):
+                chars.update(value)
+        if node.get("type") == "text":
+            labels = node.get("labels")
+            chars.update("".join(labels) if labels else "0123456789")
+        for child in node.values():
+            chars.update(scene_characters(child))
+    return chars
+
+
+class PreviewScene(NamedTuple):
+    entry: dict[str, Any]
+    scene: dict[str, object]
+    fonts: list[tuple[str, int]]
+
+
+def stage_scenes(
+    examples_to_stage: list[tuple[dict[str, Any], Scene]], runtime: Path, wasm_name: str
+) -> None:
+    # Keep one subset per source face so browsing new previews reuses its request.
+    faces: dict[tuple[str, int], tuple[FontSource, set[str]]] = {}
+    scenes = []
+    for entry, example in examples_to_stage:
+        scene, sources = example.export_portable()
+        chars = scene_characters(scene)
+        keys = []
+        for face in sources:
+            key = hashlib.sha256(face.data).hexdigest(), face.index
+            faces.setdefault(key, (face, set()))[1].update(chars)
+            keys.append(key)
+        scenes.append(PreviewScene(entry, scene, keys))
+
+    font_names = {}
+    for key, (face, chars) in faces.items():
+        with TTFont(io.BytesIO(face.data), fontNumber=face.index, recalcTimestamp=False) as font:
+            subsetter = subset.Subsetter()
+            subsetter.populate(text="".join(sorted(chars)))
+            subsetter.subset(font)
+            for record in font["name"].names:
+                if record.nameID in (1, 3, 4, 6, 16):
+                    record.string = ("GallerySubset-" + key[0][:8]).encode(record.getEncoding())
+            buffer = io.BytesIO()
+            font.save(buffer)
+            data = buffer.getvalue()
+            extension = "otf" if font.sfntVersion == "OTTO" else "ttf"
+        name = f"{hashlib.sha256(data).hexdigest()[:24]}.{extension}"
+        (runtime / "fonts" / name).write_bytes(data)
+        font_names[key] = name
+
+    folder = ASSETS / "scenes"
+    folder.mkdir()
+    for entry, scene, keys in scenes:
+        manifest = json.dumps(
+            {
+                "scene": scene,
+                "fonts": [font_names[key] for key in keys],
+                "runtime": "../runtime/",
+                "wasm": wasm_name,
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode()
+        filename = f"{hashlib.sha256(manifest).hexdigest()[:24]}.json"
+        (folder / filename).write_bytes(manifest)
+        entry["scene"] = f"scenes/{filename}"
+
+
+def preview_window(entry: dict[str, Any], example: Scene, still: float) -> None:
+    if example.end is None or not example.start <= still < example.end:
+        raise ValueError(f"{entry['id']}: still time {still} outside the preview window")
+    entry.update(width=example.width, height=example.height, still=still - example.start)
 
 
 def recipe_source(slug: str, *, as_template: bool = False) -> str:
@@ -327,7 +328,6 @@ def recipe_source(slug: str, *, as_template: bool = False) -> str:
 
 
 def main() -> None:
-    CACHE.mkdir(parents=True, exist_ok=True)
     for directory in (BUILD / "content", ASSETS):
         if directory.exists():
             shutil.rmtree(directory)
@@ -346,8 +346,6 @@ def main() -> None:
     runtime = ASSETS / "runtime"
     runtime.mkdir(exist_ok=True)
     for name in (
-        "wrapper.mjs",
-        "kara_core.wasm",
         "LICENSE",
         "core-licenses.txt",
         "wgsl-licenses.txt",
@@ -358,47 +356,11 @@ def main() -> None:
     shutil.copyfile(ROOT / "tests/fonts/LICENSE", fonts / "DejaVu-LICENSE.txt")
     for name in ("Noto-OFL.txt", "ZenMaruGothic-OFL.txt"):
         shutil.copyfile(ROOT / "site/public-licenses" / name, fonts / name)
-    font_files: dict[tuple[str, int, str], str] = {}
-
-    def stage_scene(example: Scene, dest: Path) -> None:
-        dest.mkdir(parents=True, exist_ok=True)
-        scene, faces = example.export_portable()
-        # A printable ASCII base covers Latin labels and generated cue numbers.
-        # Include every non-ASCII character in the scene, including ruby readings.
-        scene_chars = set(json.dumps(scene, ensure_ascii=False)) if faces else set()
-        charset = "".join(sorted(scene_chars.union(map(chr, range(32, 127)))))
-        paths = []
-        for face in faces:
-            key = hashlib.sha256(face.data).hexdigest(), face.index, charset
-            if key not in font_files:
-                font = TTFont(
-                    io.BytesIO(face.data), fontNumber=face.index, recalcTimestamp=False
-                )
-                subsetter = subset.Subsetter()
-                subsetter.populate(text=charset)
-                subsetter.subset(font)
-                chars_id = hashlib.sha256(charset.encode()).hexdigest()[:12]
-                name = f"gallery-{key[0][:16]}-{face.index}-{chars_id}.otf"
-                for record in font["name"].names:
-                    if record.nameID in (1, 3, 4, 6, 16):
-                        record.string = ("GallerySubset-" + key[0][:8]).encode(
-                            record.getEncoding()
-                        )
-                font.save(fonts / name)
-                font_files[key] = name
-            paths.append(font_files[key])
-        (dest / "scene.json").write_text(
-            json.dumps(
-                {
-                    "scene": scene,
-                    "fonts": paths,
-                    "runtime": os.path.relpath(runtime, dest) + "/",
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-
+    # The binary extension keeps the gzip payload opaque to the static host.
+    wasm = gzip.compress((ROOT / "build/wasm/kara_core.wasm").read_bytes(), mtime=0)
+    wasm_name = f"kara_core-{hashlib.sha256(wasm).hexdigest()[:24]}.bin"
+    (runtime / wasm_name).write_bytes(wasm)
+    scenes = []
     cards = {}
     for card in components:
         cid = card["id"]
@@ -416,49 +378,31 @@ def main() -> None:
             and cid != "cue-icons"
             and cid != "extrusion"
         )
-        media = render(
-            cid,
-            example,
-            still,
-            animated=animated,
-            hold_frames=COMPONENT_HOLD_FRAMES if animated else 0,
-        )
-        directory = Path("component-previews") / cid
-        dest = ASSETS / directory
-        shutil.copytree(media, dest)
-        card["poster"] = str(directory / "card.jpg")
-        if animated:
-            card["video"] = str(directory / "card.mp4")
-        if cid in {
+        preview_window(card, example, still)
+        card["animated"] = animated
+        card["hold"] = COMPONENT_HOLD if animated else 0
+        card["live"] = cid in {
             "shader-paint",
             "sweep-width",
             "sweep-softness",
             "sweep-strength",
             "sweep-color",
-        }:
-            stage_scene(example, dest / "live")
-            card["live"] = {
-                "width": examples.WIDTH,
-                "height": examples.HEIGHT,
-                "still": still - example.start,
-            }
+        }
+        scenes.append((card, example))
         cards[cid] = card
     for demo in gallery:
         slug = demo["id"]
         folder = ASSETS / "previews" / slug
         builder = examples.GALLERY[slug]
         example = builder()
-        media = render(slug, example, demo["still"])
-        stage_scene(example, folder)
-        for name in ("card.jpg", "card.mp4"):
-            shutil.copyfile(media / name, folder / name)
+        preview_window(demo, example, demo["still"])
+        scenes.append((demo, example))
+        folder.mkdir()
         filename = slug.replace("-", "_") + ".py"
         as_template = "document" in inspect.signature(builder).parameters
         code = recipe_source(slug, as_template=as_template)
         (folder / filename).write_text(code, encoding="utf-8")
         demo.update(
-            width=examples.WIDTH,
-            height=examples.HEIGHT,
             source=filename,
             code=code,
             command=f"python {filename}",
@@ -469,6 +413,7 @@ def main() -> None:
             )
         for cid in demo["components"]:
             cards[cid].setdefault("gallery", slug)
+    stage_scenes(scenes, runtime, wasm_name)
     (BUILD / "components.json").write_text(
         json.dumps({"cards": cards}, ensure_ascii=False)
     )

@@ -10,6 +10,7 @@ const {autoPlay, autoPause} = getUi(locale).preview;
 ---
 
 <kara-gallery>
+	<canvas class="gallery-surface" width="1" height="1" aria-hidden="true"></canvas>
 	<slot name="index" />
 	<div class="gallery-toolbar">
 		<slot name="navigation" />

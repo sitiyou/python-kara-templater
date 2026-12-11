@@ -50,4 +50,4 @@ For local editing, use `npm --prefix site run dev`. Restart the dev server
 after changing the Markdown to regenerate its staged content. Use
 `DOCS_SITE` and `DOCS_BASE` when building for a specific host and path.
 
-Card rendering uses FFmpeg with libplacebo, a Vulkan driver, and the [documentation preview fonts](documentation-site.md#build-and-preview-locally). Publish the contents of `build/docs-site/dist/`. It includes the preview fonts, scenes, worker and Wasm module.
+The site build uses the [documentation preview fonts](documentation-site.md#build-and-preview-locally). Publish the contents of `build/docs-site/dist/`. It includes the font subsets, scenes, worker and compressed Wasm module for real-time browser rendering.

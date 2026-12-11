@@ -91,7 +91,7 @@ Use GitHub alert syntax for callouts; the site converts them into Starlight asid
 
 ## Build and preview locally
 
-Install the [development tools](setup.md), Node.js 22.23.4 or later, DejaVu Sans, Noto Sans CJK JP, Noto Serif CJK JP, and FFmpeg with libplacebo, libx264 and Vulkan. Install the same [Zen Maru Gothic Black font used in CI](https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf) to build the Lollipop preview.
+Install the [development tools](setup.md), Node.js 22.23.4 or later, DejaVu Sans, Noto Sans CJK JP, and Noto Serif CJK JP. Install the same [Zen Maru Gothic Black font used in CI](https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf) to build the Lollipop preview.
 
 ```sh
 uv run --no-sync python -m tools.check_docs
@@ -103,7 +103,7 @@ node site/check-previews.mjs
 npm --prefix site run preview
 ```
 
-The output in `build/docs-site/dist/` is static. Serve that directory locally to check the published layout. Use the dev server for live edits to Astro and CSS. Restart it after changing guides or example scenes to stage them again.
+The output in `build/docs-site/dist/` is static. The browser compiles examples as they enter the viewport in a shared Wasm worker. Previews scale for display pixel density, up to 2×. The detail player keeps at least the scene dimensions. Cards share a transparent WebGL 2 layer that can reduce its resolution to 1× when frame delivery slows. The build publishes one subset per source face, containing the characters used by the examples. The same scene and font URLs are shared by both languages and by the cards, detail players, and component dialogs. Serve that directory locally to check the published layout. Use the dev server for live edits to Astro and CSS. Restart it after changing guides or example scenes to stage them again.
 
 ## Choose where to put a preview
 
@@ -112,11 +112,11 @@ The output in `build/docs-site/dist/` is static. Serve that directory locally to
 
 ## Add a combination to the gallery
 
-Add the scene factory to [component_previews.py](../../examples/component_previews.py) and its gallery registry. In [gallery.toml](../../docs/examples/gallery.toml) give the entry an ID, component IDs, poster time, guide and bilingual descriptions. The builder generates the downloadable script, Hook-rendered card, portable scene and font subset. Check the code and scrub the result in both languages.
+Add the scene factory to [component_previews.py](../../examples/component_previews.py) and its gallery registry. In [gallery.toml](../../docs/examples/gallery.toml) give the entry an ID, component IDs, resting-frame time, guide and bilingual descriptions. The builder generates the downloadable script and portable scene used by the card and the detail player. Check the code and scrub the result in both languages.
 
 ## Add a component
 
-Add one bilingual record to [components.toml](../../docs/examples/components.toml) and a matching build case. Keep the text and its timing the same between variants. Set the component scene’s `start` and `end` around the demonstrated action. The card video holds the first and last frames for about a quarter of a second each. An optional `still` in the catalogue selects the poster in absolute scene seconds. Compare the poster with the loop before publishing. See [component coverage](../examples/component-coverage.md).
+Add one bilingual record to [components.toml](../../docs/examples/components.toml) and a matching build case. Keep the text and its timing the same between variants. Set the component scene’s `start` and `end` around the demonstrated action. The animated card holds the first and last frames for about a quarter of a second each. An optional `still` in the catalogue selects the resting frame in absolute scene seconds. Check the resting frame and loop before publishing. See [component coverage](../examples/component-coverage.md).
 
 ## Deploy to GitHub Pages
 

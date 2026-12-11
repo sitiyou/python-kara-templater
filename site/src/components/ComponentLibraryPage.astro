@@ -23,9 +23,13 @@ interface Component {
 	zh_details?: string;
 	gallery?: string;
 	sampled?: boolean;
-	live?: {width: number; height: number; still: number};
-	poster: string;
-	video?: string;
+	live: boolean;
+	scene: string;
+	width: number;
+	height: number;
+	still: number;
+	animated: boolean;
+	hold: number;
 }
 
 const {locale} = Astro.props;
@@ -50,9 +54,6 @@ const groups = Object.entries(copy.groups).map(([id, label]) => ({
 const unknownGroup = components.find((entry) => !(entry.group in copy.groups));
 if (unknownGroup) throw new Error(`Unknown component group: ${unknownGroup.group}`);
 
-function folder(entry: Component): string {
-	return assetUrl(entry.poster.slice(0, entry.poster.lastIndexOf("/") + 1));
-}
 ---
 
 <StarlightPage frontmatter={{title: copy.title, description: copy.description, template: "splash"}}>
@@ -100,12 +101,12 @@ function folder(entry: Component): string {
 							const title = locale === "zh-cn" ? item.zh : item.title;
 							const details = locale === "zh-cn" ? item.zh_details : item.details;
 							const [page, anchor] = item.reference.split("#");
-							const mediaBase = folder(item);
+							const scene = assetUrl(item.scene);
 							return (
 								<article class="gallery-card" id={item.id}>
 									<div class="component-card-media">
-										<CardPreview folder={mediaBase} title={title} locale={locale} animated={Boolean(item.video)} />
-										{!item.video && (
+										<CardPreview scene={scene} title={title} locale={locale} animated={item.animated} still={item.still} hold={item.hold} width={item.width} height={item.height} />
+										{!item.animated && (
 											<div class="component-badges">
 												<span class="component-badge component-badge-static">{copy.badgeStatic}</span>
 											</div>
@@ -113,12 +114,10 @@ function folder(entry: Component): string {
 										<button
 											type="button"
 											class="component-inspect-btn"
-											data-inspect
+											data-inspect={item.id}
 											data-title={title}
 											data-api={item.api}
 											data-details={details ?? ""}
-											data-poster={`${mediaBase}card.jpg`}
-											data-video={item.video ? `${mediaBase}card.mp4` : ""}
 											aria-label={`${copy.inspectLabel}: ${title}`}
 											title={copy.inspectLabel}
 										>
@@ -164,20 +163,34 @@ function folder(entry: Component): string {
 				<p data-inspect-details></p>
 			</div>
 		</dialog>
-		{components.filter((entry) => entry.live).map((item) => item.live && (
-			<template id={`live-${item.id}`}>
-				<LivePreview locale={locale} resources={folder(item) + "live/"} demo={{
-					id: item.id,
-					title: locale === "zh-cn" ? item.zh : item.title,
-					accent: "#71e5f4",
-					...item.live,
-					labels: liveLabels,
-				}} />
-			</template>
-		))}
+		<template id="component-player"><LivePreview locale={locale} labels={liveLabels} /></template>
+		<template id="component-inspect-player"><LivePreview locale={locale} compact /></template>
 	</div>
 </StarlightPage>
 <script>
+	import "../lib/player";
+
+	function mountPlayer(target: Element, templateId: string, button: HTMLButtonElement, inspect: boolean) {
+		const template = document.getElementById(templateId);
+		const id = button.dataset.trial ?? button.dataset.inspect;
+		const card = document.getElementById(id ?? "")?.querySelector<HTMLElement>(".card-preview");
+		if (!(template instanceof HTMLTemplateElement) || !card) return;
+		const contents = template.content.cloneNode(true) as DocumentFragment;
+		const player = contents.querySelector<HTMLElement>("kara-preview");
+		const canvas = player?.querySelector("canvas");
+		if (!player || !canvas || !card.dataset.scene || !card.dataset.still || !card.dataset.hold) return;
+		player.dataset.resources = card.dataset.scene;
+		player.dataset.still = card.dataset.still;
+		if (inspect) {
+			player.dataset.mode = card.querySelector(".card-play") ? "autoplay" : "static";
+			player.dataset.hold = card.dataset.hold;
+		}
+		canvas.width = Number(card.dataset.width);
+		canvas.height = Number(card.dataset.height);
+		canvas.setAttribute("aria-label", button.dataset.title ?? "");
+		target.replaceChildren(contents);
+	}
+
 	function bindComponentDialogs() {
 		const gallery = document.querySelector(".component-library");
 		const liveDialog = gallery?.querySelector<HTMLDialogElement>("dialog.component-live-dialog");
@@ -196,12 +209,10 @@ function folder(entry: Component): string {
 			if (!(event.target instanceof Element)) return;
 			const trialBtn = event.target.closest<HTMLButtonElement>("button[data-trial]");
 			if (trialBtn && liveDialog && liveTarget && liveHeading) {
-				const template = document.getElementById("live-" + trialBtn.dataset.trial);
-				if (!(template instanceof HTMLTemplateElement)) return;
 				opener = trialBtn;
 				liveHeading.textContent = trialBtn.dataset.title ?? "";
 				liveDialog.showModal();
-				liveTarget.replaceChildren(template.content.cloneNode(true));
+				mountPlayer(liveTarget, "component-player", trialBtn, false);
 				return;
 			}
 			const inspectBtn = event.target.closest<HTMLButtonElement>("button[data-inspect]");
@@ -212,24 +223,8 @@ function folder(entry: Component): string {
 				const desc = inspectBtn.dataset.details ?? "";
 				inspectDetails.textContent = desc;
 				inspectDetails.toggleAttribute("hidden", !desc);
-				const videoSrc = inspectBtn.dataset.video;
-				if (videoSrc) {
-					const video = document.createElement("video");
-					video.src = videoSrc;
-					video.poster = inspectBtn.dataset.poster ?? "";
-					video.controls = true;
-					video.autoplay = true;
-					video.loop = true;
-					video.muted = true;
-					video.playsInline = true;
-					inspectStage.replaceChildren(video);
-				} else {
-					const img = document.createElement("img");
-					img.src = inspectBtn.dataset.poster ?? "";
-					img.alt = inspectBtn.dataset.title ?? "";
-					inspectStage.replaceChildren(img);
-				}
 				inspectDialog.showModal();
+				mountPlayer(inspectStage, "component-inspect-player", inspectBtn, true);
 			}
 		});
 

@@ -229,4 +229,62 @@ const {category} = Astro.props;
 		background: linear-gradient(145deg, #c3ccff, #83a2fb);
 		clip-path: polygon(50% 0%, 100% 50%, 64% 86%, 36% 86%, 0% 50%);
 	}
+
+	:global(:root[data-theme="light"]) .category-icon {
+		--ink: #3b5bdb;
+		background: color-mix(in srgb, var(--ink) 11%, var(--kara-surface-elevated));
+		border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+	}
+
+	:global(:root[data-theme="light"]) [data-icon="entry"] { --ink: #0f8a58; }
+	:global(:root[data-theme="light"]) [data-icon="exit"] { --ink: #c94136; }
+	:global(:root[data-theme="light"]) [data-icon="highlight"] { --ink: #a86400; }
+	:global(:root[data-theme="light"]) [data-icon="sweep"] { --ink: #0274a6; }
+	:global(:root[data-theme="light"]) [data-icon="motion"] { --ink: #6b47c9; }
+	:global(:root[data-theme="light"]) [data-icon="decoration"] { --ink: #bd5a14; }
+	:global(:root[data-theme="light"]) [data-icon="cues"] { --ink: #567614; }
+	:global(:root[data-theme="light"]) [data-icon="particles"] { --ink: #be3572; }
+	:global(:root[data-theme="light"]) [data-icon="typography"] { --ink: #7342b8; }
+	:global(:root[data-theme="light"]) [data-icon="paint"] { --ink: #6147c4; }
+	:global(:root[data-theme="light"]) [data-icon="layout"] { --ink: #0e7c72; }
+
+	:global(:root[data-theme="light"]) [data-icon="highlight"] i:first-child,
+	:global(:root[data-theme="light"]) [data-icon="highlight"] i:nth-child(2) {
+		background: linear-gradient(90deg, currentColor 60%, color-mix(in srgb, currentColor 28%, transparent) 60%);
+	}
+
+	:global(:root[data-theme="light"]) [data-icon="sweep"] i:first-child {
+		background: repeating-linear-gradient(to bottom, color-mix(in srgb, currentColor 32%, transparent) 0 0.21rem, transparent 0.21rem 0.61rem);
+	}
+
+	:global(:root[data-theme="light"]) [data-icon="sweep"] i:nth-child(2) {
+		box-shadow: 0 0 0.4rem color-mix(in srgb, currentColor 45%, transparent);
+	}
+
+	:global(:root[data-theme="light"]) [data-icon="particles"] i:first-child {
+		box-shadow: 1.34rem -0.91rem 0 -0.12rem #d65790, 1.55rem 0.45rem 0 -0.1rem #b83b75;
+	}
+
+	:global(:root[data-theme="light"]) [data-icon="particles"] i:nth-child(2) {
+		box-shadow: 0.76rem 0.51rem #d65790, -0.04rem 1.21rem #94446b, 1.02rem 0.04rem 0 -0.06rem #94446b;
+	}
+
+	:global(:root[data-theme="light"]) [data-icon="particles"] i:nth-child(3) {
+		box-shadow: -0.72rem -0.82rem #a84f7b;
+	}
+
+	:global(:root[data-theme="light"]) [data-icon="paint"] i:first-child {
+		background: linear-gradient(155deg, #0ea5e9, #7c3aed 59%, #db2777);
+	}
+
+	:global(:root[data-theme="light"]) [data-icon="paint"] i:nth-child(2) { background: #d97706; }
+	:global(:root[data-theme="light"]) [data-icon="paint"] i:nth-child(3) { background: #7c3aed; }
+
+	:global(:root[data-theme="light"]) [data-icon="geometry"] i:first-child {
+		border-color: #64748b;
+	}
+
+	:global(:root[data-theme="light"]) [data-icon="geometry"] i:nth-child(2) {
+		background: linear-gradient(145deg, #6366f1, #3b82f6);
+	}
 </style>

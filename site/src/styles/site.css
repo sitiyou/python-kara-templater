@@ -2,6 +2,7 @@
 @import url("./dropdown.css");
 
 :root {
+  color-scheme: dark;
   --kara-font-display:
     "Space Grotesk Variable", "Plus Jakarta Sans Variable", "Noto Sans SC",
     "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
@@ -49,6 +50,7 @@
 }
 
 :root[data-theme="light"] {
+  color-scheme: light;
   --kara-gold: #b56a00;
   --kara-gold-bright: #cf7d0a;
   --kara-cyan: #0369a1;
@@ -203,6 +205,10 @@ html[data-has-hero] body {
 .sl-markdown-content .kara-callout-warning { --callout-accent: #f59e0b; }
 .sl-markdown-content .kara-callout-caution { --callout-accent: #f87171; }
 
+:root[data-theme="light"] .sl-markdown-content .kara-callout-tip { --callout-accent: #15803d; }
+:root[data-theme="light"] .sl-markdown-content .kara-callout-warning { --callout-accent: #b45309; }
+:root[data-theme="light"] .sl-markdown-content .kara-callout-caution { --callout-accent: #b91c1c; }
+
 .sl-markdown-content .kara-callout-title {
   margin: 0 0 0.4rem;
   font-family: var(--sl-font-mono);
@@ -221,6 +227,10 @@ html[data-has-hero] body {
   border-radius: 0.75rem;
   border: 1px solid var(--sl-color-hairline);
   background: #0d0f18;
+}
+
+:root[data-theme="light"] .sl-markdown-content img {
+  background: var(--kara-surface-elevated);
 }
 
 /* Expressive Code frame polish */

@@ -1,234 +1,53 @@
-const vertexSource = `#version 300 es
-out vec2 uv;
-void main() {
-  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-  uv = vec2(p.x, 1.0 - p.y);
-  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
-}`;
-
-const fragmentHeader = `#version 300 es
-precision highp float;
-precision highp int;
-precision highp sampler2D;
-in vec2 uv;
-out vec4 pixel;
-uniform sampler2D KARAMASK, KARADATA;
-uniform float PTS;
-#define HOOKED_pos uv
-#define HOOKED_tex(p) vec4(0.0)
-#define frame 1
-`;
-
-function createContext(canvas) {
-  const gl = canvas.getContext("webgl2", {alpha: true, premultipliedAlpha: true, antialias: false});
-  if (!gl) throw new Error("This browser could not start WebGL 2.");
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  return gl;
-}
-
-function makeShader(gl, type, source) {
-  const shader = gl.createShader(type);
-  if (!shader) throw new Error("Could not allocate a preview shader.");
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  return shader;
-}
-
-function makeProgram(gl, fragment) {
-  const program = gl.createProgram();
-  if (!program) throw new Error("Could not allocate a preview program.");
-  const shaders = [];
-  try {
-    shaders.push(makeShader(gl, gl.VERTEX_SHADER, vertexSource));
-    shaders.push(makeShader(gl, gl.FRAGMENT_SHADER, fragment));
-    for (const shader of shaders) gl.attachShader(program, shader);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      throw new Error(shaders.map((shader) => gl.getShaderInfoLog(shader)).filter(Boolean).join("\n")
-        || gl.getProgramInfoLog(program) || "Could not link the preview shader.");
-    }
-    return program;
-  } catch (error) {
-    gl.deleteProgram(program);
-    throw error;
-  } finally {
-    for (const shader of shaders) gl.deleteShader(shader);
-  }
-}
-
-function makeTexture(gl, size, data, isMask) {
-  const [width, height] = size;
-  const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
-  const bytesPerTexel = isMask ? 1 : 16;
-  if (width > limit || height > limit || data.byteLength !== width * height * bytesPerTexel) {
-    throw new Error("Invalid or unsupported preview texture size.");
-  }
-  const texture = gl.createTexture();
-  if (!texture) throw new Error("Could not allocate a preview texture.");
-  gl.bindTexture(gl.TEXTURE_2D, texture);
-  const filter = isMask ? gl.LINEAR : gl.NEAREST;
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  if (isMask) {
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(data));
-  } else {
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, width, height, 0, gl.RGBA, gl.FLOAT, new Float32Array(data));
-  }
-  if (gl.getError() !== gl.NO_ERROR) {
-    gl.deleteTexture(texture);
-    throw new Error("Could not upload a preview texture.");
-  }
-  return texture;
-}
+import {compileScene} from "./preview-compiler";
+import {compiledPreview, createContext, loopFrame, observePreviewPixelRatio, previewPixelRatio} from "./preview-renderer";
 
 const bandControls = {
   width: {bounds: [1, 100], step: 1}, softness: {bounds: [0, 50], step: 1},
   strength: {bounds: [0, 1], step: 0.01}, color: {},
 };
 
-function compiledPreview(gl, buffer) {
-  const header = new DataView(buffer);
-  const metaEnd = 12 + header.getUint32(0, true);
-  const fragEnd = metaEnd + header.getUint32(4, true);
-  const maskEnd = fragEnd + header.getUint32(8, true);
-  const decoder = new TextDecoder();
-  const meta = JSON.parse(decoder.decode(new Uint8Array(buffer, 12, metaEnd - 12)));
-  for (const [name, field] of Object.entries(meta.parameters ?? {})) {
-    field.control = bandControls[name.replace("scanline_", "")] ?? {};
-  }
-  return createPreview(gl, meta, decoder.decode(new Uint8Array(buffer, metaEnd, fragEnd - metaEnd)),
-    buffer.slice(fragEnd, maskEnd), buffer.slice(maskEnd));
-}
-
-async function loadPreview(gl, base, signal, report, showAdvisory) {
-  const worker = new Worker(new URL("./compiler.worker.js", import.meta.url), {type: "module"});
-  let pending, serial = 0, latest = 0, queued = false, current, lastFrame = 0;
+async function loadPreview(gl, base, signal, report, showAdvisory, tunable) {
+  let latest = 0, queued = false, lastFrame = 0;
   const values = {};
-  const stop = () => {
-    worker.terminate();
-    pending?.reject(new DOMException("Preview closed", "AbortError"));
-  };
-  signal.addEventListener("abort", stop, {once: true});
-  function compile(message) {
-    return new Promise((resolve, reject) => {
-      pending = {resolve, reject};
-      worker.postMessage({...message, id: ++serial});
-    });
-  }
-  worker.onmessage = ({data}) => {
-    if (data.error) pending?.reject(new Error(data.error));
-    else pending?.resolve(data);
-    pending = null;
-  };
-  worker.onerror = event => pending?.reject(new Error(event.message));
-  try {
-    const first = await compile({url: new URL(base + "scene.json", document.baseURI).href});
-    signal.throwIfAborted();
-    current = compiledPreview(gl, first.buffer);
-    showAdvisory(first.advisory);
-    if (!first.band) {
-      worker.terminate();
-      return current;
-    }
-    const parameters = Object.entries(bandControls).map(([key, control]) => {
-      const isColor = key === "color", value = first.band[key];
-      return {name: "scanline_" + key, key, kind: isColor ? "color" : "float", control,
-        defaults: isColor ? [24,16,8].map(shift => ((value >>> shift) & 255) / 255) : [value]};
-    });
-    async function update() {
-      if (queued) return;
-      queued = true;
-      try {
-        let version;
-        do {
-          version = latest;
-          const data = await compile({values});
-          if (signal.aborted) return;
-          if (version === latest) {
-            const next = compiledPreview(gl, data.buffer);
-            current.dispose();
-            current = next;
-            current.draw(lastFrame);
-            showAdvisory(data.advisory);
-          }
-        } while (version !== latest);
-      } catch (error) { report(error); }
-      finally { queued = false; }
-    }
-    return {...current, parameters, dispose() { current.dispose(); },
-      draw(frame) { lastFrame = frame; current.draw(frame); },
-      setParameter(slot, channels) {
-        const value = slot.kind === "color" ? channels.reduce((n,c) => n * 256 + Math.round(c * 255), 0) * 256 : channels[0];
-        if (value === (values[slot.key] ?? first.band[slot.key])) return;
-        values[slot.key] = value;
-        latest++;
-        update();
-      }};
-  } catch (error) { stop(); throw error; }
-}
-
-function createPreview(gl, data, frag, mask, table) {
-  const materialSlots = Object.entries(data.parameters ?? {});
-  const uniforms = materialSlots.flatMap(([, slot]) => slot.uniforms)
-    .map((name) => `uniform float ${name};`).join("\n");
-  const program = makeProgram(gl, `${fragmentHeader}${uniforms}\n${frag}\nvoid main() { pixel = hook(); }`);
-  const textures = [];
-  function dispose() {
-    for (const texture of textures) gl.deleteTexture(texture);
-    gl.deleteProgram(program);
-  }
-  try {
-    textures.push(makeTexture(gl, data.KARAMASK, mask, true));
-    textures.push(makeTexture(gl, data.KARADATA, table, false));
-    gl.useProgram(program);
-    for (const [unit, name] of ["KARAMASK", "KARADATA"].entries()) {
-      gl.uniform1i(gl.getUniformLocation(program, name), unit);
-    }
-    const timeLocation = gl.getUniformLocation(program, "PTS");
-    const parameters = materialSlots.map(([name, slot]) => ({
-      name,
-      kind: slot.kind,
-      defaults: slot.default,
-      control: slot.control ?? {},
-      locations: slot.uniforms.map((symbol) => gl.getUniformLocation(program, symbol)),
-    }));
-    function setParameter(slot, values) {
-      gl.useProgram(program);
-      for (const [index, location] of slot.locations.entries()) {
-        gl.uniform1f(location, values[index]);
-      }
-    }
-    for (const slot of parameters) setParameter(slot, slot.defaults);
-    const continuous = data.time?.version === 1;
-    const [fps, start, duration, frames] = continuous
-      ? [data.previewSeekRate ?? 60, data.time.start, data.time.end - data.time.start,
-        Math.ceil((data.time.end - data.time.start) * (data.previewSeekRate ?? 60))]
-      : [data.clock[0], data.clock[1] / data.clock[0], data.clock[2] / data.clock[0], data.clock[2]];
-    return {
-      fps,
-      frames,
-      continuous,
-      duration,
-      parameters,
-      setParameter,
-      dispose,
-      draw(frame) {
-        gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
-        gl.useProgram(program);
-        for (const [unit, texture] of textures.entries()) {
-          gl.activeTexture(gl.TEXTURE0 + unit);
-          gl.bindTexture(gl.TEXTURE_2D, texture);
+  const first = await compileScene(base);
+  signal.throwIfAborted();
+  let current = compiledPreview(gl, first.buffer);
+  showAdvisory(first.advisory);
+  if (!first.band || !tunable) return current;
+  const parameters = Object.entries(bandControls).map(([key, control]) => {
+    const isColor = key === "color", value = first.band[key];
+    return {name: "scanline_" + key, key, kind: isColor ? "color" : "float", control,
+      defaults: isColor ? [24,16,8].map(shift => ((value >>> shift) & 255) / 255) : [value]};
+  });
+  async function update() {
+    if (queued) return;
+    queued = true;
+    try {
+      let version;
+      do {
+        version = latest;
+        const data = await compileScene(base, values);
+        if (signal.aborted) return;
+        if (version === latest) {
+          const next = compiledPreview(gl, data.buffer);
+          current.dispose();
+          current = next;
+          current.draw(lastFrame);
+          showAdvisory(data.advisory);
         }
-        gl.uniform1f(timeLocation, continuous ? start + frame / fps : (data.clock[1] + frame) / fps);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-      },
-    };
-  } catch (error) {
-    dispose();
-    throw error;
+      } while (version !== latest);
+    } catch (error) { report(error); }
+    finally { queued = false; }
   }
+  return {...current, parameters, dispose() { current.dispose(); },
+    draw(frame) { lastFrame = frame; current.draw(frame); },
+    setParameter(slot, channels) {
+      const value = slot.kind === "color" ? channels.reduce((n,c) => n * 256 + Math.round(c * 255), 0) * 256 : channels[0];
+      if (value === (values[slot.key] ?? first.band[slot.key])) return;
+      values[slot.key] = value;
+      latest++;
+      update();
+    }};
 }
 
 function rgbToHex(rgb) {
@@ -273,6 +92,9 @@ class LivePreview extends HTMLElement {
   async initialize(signal) {
     const status = this.querySelector(".preview-status");
     const canvas = this.querySelector("canvas");
+    const sceneWidth = canvas.width;
+    const sceneHeight = canvas.height;
+    canvas.style.aspectRatio = `${sceneWidth} / ${sceneHeight}`;
     const controls = this.querySelector(".preview-controls");
     const button = this.querySelector(".preview-play");
     const seek = this.querySelector(".preview-time");
@@ -292,6 +114,9 @@ class LivePreview extends HTMLElement {
     let scene;
     let frame = 0;
     let animation = 0;
+    let elapsed = 0;
+    const hold = Number(this.dataset.hold ?? 0);
+    const staticPreview = this.dataset.mode === "static";
 
     function setPlaying(active) {
       const label = active ? pauseText : playText;
@@ -340,9 +165,27 @@ class LivePreview extends HTMLElement {
 
     try {
       this.gl ??= createContext(canvas);
-      scene = await loadPreview(this.gl, this.dataset.resources, signal, report, showAdvisory);
+      scene = await loadPreview(this.gl, this.dataset.resources, signal, report, showAdvisory, Boolean(parameters));
       signal.throwIfAborted();
       const {fps, frames, continuous, duration} = scene;
+
+      function sizeCanvas() {
+        const width = Math.max(sceneWidth, Math.round(canvas.getBoundingClientRect().width * previewPixelRatio()));
+        const height = Math.round(width * sceneHeight / sceneWidth);
+        if (width === canvas.width && height === canvas.height) return false;
+        canvas.width = width;
+        canvas.height = height;
+        return true;
+      }
+
+      function resizeCanvas() {
+        if (sizeCanvas()) scene.draw(frame);
+      }
+
+      const resize = new ResizeObserver(resizeCanvas);
+      resize.observe(canvas);
+      signal.addEventListener("abort", () => resize.disconnect(), {once: true});
+      observePreviewPixelRatio(resizeCanvas, signal);
 
       function draw(next) {
         frame = next;
@@ -357,17 +200,25 @@ class LivePreview extends HTMLElement {
       }
 
       function play() {
-        const start = performance.now() - (frame * 1000) / fps;
+        const start = performance.now() - (hold ? elapsed : frame / fps) * 1000;
         setPlaying(true);
         function tick(now) {
-          const elapsed = Math.max(0, (now - start) / 1000);
-          const next = continuous ? (elapsed % duration) * fps : Math.floor(elapsed * fps) % frames;
+          elapsed = Math.max(0, (now - start) / 1000);
+          const next = hold ? loopFrame(scene, elapsed, hold, 30)
+            : continuous ? (elapsed % duration) * fps : Math.floor(elapsed * fps) % frames;
           if (next !== frame) draw(next);
           animation = requestAnimationFrame(tick);
         }
         animation = requestAnimationFrame(tick);
       }
 
+      const still = Math.min(frames - 1, Math.round(Number(this.dataset.still ?? 0) * fps));
+      if (staticPreview) {
+        frame = still;
+        sizeCanvas();
+        scene.draw(frame);
+        return;
+      }
       const toggle = () => (animation ? pause() : play());
       button.addEventListener("click", toggle, {signal});
       canvas.addEventListener("click", toggle, {signal});
@@ -383,6 +234,7 @@ class LivePreview extends HTMLElement {
         () => {
           pause();
           draw(seek.valueAsNumber);
+          elapsed = frame / fps + hold;
         },
         {signal},
       );
@@ -515,8 +367,12 @@ class LivePreview extends HTMLElement {
       }
 
       seek.max = String(frames - 1);
-      draw(Math.min(frames - 1, Math.round(Number(this.dataset.still ?? 0) * fps)));
+      const autoplay = this.dataset.mode === "autoplay";
+      frame = autoplay ? 0 : still;
+      sizeCanvas();
+      draw(frame);
       controls.hidden = false;
+      if (autoplay && !document.hidden) play();
     } catch (error) {
       report(error);
     }
