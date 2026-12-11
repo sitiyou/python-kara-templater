@@ -169,3 +169,17 @@ still = 1.92
 title = "霜雪清寂"
 summary = "冰雾蓝明朝体配冷蓝微光，宽柔边走字化作冰晶紫蓝渐变，细腻雪花随音节缓缓飘散，逐字轻淡入退。"
 details = "适合冬日抒情与清冷氛围镜头。保留宽羽化走字与逐字淡入淡出，让明朝体细笔画柔和提亮而不显生硬。"
+
+[[demo]]
+id = "frosted-coral"
+components = ["lyric-gradient", "sweep-feather", "glow", "type-soft-shadow", "shader-paint"]
+title = "Frosted coral"
+summary = "Translucent frosted-silver Mincho sweeping into crisp white with a coral-rose rim, soft drop shadow, and fading optical arc ripples."
+details = "Use this for translucent anime OP/MV overlays over bright or busy footage. The waiting gradient carries per-stop alpha so the background shows through before the feathered wipe lifts opacity to solid white, while a lightweight WGSL shader fades circular rings into delicate arcs."
+guide = "guides/karaoke-effects/"
+accent = "#f47286"
+still = 1.72
+[demo.zh-cn]
+title = "霜透珊瑚"
+summary = "半透明磨砂银灰明朝体，柔边扫过点亮纯白字芯与珊瑚红光晕，搭配淡出式光学涟漪弧线。"
+details = "适合叠加在明亮或复杂镜头上的半透明 OP/MV 字幕。未唱侧通过带透明通道的纵向渐变透出背景画面，走字羽化平滑过渡为实白与双层珊瑚辉光，背景圆环则由 WGSL 着色器在上下两端渐隐为光学弧线。"

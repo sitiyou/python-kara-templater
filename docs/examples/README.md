@@ -112,6 +112,7 @@ python -m examples.component_previews gradient-outline-wipe build/gradient.hook
 | `holo-prism` | A custom WGSL holographic sheen revealed through the wipe, with live flow, saturation and sheen sliders. |
 | `retro-arcade` | Chunky rounded lettering with comic dual outlines, onset colour switching (`SwitchHighlight`) and note bursts. |
 | `winter-frost` | Translucent ice-blue Mincho with a wide feathered aurora sweep, cool halo and drifting snowflakes. |
+| `frosted-coral` | Translucent frosted-silver Mincho sweeping into coral-rimmed white with fading optical arc ripples. |
 
 Download the script from a lettering example and pass it to `--effect` to apply the style to your own timed ASS file. The gallery page includes the command.
 

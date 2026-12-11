@@ -112,6 +112,7 @@ python -m examples.component_previews gradient-outline-wipe build/gradient.hook
 | `holo-prism` | 自定义 WGSL 全息彩虹材质随走字展开，并带流速、饱和度与光泽实时滑块。 |
 | `retro-arcade` | 粗圆体双层漫画外框配硬阴影，用 `SwitchHighlight` 起音瞬间切色并弹出音符粒子。 |
 | `winter-frost` | 冰雾蓝明朝体配宽柔边冰晶渐变、冷白微光与飘雪粒子，适合冬日抒情曲。 |
+| `frosted-coral` | 半透明磨砂银灰明朝体柔边扫过珊瑚红辉光，配渐隐光学涟漪弧线，适合通透叠加风格。 |
 
 下载字体风格示例的脚本，通过 `--effect` 用到自己的计时 ASS 字幕上。命令见画廊详情页。
 

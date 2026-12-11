@@ -698,6 +698,160 @@ def winter_frost(document: Document | None = None) -> Scene:
     return scene.add(track)
 
 
+FROSTED_RIPPLE_WGSL = """
+fn shade(material: vec4<f32>, ctx: KaraPaintContext, cutoff: f32) -> vec4<f32> {
+    let dist = max(length(ctx.local), 0.0001);
+    let cos_theta = abs(ctx.local.x) / dist;
+    let fade = smoothstep(cutoff, 1.0, cos_theta);
+    return vec4<f32>(material.rgb, material.a * fade);
+}
+"""
+
+
+def frosted_coral(document: Document | None = None) -> Scene:
+    """Translucent frosted-silver Mincho sweeping into coral-rimmed white with optical arc ripples."""
+    scene, base, px = lettering_sample(document)
+    clear = Color.rgb(0, 0, 0, 0)
+    border = 1.3 * px
+    ruby_border = 0.75 * px
+    feather = 22.0 * px
+    ruby_feather = 11.0 * px
+    fade = TransitionPreset(
+        enter="fade",
+        exit="fade",
+        enter_duration=0.30,
+        exit_duration=0.35,
+    )
+
+    # Keep the lyrics and ruby aligned across all three layers.
+    base = replace(
+        base,
+        font="Noto Serif CJK JP",
+        bold=True,
+        border=border,
+        ruby_border=ruby_border,
+        transitions=fade,
+    )
+
+    aura = replace(
+        base,
+        id="frosted-aura",
+        layout_role="overlay",
+        color=clear,
+        ruby_color=clear,
+        outline_color=clear,
+        ruby_outline_color=clear,
+        glow=Glow(Color.hex("#ee6276"), border=2.2 * px, blur=12.0 * px, opacity=0.0),
+        highlight=WipeHighlight(
+            color=clear,
+            ruby_color=clear,
+            outline_color=clear,
+            ruby_outline_color=clear,
+            feather=feather,
+            ruby_feather=ruby_feather,
+        ),
+        after_glow=Glow(Color.hex("#ee6276"), border=2.2 * px, blur=12.0 * px, opacity=0.58),
+        blend_glow=True,
+    )
+
+    shadow = replace(
+        base,
+        id="frosted-shadow",
+        layout_role="overlay",
+        blur=2.6 * px,
+        color=clear,
+        ruby_color=clear,
+        outline_color=clear,
+        ruby_outline_color=clear,
+        shadow=Vec2(2.0 * px, 3.0 * px),
+        shadow_color=Color.hex("#12101a").with_alpha(90),
+        highlight=WipeHighlight(
+            color=clear,
+            ruby_color=clear,
+            outline_color=clear,
+            ruby_outline_color=clear,
+            feather=feather,
+            ruby_feather=ruby_feather,
+        ),
+    )
+
+    face = replace(
+        base,
+        id="frosted-face",
+        color=Color.hex("#eef3fc").with_alpha(96),
+        ruby_color=Color.hex("#eef3fc").with_alpha(105),
+        outline_color=Color.hex("#eef4ff").with_alpha(115),
+        ruby_outline_color=Color.hex("#eef4ff").with_alpha(105),
+        gradient=Gradient(
+            stops=(
+                (0.0, Color.hex("#dce6f4").with_alpha(72)),
+                (0.55, Color.hex("#eef3fc").with_alpha(96)),
+                (1.0, Color.hex("#ffffff").with_alpha(135)),
+            ),
+            axis="vertical",
+            target="fill",
+        ),
+        glow=Glow(Color.hex("#cc4252"), border=1.8 * px, blur=3.8 * px, opacity=0.0),
+        highlight=WipeHighlight(
+            color=Color.hex("#ffffff"),
+            ruby_color=Color.hex("#ffffff"),
+            outline_color=Color.hex("#c23e4e").with_alpha(235),
+            ruby_outline_color=Color.hex("#c23e4e").with_alpha(225),
+            feather=feather,
+            ruby_feather=ruby_feather,
+        ),
+        after_glow=Glow(Color.hex("#cc4252"), border=1.8 * px, blur=3.8 * px, opacity=0.92),
+        blend_glow=True,
+    )
+
+    measured = Scene(width=scene.width, height=scene.height).add(face).layout(include_syllables=True)
+    scene.register_path("frosted_ripple_ring", VectorPath.circle(110.0 * px))
+    scene.register_material(ShaderPaint(name="frosted_ripple_fade", wgsl=FROSTED_RIPPLE_WGSL))
+
+    ripple_brush = Brush(
+        color=clear,
+        outline_color=Color.hex("#fcecf0").with_alpha(190),
+        border=2.2 * px,
+        blur=1.0 * px,
+        filled=False,
+    )
+    ripple_clip = (MaterialClip(program="frosted_ripple_fade", arguments=(0.62,), target="all"),)
+
+    for track_layout in measured.tracks:
+        for line in track_layout.lines:
+            for idx, syllable in enumerate(line.syllables):
+                if idx % 2 != 0:
+                    continue
+                onset, _ = syllable.timing
+                start = max(0.0, onset - 0.06)
+                end = start + 1.15
+                center = Vec2(
+                    syllable.bounds.x + syllable.bounds.width * 0.5,
+                    syllable.bounds.y + syllable.bounds.height * 0.5,
+                )
+                tilt = -6.0 if (idx % 4 == 0) else 9.0
+                scene.add(
+                    PathDraw(
+                        shape="frosted_ripple_ring",
+                        start=start,
+                        end=end,
+                        position=center,
+                        rotation=tilt,
+                        brush=ripple_brush,
+                        materials=ripple_clip,
+                        motion=Motion(
+                            (
+                                Keyframe(start, scale_x=0.68, scale_y=0.68, opacity=0.0, easing="ease_out"),
+                                Keyframe(start + 0.16, scale_x=1.02, scale_y=1.02, opacity=0.84, easing="ease_out"),
+                                Keyframe(end, scale_x=1.55, scale_y=1.55, opacity=0.0),
+                            )
+                        ),
+                    )
+                )
+
+    return scene.add(aura, shadow, face)
+
+
 GALLERY = {
     "scanline-and-glow": scanline_and_glow,
     "gradient-outline-wipe": gradient_outline,
@@ -710,6 +864,7 @@ GALLERY = {
     "holo-prism": holo_prism,
     "retro-arcade": retro_arcade,
     "winter-frost": winter_frost,
+    "frosted-coral": frosted_coral,
 }
 
 
