@@ -24,14 +24,14 @@ Scene(
 - `Scene.export_portable(self, *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = (), max_bytes: 'int | None' = None) -> 'tuple[dict[str, object], list[FontSource]]'` — Serialize this Scene and resolve all desktop fonts into portable `FontSource`s.
 - `Scene.export_resources(self, directory: 'str | Path', *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'Path'` — Export shader, textures, and metadata to a new directory for preview/debugging.
 - `Scene.layout(self, *, include_syllables: 'bool' = False, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'kara_templater.LayoutReport'` — Inspect all lyric tracks in painter order, including tracks inside groups.
-- `Scene.material_inputs(self) -> 'dict[str, float | Color | tuple[float, float] | tuple[float, float, float]]'` — Collect all declared live `PaintInput` defaults referenced in this Scene.
+- `Scene.material_inputs(self, *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'dict[str, float | Color | tuple[float, float] | tuple[float, float, float]]'` — Collect live `PaintInput` defaults, evaluating any lyric bindings with these faces.
 - `Scene.measure(self, track: 'Track | str', spans: 'Mapping[str, LyricSpan]', *, target: "Literal['both', 'body', 'ruby']" = 'both', include_spacing: 'bool' = False, sweep: "Literal['fill', 'outline'] | None" = None, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'dict[str, kara_templater.MeasuredSpan]'` — Measure selections on a track object or a scene-unique track ID.
 - `Scene.morph_lines(self, outgoing: 'str | kara_templater.LineRef', incoming: 'str | kara_templater.LineRef', *, style: "Literal['path', 'stipple']" = 'path', matching: "Literal['order', 'shape']" = 'order', transform_mismatches: 'bool' = False, accent: 'Color | None' = None, particle_shape: 'VectorPath | None' = None) -> 'Self'` — Morph between two displayed lyric lines in their measured display gap.
 - `Scene.prepare(self, *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'PreparedScene'` — Snapshot and prepare this Scene for fast multi-window compilation.
 - `Scene.register_material(self, paint: 'ShaderPaint') -> 'Self'` — Register a custom WGSL ShaderPaint program by name.
 - `Scene.register_motion(self, motion: 'ShaderMotion') -> 'Self'` — Register a custom WGSL ShaderMotion program by name.
 - `Scene.register_path(self, name: 'str', path: 'VectorPath') -> 'Self'` — Register a named VectorPath for reuse in path draws and count-in cues.
-- `Scene.to_portable(self, *, max_bytes: 'int | None' = None) -> 'dict[str, object]'` — Serialize the entire Scene into a single portable_scene dictionary.
+- `Scene.to_portable(self, *, max_bytes: 'int | None' = None, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'dict[str, object]'` — Serialize the scene, evaluating lyric bindings with the supplied font faces.
 
 ## `PreparedScene`
 
@@ -264,15 +264,104 @@ MeasuredGlyph(
 
 ## `SweepTiming`
 
-The times a sweep front enters, crosses the center of, and clears a body cell.
+Absolute seconds when the front enters, crosses the center of, and clears a cell.
+
+body_range identifies the swept source range within the line. The zero-based
+round and its full time window distinguish repeated passes over that range.
 
 ```python
 SweepTiming(
     enter: float,
     center: float,
     complete: float,
+    body_range: tuple[int, int],
+    round: int,
+    window: tuple[float, float],
 )
 ```
+
+## `Animation`
+
+Place a local motion or material at an absolute scene time in seconds.
+
+An omitted shader or material duration uses the target's singing duration.
+
+```python
+Animation(
+    at: float,
+    motion: Motion | None = None,
+    material: MaterialClip | None = None,
+)
+```
+
+## `GlyphBinding`
+
+Build animations for each visible body glyph of a lyric selection.
+
+```python
+GlyphBinding(
+    span: LyricSpan,
+    build: Callable[[GlyphContext], Animation | Iterable[Animation]],
+)
+```
+
+## `GlyphContext`
+
+One visible body cell in the selected part of a fitted line, in logical order.
+
+```python
+GlyphContext(
+    selection: MeasuredSpan,
+    glyphs: tuple[MeasuredGlyph, ...],
+    index: int,
+)
+```
+
+### Properties
+
+- `GlyphContext.target: MeasuredGlyph` — Return the current shaped glyph.
+
+### Methods
+
+- `GlyphContext.relative(self, offset: 'int') -> 'MeasuredGlyph | None'` — Look up a selected neighbour in reading order, or None at the boundary.
+
+## `SweepBinding`
+
+Build animations for each complete horizontal body sweep crossing.
+
+The default round scope keeps repeated notes and independent sweeps separate.
+Use scope="line" to visit all selected crossings by entry time across syllables
+and repeats. Ties retain logical order.
+
+```python
+SweepBinding(
+    span: LyricSpan,
+    build: Callable[[SweepHit], Animation | Iterable[Animation]],
+    channel: Literal['fill', 'outline'] = 'fill',
+    scope: Literal['round', 'line'] = 'round',
+)
+```
+
+## `SweepHit`
+
+One complete crossing of a selected body glyph in traversal order.
+
+```python
+SweepHit(
+    selection: MeasuredSpan,
+    crossings: tuple[tuple[MeasuredGlyph, SweepTiming], ...],
+    index: int,
+)
+```
+
+### Properties
+
+- `SweepHit.target: MeasuredGlyph` — Return the glyph reached by this crossing.
+- `SweepHit.timing: SweepTiming` — Return absolute crossing times and the source sweep window.
+
+### Methods
+
+- `SweepHit.relative(self, offset: 'int') -> 'SweepHit | None'` — Move in traversal order within the binding scope, or return None.
 
 ## `MeasuredLine`
 

@@ -61,6 +61,7 @@ Track(
     chapter_cue: kara_templater.ChapterCue | None = None,
     particles: ParticlePreset | None = None,
     effects: tuple[LyricEffect, ...] = (),
+    bindings: tuple[kara_templater.GlyphBinding | kara_templater.SweepBinding, ...] = (),
     replacements: tuple[LyricReplacement, ...] = (),
     wipes: tuple[LyricWipe, ...] = (),
     channel_styles: Mapping[int, ChannelStyle] | None = None,

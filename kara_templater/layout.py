@@ -12,11 +12,18 @@ from .types import Color, Rect, Vec2
 
 @dataclass(frozen=True, slots=True)
 class SweepTiming:
-    """The times a sweep front enters, crosses the center of, and clears a body cell."""
+    """Absolute seconds when the front enters, crosses the center of, and clears a cell.
+
+    body_range identifies the swept source range within the line. The zero-based
+    round and its full time window distinguish repeated passes over that range.
+    """
 
     enter: float
     center: float
     complete: float
+    body_range: tuple[int, int]
+    round: int
+    window: tuple[float, float]
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,7 +264,13 @@ class MeasuredSpan:
                 (cell["timing"][0], cell["timing"][1]),
                 (cell["bodyRange"][0], cell["bodyRange"][1]),
                 line.id,
-                tuple(SweepTiming(*times) for times in (cell["sweeps"] or ())),
+                tuple(
+                    SweepTiming(
+                        *hit["times"], body_range=tuple(hit["range"]),
+                        round=hit["round"], window=tuple(hit["window"]),
+                    )
+                    for hit in (cell["sweeps"] or ())
+                ),
             )
             for cell in data["glyphs"]
         )

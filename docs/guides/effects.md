@@ -81,6 +81,27 @@ When か finishes, continuous pacing has swept two thirds of 界 (40 out of 60 c
 
 To synchronize another effect with the same timing, call `Scene.measure(track, spans, sweep="fill")` on horizontal lyrics. Each measured body glyph reports `sweeps`, with absolute `enter`, `center`, and `complete` times for each repeat. These times describe the front before feathering or glyph motion. Use `sweep="outline"` when the independent outline and fill have different clocks.
 
+### Build a motion at each crossing
+
+Add a `SweepBinding` to a horizontal track. With a lyric source `song` and a `WipeHighlight` named `wipe`, this example makes each body glyph jump by one fifth of its height whenever the front reaches its center.
+
+```python
+from kara_templater import Animation, Keyframe, LyricSpan, Motion, SweepBinding, Track
+
+def jump(hit):
+    height = hit.target.bounds.height * 0.2
+    motion = Motion((Keyframe(0), Keyframe(0.1, y=-height), Keyframe(0.2)))
+    return Animation(at=hit.timing.center, motion=motion)
+
+track = Track(song, highlight=wipe, bindings=(SweepBinding(LyricSpan(), jump),))
+```
+
+`hit.timing` uses absolute scene seconds. Keyframes use seconds from the start of the animation. Read the fitted display window from `hit.selection.display`. The binding follows the fill by default. Pass `channel="outline"` to follow the outline. Return one `Animation`, an iterable of animations, or an empty tuple to skip a target. Each animation can carry both a `motion` and a `material`.
+
+`hit.relative(2)` looks two selected crossings ahead in the same round and returns `None` at the boundary. Each syllable or local wipe has its own range, and a repeated pass starts a new round. To look across syllables, set `scope="line"` on the binding. This orders all selected crossings on the line by entry time, including repeats, with ties in reading order. To visit each visible body glyph once in reading order, use `GlyphBinding(span, build)` and read its singing interval from `ctx.target.timing`.
+
+Callbacks run when serializing or compiling a scene. Choose fonts first and pass any explicit faces to `Scene.to_portable(fonts=...)`. Rebuild after changing fonts, sizes or layout. `Scene.export_portable()` saves numeric results and fonts. WebAssembly compilation and window exports from a prepared scene reuse the results.
+
 Use `span.body_ink_bounds().center` to place an effect over the visible body text. This geometry excludes ruby and whitespace. The measurement's `timing` still reflects the selected cells.
 
 ## Layout and transitions

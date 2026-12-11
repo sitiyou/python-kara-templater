@@ -322,6 +322,9 @@ enum Request {
         #[serde(default)]
         syllables: bool,
     },
+    Bindings {
+        queries: Vec<(Vec<usize>, Query)>,
+    },
     Measure {
         track: TrackSelection,
         spans: BTreeMap<String, Query>,
@@ -339,6 +342,12 @@ enum TrackSelection {
 struct LayoutReport<'a> {
     tracks: Vec<TrackReport<'a>>,
     conflicts: Vec<Conflict>,
+}
+
+#[derive(Serialize)]
+struct BindingReport<'a> {
+    conflicts: Vec<Conflict>,
+    selections: Vec<Vec<SpanMetrics<'a>>>,
 }
 
 #[derive(Serialize)]
@@ -402,6 +411,20 @@ pub unsafe extern "C" fn kara_layout_scene(
                     let mut tracks = Vec::new();
                     collect_tracks(entries, &mut Vec::new(), &mut tracks, syllables);
                     serde_json::to_writer(&mut reply, &LayoutReport { tracks, conflicts })
+                }
+                Request::Bindings { queries } => {
+                    let selections = queries
+                        .into_iter()
+                        .map(|(path, query)| {
+                            let track = track_at_path(entries, &path)
+                                .ok_or("binding path must identify a track")?;
+                            query.measure_all(track).map_err(|err| match err {
+                                Error::Message(msg) => Error::Message(format!("track {path:?}: {msg}")),
+                                other => other,
+                            })
+                        })
+                        .collect::<Result<_, Error>>()?;
+                    serde_json::to_writer(&mut reply, &BindingReport { conflicts, selections })
                 }
                 Request::Measure { track, spans } => {
                     let track = match track {

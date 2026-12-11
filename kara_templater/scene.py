@@ -16,6 +16,7 @@ import kara_templater
 
 from . import _core
 from .ass import Document
+from .binding import Job, bind, bound_effects
 from .compiler import (
     PreparedScene,
     _encode_faces,
@@ -472,7 +473,7 @@ class Scene:
         Use measure() to inspect selected glyphs and readings.
         """
         request = b'{"type":"layout","syllables":true}' if include_syllables else b""
-        data = _core.layout_scene(_pack_scene_json(self.to_portable()), _encode_faces(fonts), request=request)
+        data = _core.layout_scene(_pack_scene_json(self._describe()[0]), _encode_faces(fonts), request=request)
         return kara_templater.LayoutReport._from_wire(data)
 
     def measure(
@@ -517,13 +518,22 @@ class Scene:
             },
         }, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
         result = _core.layout_scene(
-            _pack_scene_json(self.to_portable()), _encode_faces(fonts), request=request,
+            _pack_scene_json(self._describe()[0]), _encode_faces(fonts), request=request,
         )
         rows = cast(dict[str, dict[str, Any]], result["measurements"])
         return {name: kara_templater.MeasuredSpan._from_wire(row) for name, row in rows.items()}
 
-    def to_portable(self, *, max_bytes: int | None = None) -> dict[str, object]:
-        """Serialize the entire Scene into a single portable_scene dictionary."""
+    def to_portable(
+        self, *, max_bytes: int | None = None,
+        fonts: Sequence[FontSource | bytes | tuple[bytes, int]] = (),
+    ) -> dict[str, object]:
+        """Serialize the scene, evaluating lyric bindings with the supplied font faces."""
+        payload, jobs = self._describe(max_bytes)
+        bind(payload, jobs, fonts)
+        return payload
+
+    def _describe(self, max_bytes: int | None = None) -> tuple[dict[str, object], list[Job]]:
+        jobs: list[Job] = []
         lyric_sources: list[object] = []
         source_uses: dict[int, dict[str, object] | int] = {}
         paths_map: dict[str, object] = {
@@ -541,8 +551,9 @@ class Scene:
             paths_map[name] = path.to_portable()
             return name
 
-        def encode_item(item: SceneItem) -> dict[str, object]:
+        def encode_item(item: SceneItem, location: tuple[int, ...]) -> dict[str, object]:
             if isinstance(item, Track):
+                jobs.extend((location, binding) for binding in item.bindings)
                 if isinstance(item.source, Document):
                     identity = id(item.source)
                     previous = source_uses.get(identity)
@@ -554,10 +565,10 @@ class Scene:
                         previous = index
                     if isinstance(previous, int):
                         return {"track": item._portable_layer({"sourceRef": previous})}
-                    layer = item.to_portable(width=self.width, height=self.height)
+                    layer = item._describe(self.width, self.height)
                     source_uses[identity] = layer
                     return {"track": layer}
-                return {"track": item.to_portable(width=self.width, height=self.height)}
+                return {"track": item._describe(self.width, self.height)}
             if isinstance(item, TextDraw):
                 return item.to_portable()
             if isinstance(item, PathDraw):
@@ -575,7 +586,7 @@ class Scene:
                         "rotation": item.rotation,
                         "opacity": item.opacity,
                     },
-                    "draws": [encode_item(child) for child in item.draws],
+                    "draws": [encode_item(child, (*location, i)) for i, child in enumerate(item.draws)],
                 }
                 if item.anchor is not None:
                     grp["anchor"] = item.anchor.to_portable()
@@ -590,7 +601,7 @@ class Scene:
                 return item.to_portable()
             raise TypeError(f"Unsupported scene item {type(item).__name__}")
 
-        draws = [encode_item(item) for item in self._items]
+        draws = [encode_item(item, (i,)) for i, item in enumerate(self._items)]
         payload: dict[str, object] = {
             "schemaVersion": 1,
             "width": self.width,
@@ -616,12 +627,13 @@ class Scene:
             payload["motions"] = {
                 name: mot.to_portable() for name, mot in self._motions.items()
             }
-        return payload
+        return payload, jobs
 
     def material_inputs(
-        self,
+        self, *, fonts: Sequence[FontSource | bytes | tuple[bytes, int]] = (),
     ) -> dict[str, float | Color | tuple[float, float] | tuple[float, float, float]]:
-        """Collect all declared live `PaintInput` defaults referenced in this Scene."""
+        """Collect live `PaintInput` defaults, evaluating any lyric bindings with these faces."""
+        dynamic = False
         inputs: dict[
             str, float | Color | tuple[float, float] | tuple[float, float, float]
         ] = {}
@@ -633,9 +645,11 @@ class Scene:
                         inputs.setdefault(arg.name, arg.value)
 
         def scan_item(item: SceneItem) -> None:
+            nonlocal dynamic
             if isinstance(item, (TextDraw, PathDraw)):
                 scan_clips(item.materials)
             elif isinstance(item, Track):
+                dynamic |= bool(item.bindings)
                 for effect in item.effects:
                     if effect.material is not None:
                         scan_clips((effect.material,))
@@ -648,6 +662,11 @@ class Scene:
 
         for item in self._items:
             scan_item(item)
+        if dynamic:
+            payload, jobs = self._describe()
+            for _, effect in bound_effects(payload, jobs, fonts):
+                if effect.material is not None:
+                    scan_clips((effect.material,))
         return inputs
 
     def export_portable(
@@ -663,9 +682,11 @@ class Scene:
         without system font access.
         """
         caller_fonts = _font_sources(fonts)
-        payload = _scene_json(self.to_portable(max_bytes=max_bytes))
-        scene, resolved = _core.portable_fonts(payload, len(caller_fonts))
-        return scene, [*caller_fonts, *(FontSource(data, index) for data, index in resolved)]
+        payload, jobs = self._describe(max_bytes)
+        scene, resolved = _core.portable_fonts(_scene_json(payload), len(caller_fonts))
+        sources = [*caller_fonts, *(FontSource(data, index) for data, index in resolved)]
+        bind(scene, jobs, sources)
+        return scene, sources
 
     def compile_hook(
         self,
@@ -674,7 +695,7 @@ class Scene:
         max_bytes: int | None = None,
     ) -> bytes:
         """Compile this Scene into standalone libplacebo Hook bytes."""
-        packed = _pack_scene_json(self.to_portable(max_bytes=max_bytes))
+        packed = _pack_scene_json(self.to_portable(max_bytes=max_bytes, fonts=fonts))
         return _core.export_draws(packed, _encode_faces(fonts), resources=False)
 
     def export(
@@ -688,7 +709,7 @@ class Scene:
         dest = Path(path)
         dest.parent.mkdir(parents=True, exist_ok=True)
         target = dest.resolve()
-        packed = _pack_scene_json(self.to_portable(max_bytes=max_bytes))
+        packed = _pack_scene_json(self.to_portable(max_bytes=max_bytes, fonts=fonts))
         faces = _encode_faces(fonts)
         try:
             mode = target.stat().st_mode
@@ -714,7 +735,7 @@ class Scene:
         fonts: Sequence[FontSource | bytes | tuple[bytes, int]] = (),
     ) -> Path:
         """Export shader, textures, and metadata to a new directory for preview/debugging."""
-        packed_scene = _pack_scene_json(self.to_portable())
+        packed_scene = _pack_scene_json(self.to_portable(fonts=fonts))
         packed_res = _core.export_draws(packed_scene, _encode_faces(fonts), resources=True)
         dest = Path(directory)
         write_packed_resources(dest, packed_res)
@@ -726,5 +747,5 @@ class Scene:
         fonts: Sequence[FontSource | bytes | tuple[bytes, int]] = (),
     ) -> PreparedScene:
         """Snapshot and prepare this Scene for fast multi-window compilation."""
-        packed = _pack_scene_json(self.to_portable())
+        packed = _pack_scene_json(self.to_portable(fonts=fonts))
         return PreparedScene(packed, fonts=fonts)

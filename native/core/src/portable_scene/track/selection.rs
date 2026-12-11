@@ -341,7 +341,7 @@ struct GlyphMetrics<'a> {
     local_center: [f64; 2],
     timing: [f64; 2],
     body_range: [usize; 2],
-    sweeps: Option<Vec<[f64; 3]>>,
+    sweeps: Option<Vec<super::wipe::Crossing>>,
 }
 
 #[derive(Serialize)]
@@ -363,6 +363,34 @@ impl Query {
         if lines.next().is_some() {
             return Err("measurement must select exactly one lyric line".into());
         }
+        self.measure_line(track, line)
+    }
+
+    pub(in crate::portable_scene) fn measure_all<'a>(
+        &self,
+        track: &'a super::Prepared,
+    ) -> Result<Vec<SpanMetrics<'a>>, Error> {
+        let mut rows = Vec::new();
+        for line in &track.plan.lines {
+            if self.span.applies_to(line, &self.target) {
+                rows.push(self.measure_line(track, line).map_err(|err| match err {
+                    Error::Message(msg) => Error::Message(format!("line {}: {msg}", line.id)),
+                    other => other,
+                })?);
+            }
+        }
+        if rows.is_empty() {
+            return Err("no lyric line matches binding".into());
+        }
+        Ok(rows)
+    }
+
+    fn measure_line<'a>(
+        &self,
+        track: &'a super::Prepared,
+        line: &'a super::TrackLine,
+    ) -> Result<SpanMetrics<'a>, Error> {
+        let plan = &track.plan;
         let layout = &line.layout;
         let selected =
             self.span

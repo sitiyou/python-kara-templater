@@ -11,6 +11,11 @@ if TYPE_CHECKING:
     from .ass import LyricSource as LyricSource
     from .ass import LyricUnit as LyricUnit
     from .ass import SourceFilter as SourceFilter
+    from .binding import Animation as Animation
+    from .binding import GlyphBinding as GlyphBinding
+    from .binding import GlyphContext as GlyphContext
+    from .binding import SweepBinding as SweepBinding
+    from .binding import SweepHit as SweepHit
     from .compiler import PreparedScene as PreparedScene
     from .compiler import compile_hook as compile_hook
     from .compiler import wasm_assets_dir as wasm_assets_dir
@@ -112,6 +117,11 @@ if TYPE_CHECKING:
     from .types import px as px
 
 _EXPORTS = {
+    "Animation": "binding",
+    "GlyphBinding": "binding",
+    "GlyphContext": "binding",
+    "SweepBinding": "binding",
+    "SweepHit": "binding",
     "AssEvent": "ass",
     "AssStyle": "ass",
     "Brush": "paint",

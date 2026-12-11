@@ -74,6 +74,27 @@ rewrite = LyricReplacement(title, "リライター", at="release", duration=0.6,
 
 要让其他效果跟随扫色时钟，可对横排歌词调用 `Scene.measure(track, spans, sweep="fill")`。正文的 `sweeps` 逐次给出扫色进入字形、到达中心和扫完的绝对秒数 `enter`、`center`、`complete`。时刻取自羽化和字形运动之前的扫色前沿。填色和描边各用独立时钟时，可用 `sweep="outline"` 查询描边。
 
+### 在扫色经过时构造动作
+
+给横排歌词的 `Track.bindings` 添加 `SweepBinding`。下面的例子用已有的歌词源 `song` 和 `WipeHighlight` 实例 `wipe`，在每次扫到正文中心时弹跳。每个字的跳高取排版高度的五分之一。
+
+```python
+from kara_templater import Animation, Keyframe, LyricSpan, Motion, SweepBinding, Track
+
+def jump(hit):
+    height = hit.target.bounds.height * 0.2
+    motion = Motion((Keyframe(0), Keyframe(0.1, y=-height), Keyframe(0.2)))
+    return Animation(at=hit.timing.center, motion=motion)
+
+track = Track(song, highlight=wipe, bindings=(SweepBinding(LyricSpan(), jump),))
+```
+
+`hit.timing` 提供绝对秒数，关键帧使用相对动作起点的秒数。`hit.selection.display` 是交接排程后的行显示区间。默认查询填充，传入 `channel="outline"` 可改用描边。回调可返回一个 `Animation` 或可迭代的多个动画。返回空元组可跳过当前目标。动画可同时携带 `motion` 和 `material`。
+
+`hit.relative(2)` 取选区内同轮扫光经过的后第二个字，越界返回 `None`。每个音节或局部扫光有自己的范围，重扫另起一轮。要跨音节查询，在 `SweepBinding` 上设置 `scope="line"`，按本行选区内所有经过的进入时刻排序，包含重扫，同刻按阅读顺序。要按阅读顺序对每个可见正文字形只调用一次，使用 `GlyphBinding(span, build)`，通过 `ctx.target.timing` 读取演唱区间。
+
+在场景序列化或编译时执行回调。先确定字体，显式提供的字体也要传给 `Scene.to_portable(fonts=...)`。更改字体、字号或排版后重新生成场景。`Scene.export_portable()` 保存数值结果和字体，Wasm 编译和 `Scene.prepare()` 后的多次窗口导出都不再调用 Python。
+
 用 `span.body_ink_bounds().center` 将效果放在正文可见字面的中央。该几何范围排除了注音和空白。测量结果的 `timing` 仍对应原先选中的字形。
 
 ## 排版与入退场

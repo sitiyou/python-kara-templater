@@ -133,6 +133,18 @@ impl Geometry {
     }
 }
 
+#[derive(serde::Serialize)]
+pub(super) struct Crossing {
+    range: [usize; 2],
+    round: usize,
+    window: [f64; 2],
+    times: [f64; 3],
+}
+
+fn round_size(parts: &[[f64; 4]], repeated: bool) -> usize {
+    if repeated { 1 } else { parts.len().max(1) }
+}
+
 pub(super) struct BodySweep<'a> {
     wipe: &'a Wipe,
     line: &'a TrackLine,
@@ -173,7 +185,7 @@ impl<'a> BodySweep<'a> {
         &mut self,
         cell: &PlacedCell,
         unit: usize,
-    ) -> Result<Vec<[f64; 3]>, Error> {
+    ) -> Result<Vec<Crossing>, Error> {
         let layout = &self.line.layout;
         let local = self
             .bindings
@@ -230,14 +242,11 @@ impl<'a> BodySweep<'a> {
         let Some(region) = arrival.region(cell.slot)? else {
             return Ok(Vec::new());
         };
-        let round_size = if local.is_none() && clock.timing.len() > 1 {
-            1
-        } else {
-            parts.len().max(1)
-        };
+        let repeated = local.is_none() && clock.timing.len() > 1;
         Ok(parts
-            .chunks(round_size)
-            .filter_map(|group| {
+            .chunks(round_size(parts, repeated))
+            .enumerate()
+            .filter_map(|(round, group)| {
                 let passes = group.iter().map(|&[start, end, a, b]| {
                     let [a, b] = if self.wipe.reverse {
                         [1. - a, 1. - b]
@@ -247,7 +256,12 @@ impl<'a> BodySweep<'a> {
                     [start, end, x + w * a, x + w * b]
                 });
                 match crossings(region, passes) {
-                    [Some(enter), Some(center), Some(complete)] => Some([enter, center, complete]),
+                    [Some(enter), Some(center), Some(complete)] => Some(Crossing {
+                        range,
+                        round,
+                        window: [group[0][0], group.last()?[1]],
+                        times: [enter, center, complete],
+                    }),
                     _ => None,
                 }
             })
@@ -644,11 +658,7 @@ impl Wipe {
         let flags = u32::from(self.reverse) | (u32::from(local_y) << 2);
         // Repeated body notes restart the front. Contiguous reading checkpoints
         // run on one clock and retain their position through rests.
-        let round_size = if passes.repeated {
-            1
-        } else {
-            passes.parts.len()
-        };
+        let round_size = round_size(passes.parts, passes.repeated);
         let mut display = line.display;
         let mut points = None;
         let projection = [slope, pivot_y];

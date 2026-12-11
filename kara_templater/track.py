@@ -637,6 +637,7 @@ class Track:
     chapter_cue: kara_templater.ChapterCue | None = None
     particles: ParticlePreset | None = None
     effects: tuple[LyricEffect, ...] = ()
+    bindings: tuple[kara_templater.GlyphBinding | kara_templater.SweepBinding, ...] = ()
     replacements: tuple[LyricReplacement, ...] = ()
     wipes: tuple[LyricWipe, ...] = ()
     channel_styles: Mapping[int, ChannelStyle] | None = None
@@ -680,6 +681,11 @@ class Track:
         self, *, width: int = 1920, height: int = 1080
     ) -> dict[str, object]:
         """Serialize to the native Rust portable_scene wire format."""
+        if self.bindings:
+            raise ValueError("dynamic lyric bindings need Scene.to_portable() for fitted layout")
+        return self._describe(width, height)
+
+    def _describe(self, width: int, height: int) -> dict[str, object]:
         return self._portable_layer({"source": self._portable_source(width, height)})
 
     def _portable_source(self, width: int, height: int) -> object:
