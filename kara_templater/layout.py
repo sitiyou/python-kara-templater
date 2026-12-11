@@ -46,6 +46,11 @@ class SweepTiming:
     window: Interval
 
     @property
+    def interval(self) -> Interval:
+        """Time from entering this glyph to clearing it, in scene seconds."""
+        return Interval(self.enter, self.complete)
+
+    @property
     def duration(self) -> float:
         """Elapsed seconds from entry to completion of this glyph crossing."""
         return self.complete - self.enter

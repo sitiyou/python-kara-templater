@@ -357,7 +357,12 @@ fn offset(p: f32) -> vec2<f32> { return vec2<f32>(0.0, -p * 10.0); }
     )
     payload = implicit.to_portable()
     assert len(payload["draws"][0]["track"]["output"]["animations"]["definitions"]) == 1
-    assert compile_hook(payload) == explicit.compile_hook()
+    fitted = scene_for(
+        lambda ctx: Motion.shader("rise", start=0.2, duration=0.3).during(
+            ctx.target.timing
+        )
+    )
+    assert compile_hook(payload) == explicit.compile_hook() == fitted.compile_hook()
 
 
 def test_shared_measurement_preserves_callback_order_across_different_scopes():
@@ -413,3 +418,245 @@ def test_material_definition_values_are_captured_for_each_instance():
         0,
         1,
     ]
+
+
+def test_timed_dissolve_example_uses_one_style_and_seven_windows():
+    from examples.timed_dissolve import build
+
+    scene = build()
+    wire = scene.to_portable()
+    draws = wire["draws"]
+    assert isinstance(draws, list)
+    table = draws[0]["track"]["output"]["animations"]
+    assert len(table["definitions"]) == 1
+    rows = table["instances"]
+    assert [row[3] for row in rows] == pytest.approx(
+        [1.17, 1.72, 1.92, 2.44, 2.72, 3.14, 3.34]
+    )
+    assert [row[5] for row in rows] == pytest.approx(
+        [0.55, 0.20, 0.52, 0.28, 0.42, 0.20, 0.20]
+    )
+    with scene.prepare() as prepared:
+        assert prepared.export_hook() == compile_hook(wire)
+        late = prepared.export_hook(start=3.4, end=3.7)
+        assert prepared.export_hook(start=1.4, end=1.7) != late
+        assert prepared.export_hook(start=3.4, end=3.7) == late
+
+
+def test_schedule_can_retime_and_chain_effects():
+    from kara_templater import Interval, StippleDissolve
+
+    window = Interval(2, 3)
+    jump = JUMP.during(window)
+    assert jump.motion is not None
+    assert jump.interval == window
+    assert jump.end == 3
+    assert JUMP.at(2).end == 2.2
+    assert Motion.shader("rise", start=0.25, duration=0.5).at(2).end == 2.75
+    assert Motion.shader("rise", start=0.25).during(window).end == 3
+    tint = MaterialClip("tint", start=0.25, end=0.5)
+    assert tint.at(2).end == 2.5
+    assert tint.during(window).end == 3
+    peel = StippleDissolve(lifetime=3).at(jump.end, duration=0.25)
+    assert peel.end == 3.25
+    with pytest.raises(ValueError, match="explicit duration"):
+        _ = MaterialClip("tint").at(1).end
+    for effect in (JUMP, tint, StippleDissolve()):
+        with pytest.raises(ValueError, match="positive"):
+            effect.during(Interval(2, 2))
+
+
+def test_whole_cell_dissolve_accepts_short_lines_and_reverse_multi_glyph_units():
+    from examples.timed_dissolve import disappear
+
+    track = Track(
+        (word(text="WiM"), word("short", "A", 8, 9)),
+        font="DejaVu Sans",
+        highlight=WipeHighlight(Color.hex("f90"), reverse=True),
+        tail=0.6,
+        bindings=(SweepBinding(LyricSpan(), disappear, scope="line"),),
+    )
+    scene = Scene().add(track)
+    wire = scene.to_portable()
+    draws = wire["draws"]
+    assert isinstance(draws, list)
+    rows = draws[0]["track"]["output"]["animations"]["instances"]
+    assert [row[1] for row in rows] == [2, 1, 0, 0]
+    assert [row[3] for row in rows[1:]] == pytest.approx([6, 6.2, 9])
+    assert rows[0][3] + rows[0][5] == pytest.approx(6)
+    assert compile_hook(wire)
+
+
+def test_repeated_sweep_requires_choosing_one_dissolve_per_cell():
+    from kara_templater import StippleDissolve
+
+    dust = StippleDissolve()
+    source = replace(
+        word(), units=(LyricUnit(0, 3, (LyricSegment(3, 4), LyricSegment(5, 6))),)
+    )
+    track = Track(
+        (source,),
+        font="DejaVu Sans",
+        highlight=WipeHighlight(Color.hex("f90"), pacing="notes"),
+        bindings=(
+            SweepBinding(LyricSpan(), lambda hit: dust.during(hit.timing.interval)),
+        ),
+    )
+    with pytest.raises(ValueError, match="multiple dissolves"):
+        Scene().add(track).compile_hook()
+
+    def animate(hit):
+        yield JUMP.at(hit.timing.center)
+        if hit.timing == hit.target.sweeps[-1]:
+            yield dust.during(hit.timing.interval)
+
+    chosen = replace(track, bindings=(SweepBinding(LyricSpan(), animate),))
+    assert Scene().add(chosen).compile_hook()
+
+
+def test_dissolve_without_wipe_and_bad_windows():
+    from kara_templater import StippleDissolve
+
+    dust = StippleDissolve()
+
+    def make_scene(start):
+        track = Track(
+            (word(),),
+            font="DejaVu Sans",
+            tail=0.5,
+            bindings=(
+                GlyphBinding(LyricSpan(), lambda ctx: dust.at(start + ctx.index * 0.1)),
+            ),
+        )
+        return Scene().add(track)
+
+    scene = make_scene(6)
+    wire = scene.to_portable()
+    assert compile_hook(wire)
+    draws = wire["draws"]
+    assert isinstance(draws, list)
+    draws[0]["track"]["output"]["animations"]["instances"][0].append(-1)
+    with pytest.raises(ValueError, match="duration must be finite and positive"):
+        compile_hook(wire)
+    assert make_scene(6.8).compile_hook()
+    with pytest.raises(ValueError, match="before fitted display"):
+        make_scene(-1).compile_hook()
+
+
+def test_fitted_keyframes_and_material_share_one_definition_for_different_durations():
+    from kara_templater import Interval
+
+    tint = MaterialClip("tint", start=0.25, end=1.25)
+    program = ShaderPaint(
+        "tint",
+        """
+fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {
+    return vec4<f32>(ink.rgb * ctx.progress, ink.a);
+}""",
+    )
+
+    def fitted(ctx):
+        window = Interval(3, 3 + 0.25 * (ctx.index + 1))
+        return Animation(
+            window.start, motion=JUMP, material=tint, duration=window.duration
+        )
+
+    def expanded(ctx):
+        d = 0.25 * (ctx.index + 1)
+        jump = Motion((Keyframe(0), Keyframe(d / 2, y=-10), Keyframe(d)))
+        return Animation(3, motion=jump, material=MaterialClip("tint", duration=d))
+
+    def scene_for(callback):
+        track = Track(
+            (word(),),
+            font="DejaVu Sans",
+            bindings=(GlyphBinding(LyricSpan(), callback),),
+        )
+        return Scene().add(track).register_material(program)
+
+    wire = scene_for(fitted).to_portable()
+    draws = wire["draws"]
+    assert isinstance(draws, list)
+    assert len(draws[0]["track"]["output"]["animations"]["definitions"]) == 1
+    assert compile_hook(wire) == scene_for(expanded).compile_hook()
+
+
+def test_neighbour_and_named_phrase_clocks_share_the_fitted_measurement():
+    visits = []
+    ref = LyricSpan.text("reply", "M")
+
+    def leave(hit):
+        other = hit.relative_line(1)
+        assert hit.relative_line(0) is hit.selection
+        named = hit.references["accent"]
+        assert named.line.id == "reply"
+        assert named.body[0].text == "M"
+        if hit.index == 0:
+            assert hit.relative(1).references["accent"] is named
+        visits.append((hit.target.line, hit.line_index, named))
+        if other is None:
+            assert hit.relative_line(-1).line.id == "lead"
+            return ()
+        assert hit.relative_line(-1) is None
+        assert other.line.id == "reply"
+        return JUMP.during(named.body[0].sweeps[0].interval)
+
+    track = Track(
+        (word("lead", "AB", 1, 2), word("reply", "WM", 2.1, 4)),
+        font="DejaVu Sans",
+        rows=1,
+        preview=0,
+        tail=0,
+        highlight=WipeHighlight(Color.hex("fc0")),
+        bindings=(SweepBinding(LyricSpan(), leave, references={"accent": ref}),),
+    )
+    with patch.object(_core, "layout_scene", wraps=_core.layout_scene) as layout:
+        scene = Scene().add(track)
+        payload = scene.to_portable()
+        assert layout.call_count == 1
+    assert [index for _, index, _ in visits] == [0, 0, 1, 1]
+    assert all(span is visits[0][2] for _, _, span in visits)
+    assert compile_hook(payload)
+    assert scene.layout() == Scene().add(replace(track, bindings=())).layout()
+
+
+def test_named_reference_needs_one_line_and_does_not_bind_the_reference():
+    source = (word("first", "AB", 1, 2), word("second", "XY", 3, 4))
+    seen = []
+
+    def animate(ctx):
+        seen.append(ctx.target.text)
+        assert ctx.relative_line(1) is None
+        return JUMP.at(ctx.references["other"].line.timing.start)
+
+    binding = GlyphBinding(
+        LyricSpan("first"), animate, references={"other": LyricSpan("second")}
+    )
+    track = Track(source, font="DejaVu Sans", bindings=(binding,))
+    assert Scene().add(track).compile_hook()
+    assert seen == ["A", "B"]
+    invalid = replace(binding, references={"other": LyricSpan()})
+    with pytest.raises(ValueError, match="reference 'other' matches 2 lines"):
+        Scene().add(replace(track, bindings=(invalid,))).to_portable()
+
+
+def test_handoff_example_delays_last_pair_without_reserving_the_row():
+    from examples.timed_dissolve import build
+
+    scene = build(handoff=True)
+    first, second = scene.layout().tracks[0].lines
+    assert first.display.end < second.display.start < second.timing.start
+    wire = scene.to_portable()
+    draws = wire["draws"]
+    assert isinstance(draws, list)
+    table = draws[0]["track"]["output"]["animations"]
+    pair = [
+        row
+        for row in table["instances"]
+        if row[0] == first.source_record
+        and row[1] >= 5
+        and "dissolve" in table["definitions"][row[4]]
+    ]
+    assert [row[3] for row in pair] == pytest.approx([3.4, 3.7])
+    assert [row[5] for row in pair] == pytest.approx([0.3, 0.3])
+    assert compile_hook(wire)

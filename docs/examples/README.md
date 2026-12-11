@@ -12,6 +12,7 @@ Choose a template by the effect you want, then run its command from the reposito
 - [path_morph.py](../../examples/path_morph.py) — Morph circle, square and star outlines
 - [text_morph.py](../../examples/text_morph.py) — Pair glyphs for a phrase transition
 - [stipple.py](../../examples/stipple.py) — Particle silhouettes, a sweep-front stipple wake, and swept-ink dissolve
+- [timed_dissolve.py](../../examples/timed_dissolve.py) — Dissolve two glyphs behind the sweep and finish in order at line end
 
 | Visual goal | Where to start |
 | --- | --- |

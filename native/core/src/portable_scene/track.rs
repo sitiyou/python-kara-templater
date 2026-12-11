@@ -713,6 +713,19 @@ impl Output {
                 materials.insert(name.to_owned(), definition);
             }
         }
+        if let Some(animations) = &self.animations {
+            let front = match &self.highlight {
+                Some(Highlight::Wipe(wipe)) => wipe.front_color,
+                _ => None,
+            };
+            let mut dissolves = std::mem::take(&mut self.bindings.dissolves);
+            dissolves.emit(
+                &plan, animations, [body, reading], fonts, (after.unwrap_or(self.color), front),
+                (&mut self.bindings, &mut draws),
+            )?;
+            self.bindings.extend_draws(&plan, &mut draws);
+            dissolves.paint(animations, &mut draws)?;
+        }
         self.bindings.apply(&mut draws);
         rewrites.apply(&mut draws);
         Ok(TrackDraws { materials, draws })

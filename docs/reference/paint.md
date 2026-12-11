@@ -169,4 +169,6 @@ MaterialClip(
 
 ### Methods
 
+- `MaterialClip.at(self, start: 'float', *, duration: 'float | None' = None) -> 'kara_templater.Animation'` — Place a lyric clip. Explicit duration replaces its local start and end.
+- `MaterialClip.during(self, interval: 'kara_templater.Interval') -> 'kara_templater.Animation'` — Run the clip from the start to the end of a scene interval.
 - `MaterialClip.to_portable(self) -> 'dict[str, object]'` — Serialize to the native Rust material::Clip wire format.

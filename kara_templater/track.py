@@ -123,6 +123,14 @@ class StippleDissolve:
             if not math.isfinite(value) or value <= 0:
                 raise ValueError(f"StippleDissolve {field} must be finite and positive")
 
+    def at(self, start: float, *, duration: float | None = None) -> kara_templater.Animation:
+        """Peel the whole glyph at start, using duration or feather. Only a wipe uses delay."""
+        return kara_templater.Animation(start, dissolve=self, duration=duration)
+
+    def during(self, interval: kara_templater.Interval) -> kara_templater.Animation:
+        """Peel the whole glyph over an interval. Particles keep their own lifetime."""
+        return self.at(interval.start, duration=interval.duration)
+
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust portable_scene stipple dissolve wire format."""
         out: dict[str, object] = {

@@ -114,6 +114,80 @@ def jump(hit):
 
 用 `span.body_ink_bounds().center` 将效果放在正文可见字面的中央。该几何范围排除了注音和空白。测量结果的 `timing` 仍对应原先选中的字形。
 
+### 扫到后第二个字时消散
+
+扫到第 3 个字时，第 1 个字开始消散，扫完第 3 个字时刚好消失。整行唱完后，末两字依次消散，各用 200 毫秒。这里用单次扫光，`wipe` 本身不设置消散。见[可运行示例](../../../examples/timed_dissolve.py)。
+
+```python
+from kara_templater import StippleDissolve, TransitionPreset
+
+dust = StippleDissolve(lifetime=1.1)
+step = 0.2
+
+def disappear(hit):
+    ahead = hit.relative(2)
+    if ahead is not None:
+        return dust.during(ahead.timing.interval)
+    return dust.at(hit.line.end + hit.tail_index(2) * step, duration=step)
+
+track = Track(
+    song, highlight=wipe, tail=0,
+    transitions=TransitionPreset(exit="none"),
+    bindings=(SweepBinding(LyricSpan(), disappear, scope="line"),),
+)
+```
+
+`hit.line.end` 是整行唱完的时刻。即使设置 `tail=0`，末两字也会按指定的时间完成消散。只有一个字时，唱完就开始消散。粒子可以在歌词行消失后继续飘动，记得给场景留足时间。
+
+多个字共用注音时，注音跟随选区里最后开始消散的字。设置 `include_ruby=False` 可以保留注音。遇到重扫，每个字只选一次经过来消散。例如，每次都弹跳，最后一次跳完再消散。
+
+```python
+bounce = Motion((Keyframe(0), Keyframe(0.5, y=-12), Keyframe(1)))
+
+def animate(hit):
+    if hit.timing.duration <= 0:
+        return ()
+    jump = bounce.during(hit.timing.interval)
+    if hit.timing == hit.target.sweeps[-1]:
+        return jump, dust.at(jump.end, duration=0.2)
+    return jump
+```
+
+动作和材质用 `.at(start)` 保留原有的局部时间。显式指定 `duration` 或调用 `.during(interval)` 时，关键帧从零开始等比缩放时间，着色器动作和材质改用指定的区间。整字消散的默认时长取自 `feather`。`delay` 只用于跟随扫光前沿的消散。
+
+`Animation.end` 返回动画中最晚的明确结束时刻，粒子飘散时间另计。把 `jump.interval.shifted(0.1)` 传给另一个效果，可让它推迟 100 毫秒并保持同样的时长。读取前要给着色器动作指定时长，给材质指定时长或终点。粒子从消散开始时的字形位置释放，之后独立飘动。移动字形时建议用关键帧，编译器无法在释放时采样任意 WGSL 动作。没有扫光时，也可以在 `GlyphBinding` 中返回这些动画。
+
+### 让退场与下一行重叠
+
+想在下一行开唱时让当前行逐字退场，可以用 `relative_line(1)` 读取下一行的选区。两类绑定都按排版顺序，只计算同一轨道内匹配本绑定的行。负数向前查找，越界返回 `None`。
+
+```python
+from kara_templater import GlyphBinding
+
+def leave(ctx):
+    following = ctx.relative_line(1)
+    start = following.line.timing.start if following is not None else ctx.line.end
+    return dust.at(start + 0.04 * ctx.index, duration=0.25)
+
+binding = GlyphBinding(LyricSpan(), leave)
+```
+
+也可以给指定的短语起名。下面让 `lead` 行的全部字形在 `answer` 行唱「声」的这段时间内消散。
+
+```python
+binding = GlyphBinding(
+    LyricSpan("lead"),
+    lambda ctx: dust.during(ctx.references["reply"].timing),
+    references={"reply": LyricSpan.text("answer", "声")},
+)
+```
+
+每个引用必须在本轨道上恰好匹配一行。`SweepBinding` 用自身的扫光通道测量引用中的字形。读取引用不会给引用的短语添加动画。
+
+运行 `python -m examples.timed_dissolve` 导出两个版本。在 `build/timed_handoff.hook` 中，末两字先上移，下一行开唱时再依次消散。
+
+交接时刻保持不变。绑定的动作、材质或消散有明确结束时刻时，目标字形会保留到那个时刻，其他字形各按自己的时间绘制。重叠多久由你决定。用绑定接管退场时，建议设置 `TransitionPreset(exit="none")`，避免整行淡出提前隐藏字形。组和导出窗口仍会裁剪画面。
+
 ## 排版与入退场
 
 用 `ruby_font`、`ruby_size`、`ruby_border`、`ruby_bold` 和

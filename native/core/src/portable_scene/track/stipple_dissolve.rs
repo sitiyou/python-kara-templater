@@ -1,5 +1,9 @@
 //! Dissolve swept lyric glyphs into matte stipple particles that drift and scatter away.
-use super::{Draw, Error, TrackLayout, TrackLine, stipple_emission::Samples, wipe::Wipe};
+use super::{
+    Draw, Error, Font, Role, TrackLayout, TrackLine,
+    effects::{Animations, Bindings},
+    stipple_emission::{Samples, Sweep, glyph_raster},
+};
 use crate::{
     path,
     portable_scene::{
@@ -90,13 +94,23 @@ impl Dissolve {
         projection: [f64; 2],
         vertical: bool,
     ) -> Option<ShaderPaint> {
+        self.paint(segments, projection, vertical, [self.delay, self.feather])
+    }
+
+    fn paint(
+        &self,
+        segments: &[[f64; 4]],
+        projection: [f64; 2],
+        vertical: bool,
+        [delay, duration]: [f64; 2],
+    ) -> Option<ShaderPaint> {
         if segments.is_empty() {
             return None;
         }
         let mut params = Vec::with_capacity(6 + segments.len() * 4);
         params.extend_from_slice(&[
-            self.delay as f32,
-            self.feather as f32,
+            delay as f32,
+            duration as f32,
             projection[0] as f32,
             projection[1] as f32,
             if vertical { 1. } else { 0. },
@@ -174,12 +188,12 @@ impl DissolveDot {
     }
 }
 
-fn build_palette(wipe: &Wipe, dissolve: &Dissolve) -> Vec<[f32; 4]> {
+fn build_palette(colors: (u32, Option<u32>), dissolve: &Dissolve) -> Vec<[f32; 4]> {
     if !dissolve.colors.is_empty() {
         return dissolve.colors.iter().map(|&c| color_rgba(c)).collect();
     }
-    let sung = color_rgba(wipe.color);
-    let accent = color_rgba(wipe.front_color.unwrap_or(0xd977_5700));
+    let sung = color_rgba(colors.0);
+    let accent = color_rgba(colors.1.unwrap_or(0xd977_5700));
     let stone = [
         (sung[0] * 0.78 + 0.04).min(1.),
         (sung[1] * 0.76 + 0.03).min(1.),
@@ -228,8 +242,8 @@ impl<'a> Emission<'a> {
     pub(super) fn draw(
         self,
         plan: &TrackLayout,
-        line: &TrackLine,
-        wipe: &Wipe,
+        follow: Option<&TrackLine>,
+        colors: (u32, Option<u32>),
     ) -> Result<Option<Draw>, Error> {
         let Self {
             spec: dissolve,
@@ -241,7 +255,7 @@ impl<'a> Emission<'a> {
         };
 
         let em_scale = plan.style.size.clamp(24., 180.) as f32 / 60.;
-        let palette = build_palette(wipe, dissolve);
+        let palette = build_palette(colors, dissolve);
         let spread = dissolve.spread as f32 * em_scale;
         let life_base = dissolve.lifetime as f32;
         let size_scale = dissolve.size as f32 * em_scale;
@@ -252,8 +266,7 @@ impl<'a> Emission<'a> {
         let mut dots = Vec::with_capacity(candidates.len());
         for c in candidates {
             let life = life_base * rng.uniform(0.78, 1.24);
-            let t_release =
-                (c.time - first) as f32 + rng.uniform(0., 0.4 * dissolve.feather as f32);
+            let t_release = (c.time - first) as f32 + rng.uniform(0., 0.4 * c.peel_duration as f32);
             duration = duration.max(t_release + life);
 
             let vx0 = base_vx + rng.approx_normal(26.) * spread;
@@ -310,18 +323,21 @@ impl<'a> Emission<'a> {
         data[8] = data.len() as f32;
         data.extend(palette.into_iter().flatten());
         // Released particles keep their own lifetime when the lyric fades out.
-        let motion = Layer::transitions(
-            line.transitions
-                .line
-                .iter()
-                .filter(|rule| rule.effect != "FadeOut"),
-            [0.; 2],
-            [1.; 2],
-            0.,
-        )
-        .map(|layer| Motion::Layers {
-            layers: vec![layer],
-        });
+        let motion = follow
+            .and_then(|line| {
+                Layer::transitions(
+                    line.transitions
+                        .line
+                        .iter()
+                        .filter(|rule| rule.effect != "FadeOut"),
+                    [0.; 2],
+                    [1.; 2],
+                    0.,
+                )
+            })
+            .map(|layer| Motion::Layers {
+                layers: vec![layer],
+            });
         grid.draw(Paint {
             window: [first, stop],
             transform: identity(),
@@ -332,5 +348,183 @@ impl<'a> Emission<'a> {
             mask: dissolve.particle_shape.as_ref(),
         })
         .map(Some)
+    }
+}
+
+// Whole-cell effects are independent of the highlight and paint both sides of a wipe.
+#[derive(Clone, Copy)]
+struct Window {
+    style: usize,
+    at: f64,
+    duration: f64,
+    ruby: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Schedule(std::collections::HashMap<(usize, usize), Window>);
+
+impl Schedule {
+    pub(super) fn insert(
+        &mut self,
+        record: usize,
+        slot: usize,
+        style: usize,
+        at: f64,
+        duration: f64,
+        ruby: bool,
+    ) -> Result<(), Error> {
+        if !at.is_finite() || !duration.is_finite() || duration <= 0. {
+            return Err("glyph dissolve needs a finite start and a positive duration".into());
+        }
+        if self
+            .0
+            .insert(
+                (record, slot),
+                Window {
+                    style,
+                    at,
+                    duration,
+                    ruby,
+                },
+            )
+            .is_some()
+        {
+            return Err(Error::Message(format!(
+                "record {record}, cell {slot}: multiple dissolves on one glyph; select a single crossing"
+            )));
+        }
+        Ok(())
+    }
+
+    pub(super) fn emit(
+        &mut self,
+        plan: &TrackLayout,
+        animations: &Animations,
+        roles: [&Role; 2],
+        fonts: &[&Font],
+        colors: (u32, Option<u32>),
+        (bindings, draws): (&mut Bindings, &mut Vec<Draw>),
+    ) -> Result<(), Error> {
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        for line in &plan.lines {
+            let mut batches = std::collections::BTreeMap::new();
+            let mut readings = std::collections::HashMap::<usize, Window>::new();
+            for cell in &line.layout.body.cells {
+                if let Some(&window) = self.0.get(&(line.record, cell.slot)) {
+                    if let Some(unit) = cell.unit.filter(|_| window.ruby) {
+                        // Keep a shared reading until the last selected body cell starts peeling.
+                        let current = readings.entry(unit).or_insert(window);
+                        if current.at < window.at {
+                            *current = window;
+                        }
+                    }
+                }
+            }
+            for row in &line.layout.readings {
+                if let Some(&window) = readings.get(&row.unit) {
+                    for cell in &row.row.cells {
+                        self.0.insert((line.record, cell.slot), window);
+                    }
+                }
+            }
+            let body = line.layout.body.cells.iter().map(|c| (c, false));
+            let ruby = line
+                .layout
+                .readings
+                .iter()
+                .flat_map(|r| &r.row.cells)
+                .map(|c| (c, true));
+            for (cell, ruby) in body.chain(ruby) {
+                let Some(&Window {
+                    style,
+                    at,
+                    duration,
+                    ..
+                }) = self.0.get(&(line.record, cell.slot))
+                else {
+                    continue;
+                };
+                if at < line.display[0] - 1e-8 {
+                    return Err(Error::Message(format!(
+                        "record {}, glyph {:?}: dissolve starts before fitted display window {:?}",
+                        line.record, cell.text, line.display
+                    )));
+                }
+                bindings.keep_until(line.record, cell.slot, at + duration);
+                let role = roles[usize::from(ruby)];
+                let Some(raster) = glyph_raster(role, cell, line, fonts)? else {
+                    continue;
+                };
+                let spec = animations.dissolve(style);
+                let batch = batches
+                    .entry(style)
+                    .or_insert_with(|| Emission::new(spec, line));
+                let step = if ruby { 2.8 } else { 3.6 };
+                let points = batch
+                    .samples
+                    .interior(&raster, step / spec.density.sqrt().clamp(0.6, 1.8));
+                // Freeze the same cell transform used by the text at release. The
+                // particles are then independent of later movement and row handoffs.
+                let (base, mut layers) = super::cell_placement(
+                    cell,
+                    line,
+                    &role.style,
+                    line.transitions.glyph(cell.slot),
+                    true,
+                );
+                for (onset, motion) in bindings.motions(line.record, cell.slot) {
+                    if onset <= at {
+                        layers.extend(motion);
+                    }
+                }
+                let mut pose = crate::affine::Pose::from(base);
+                for layer in layers {
+                    pose = pose.compose(layer.freeze(at)?.base_transform());
+                }
+                let sweep = Sweep {
+                    projection: [0.; 2],
+                    local_y: false,
+                    ruby,
+                    display: [at, at + duration],
+                    transform: pose.values(),
+                    peel_duration: duration,
+                };
+                batch.samples.collect(&points, sweep, |_| Some(0.));
+            }
+            for batch in batches.into_values() {
+                draws.extend(batch.draw(plan, None, colors)?);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn paint(&self, animations: &Animations, draws: &mut [Draw]) -> Result<(), Error> {
+        if self.0.is_empty() {
+            return Ok(());
+        }
+        for draw in draws {
+            let Some((record, slot, _)) = draw.lyric_cell else {
+                continue;
+            };
+            let Some(window) = self.0.get(&(record, slot)) else {
+                continue;
+            };
+            if draw.paint.is_some() {
+                return Err("glyph dissolve conflicts with another glyph shader paint".into());
+            }
+            if draw.stop <= window.at {
+                continue;
+            }
+            let start = window.at - draw.first;
+            draw.paint = animations.dissolve(window.style).paint(
+                &[[start, start, 0., 0.]],
+                [0.; 2],
+                false,
+                [0., window.duration],
+            );
+        }
+        Ok(())
     }
 }

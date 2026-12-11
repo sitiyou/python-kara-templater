@@ -16,6 +16,8 @@ Motion(
 
 ### Methods
 
+- `Motion.at(self, start: 'float', *, duration: 'float | None' = None) -> 'kara_templater.Animation'` — Place a lyric motion, optionally fitting its full timeline to duration.
+- `Motion.during(self, interval: 'kara_templater.Interval') -> 'kara_templater.Animation'` — Fit the motion to a scene interval, preserving relative keyframe spacing.
 - `Motion.from_relative_keyframes(start: 'float', *keyframes: 'Keyframe') -> 'Motion'` — Place pose keyframes at offsets in seconds from a scene start time.
 - `Motion.shader(program: 'str', *, start: 'float | None' = None, duration: 'float | None' = None, parameters: 'Sequence[float]' = ()) -> 'Motion'` — Bind a registered ShaderMotion program by name.
 - `Motion.to_portable(self) -> 'dict[str, object]'` — Serialize to the native Rust portable_scene Motion wire format.

@@ -465,6 +465,8 @@ StippleDissolve(
 
 ### Methods
 
+- `StippleDissolve.at(self, start: 'float', *, duration: 'float | None' = None) -> 'kara_templater.Animation'` — Peel the whole glyph at start, using duration or feather. Only a wipe uses delay.
+- `StippleDissolve.during(self, interval: 'kara_templater.Interval') -> 'kara_templater.Animation'` — Peel the whole glyph over an interval. Particles keep their own lifetime.
 - `StippleDissolve.to_portable(self) -> 'dict[str, object]'` — Serialize to the native Rust portable_scene stipple dissolve wire format.
 
 ## `StippleWake`

@@ -42,14 +42,21 @@ and indices for WebAssembly.
 When a track has glyph or sweep bindings, Python requests fitted measurements
 from Rust in one batch. Bindings with the same track path, span and sweep
 channel share immutable measurements. Python runs callbacks in declaration
-order. Each track stores distinct motion and material combinations in
+order. Each track stores distinct combinations of motion, material and dissolve style in
 `output.animations.definitions`. Its ordered `instances` contain
 `[sourceRecord, bodyStart, bodyEnd, at, definitionIndex]`. The body range
 is half-open, the start time is in scene seconds and the definition index
-is zero-based. The track omits the table when no callback emits an animation.
+is zero-based. A sixth value sets the fitted duration in seconds. Such instances
+use normalized keyframes and share a definition across different lengths.
+The track omits the table when no callback emits an animation.
 
 The native and Wasm compilers match each target to a shaped body cell by
 record and range. They apply the instances after static effects. Keyframe
-layers are prepared once per definition and shifted for each instance.
+layers are prepared once per definition and shifted and scaled for each instance.
+Whole-glyph dissolves share a particle batch per line and definition. The
+compiler applies the peel to both sides of the highlight. Emitted particles
+use the glyph transform sampled at the start of the peel. Only the final
+draws for an animated cell extend to its explicit finish. Neither measurements
+nor other rows change. Named references share the same measurement batch.
 Omitted shader and material durations come from the target's singing interval.
 Rebuild the portable scene after changing fonts, lyrics, timing or layout.

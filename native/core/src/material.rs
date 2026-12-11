@@ -289,6 +289,21 @@ impl Clip {
             ..self.clone()
         })
     }
+    pub fn finish(&self, at: f64) -> Option<f64> {
+        self.duration.map(|duration| at + self.start + duration)
+    }
+
+    pub fn on_animation(&self, clock: [f64; 2], duration: Option<f64>) -> Rc<Self> {
+        match duration {
+            Some(seconds) => Rc::new(Self {
+                lyric_clock: Some(clock),
+                start: 0.,
+                duration: Some(seconds),
+                ..self.clone()
+            }),
+            None => self.on_lyric(clock),
+        }
+    }
     pub fn is_fill(&self) -> bool {
         matches!(self.target, Target::Fill)
     }

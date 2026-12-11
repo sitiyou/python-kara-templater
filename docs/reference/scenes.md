@@ -303,20 +303,30 @@ SweepTiming(
 ### Properties
 
 - `SweepTiming.duration: float` — Elapsed seconds from entry to completion of this glyph crossing.
+- `SweepTiming.interval: Interval` — Time from entering this glyph to clearing it, in scene seconds.
 
 ## `Animation`
 
-Place a local motion or material at an absolute scene time in seconds.
+Place a local motion, material or whole-glyph dissolve at an absolute scene time in seconds.
 
-An omitted shader or material duration uses the target's singing duration.
+A supplied duration fits all effects to the same interval. Otherwise, local timing
+applies and an omitted shader or material duration uses the target's singing duration.
+A whole-glyph dissolve ignores the wipe delay and defaults to its feather time.
 
 ```python
 Animation(
     at: float,
     motion: Motion | None = None,
     material: MaterialClip | None = None,
+    dissolve: StippleDissolve | None = None,
+    duration: float | None = None,
 )
 ```
+
+### Properties
+
+- `Animation.end: float` — Latest explicit end of the animation, excluding drifting particles.
+- `Animation.interval: Interval` — Scene interval from placement through the last explicit finish.
 
 ## `GlyphBinding`
 
@@ -326,6 +336,7 @@ Build animations for each visible body glyph of a lyric selection.
 GlyphBinding(
     span: LyricSpan,
     build: Callable[[GlyphContext], Animation | Iterable[Animation]],
+    references: Mapping[str, LyricSpan] | None = None,
 )
 ```
 
@@ -338,16 +349,23 @@ GlyphContext(
     selection: MeasuredSpan,
     glyphs: tuple[MeasuredGlyph, ...],
     index: int,
+    *,
+    lines: tuple[MeasuredSpan, ...] = (),
+    line_index: int = 0,
+    references: Mapping[str, MeasuredSpan] = <factory>,
 )
 ```
 
 ### Properties
 
+- `GlyphContext.line: Interval` — Singing interval of the full line.
 - `GlyphContext.target: MeasuredGlyph` — Return the current shaped glyph.
 
 ### Methods
 
 - `GlyphContext.relative(self, offset: 'int') -> 'MeasuredGlyph | None'` — Look up a selected neighbour in reading order, or None at the boundary.
+- `GlyphContext.relative_line(self, offset: 'int') -> 'MeasuredSpan | None'` — Return the selection on a neighbouring matched line, or None at the boundary.
+- `GlyphContext.tail_index(self, count: 'int') -> 'int'` — Zero-based position among the last count glyphs. Raise outside that tail.
 
 ## `SweepBinding`
 
@@ -363,6 +381,7 @@ SweepBinding(
     build: Callable[[SweepHit], Animation | Iterable[Animation]],
     channel: Literal['fill', 'outline'] = 'fill',
     scope: Literal['round', 'line'] = 'round',
+    references: Mapping[str, LyricSpan] | None = None,
 )
 ```
 
@@ -375,17 +394,24 @@ SweepHit(
     selection: MeasuredSpan,
     crossings: tuple[tuple[MeasuredGlyph, SweepTiming], ...],
     index: int,
+    *,
+    lines: tuple[MeasuredSpan, ...] = (),
+    line_index: int = 0,
+    references: Mapping[str, MeasuredSpan] = <factory>,
 )
 ```
 
 ### Properties
 
+- `SweepHit.line: Interval` — Singing interval of the full line.
 - `SweepHit.target: MeasuredGlyph` — Return the glyph reached by this crossing.
 - `SweepHit.timing: SweepTiming` — Return absolute crossing times and the source sweep window.
 
 ### Methods
 
 - `SweepHit.relative(self, offset: 'int') -> 'SweepHit | None'` — Move in traversal order within the binding scope, or return None.
+- `SweepHit.relative_line(self, offset: 'int') -> 'MeasuredSpan | None'` — Return the selection on a neighbouring matched line, or None at the boundary.
+- `SweepHit.tail_index(self, count: 'int') -> 'int'` — Zero-based position among the last count crossings. Raise outside that tail.
 
 ## `MeasuredLine`
 

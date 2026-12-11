@@ -10,6 +10,7 @@ pub(super) struct Candidate {
     pub y: f32,
     pub time: f64,
     pub ruby: bool,
+    pub peel_duration: f64,
 }
 
 struct Reservoir<T> {
@@ -45,6 +46,7 @@ pub(super) struct Sweep {
     pub projection: [f64; 2],
     pub local_y: bool,
     pub ruby: bool,
+    pub peel_duration: f64,
     pub display: [f64; 2],
     pub transform: [f64; 6],
 }
@@ -118,6 +120,7 @@ impl Samples {
             projection: [slope, pivot],
             local_y,
             ruby,
+            peel_duration,
             display: [first, stop],
             transform: [a, b, c, d, tx, ty],
         } = sweep;
@@ -135,6 +138,7 @@ impl Samples {
                     y: (b * x + d * y + ty) as f32,
                     time,
                     ruby,
+                    peel_duration,
                 },
                 &mut self.rng,
             );

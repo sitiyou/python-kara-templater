@@ -12,6 +12,7 @@
 - [path_morph.py](../../../examples/path_morph.py) — 圆形、方形与星形轮廓之间的形变
 - [text_morph.py](../../../examples/text_morph.py) — 按字配对的乐句转场
 - [stipple.py](../../../examples/stipple.py) — 点画插图形变、走字前沿尾迹与扫后字形点彩消散
+- [timed_dissolve.py](../../../examples/timed_dissolve.py) — 跟随后第二个字的扫光消散，唱完后依次收尾
 
 | 想做的效果 | 从这里开始 |
 | --- | --- |

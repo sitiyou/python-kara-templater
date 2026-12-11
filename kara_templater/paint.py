@@ -6,6 +6,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+import kara_templater
+
 from .types import Color, Vec2
 
 
@@ -254,6 +256,14 @@ class MaterialClip:
             raise ValueError("MaterialClip duration must be positive")
         if self.wipe_mix is not None and not 0.0 <= self.wipe_mix <= 1.0:
             raise ValueError("MaterialClip wipe_mix must be between 0 and 1")
+
+    def at(self, start: float, *, duration: float | None = None) -> kara_templater.Animation:
+        """Place a lyric clip. Explicit duration replaces its local start and end."""
+        return kara_templater.Animation(start, material=self, duration=duration)
+
+    def during(self, interval: kara_templater.Interval) -> kara_templater.Animation:
+        """Run the clip from the start to the end of a scene interval."""
+        return self.at(interval.start, duration=interval.duration)
 
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust material::Clip wire format."""

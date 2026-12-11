@@ -45,6 +45,14 @@ class Motion:
         elif len(self.keyframes) < 2:
             raise ValueError("keyframe Motion requires at least 2 keyframes")
 
+    def at(self, start: float, *, duration: float | None = None) -> kara_templater.Animation:
+        """Place a lyric motion, optionally fitting its full timeline to duration."""
+        return kara_templater.Animation(start, motion=self, duration=duration)
+
+    def during(self, interval: kara_templater.Interval) -> kara_templater.Animation:
+        """Fit the motion to a scene interval, preserving relative keyframe spacing."""
+        return self.at(interval.start, duration=interval.duration)
+
     @classmethod
     def from_relative_keyframes(cls, start: float, *keyframes: Keyframe) -> Motion:
         """Place pose keyframes at offsets in seconds from a scene start time."""
@@ -69,18 +77,24 @@ class Motion:
 
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust portable_scene Motion wire format."""
+        return self._encode(fit=False)
+
+    def _encode(self, *, fit: bool) -> dict[str, object]:
         if self.program is not None:
             out: dict[str, object] = {
                 "type": "glyph",
                 "effect": self.program,
                 "parameters": list(self.parameters),
             }
-            if self.start is not None:
+            if not fit and self.start is not None:
                 out["start"] = self.start
-            if self.duration is not None:
+            if not fit and self.duration is not None:
                 out["duration"] = self.duration
             return out
 
+        length = self.keyframes[-1].time if fit else 1.0
+        if not math.isfinite(length) or length <= 0:
+            raise ValueError("fitting a motion requires a positive last keyframe time")
         k0 = self.keyframes[0]
         base: dict[str, object] = {
             # Browser JSON drops the sign of zero coordinates.
@@ -96,8 +110,8 @@ class Motion:
                 continue
             clips.append(
                 {
-                    "at": prev.time,
-                    "duration": dur,
+                    "at": prev.time / length,
+                    "duration": dur / length,
                     "curve": encode_curve(prev.easing),
                     "hold": True,
                     "motion": {

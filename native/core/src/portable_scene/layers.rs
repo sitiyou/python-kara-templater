@@ -385,6 +385,10 @@ impl Layer {
         })
     }
 
+    pub(super) fn finish(&self) -> Option<f64> {
+        self.calls.iter().map(|call| call.start + call.duration).reduce(f64::max)
+    }
+
     pub(super) fn freeze(&self, time: f64) -> Result<Rc<Self>> {
         let base = capture::at(&self.base, &self.calls, time)?;
         Ok(Rc::new(Self {

@@ -3,12 +3,12 @@ use super::{Draw, Error, TrackLayout};
 use crate::{
     clips::FragmentClip,
     material::Clip,
-    portable_scene::{layers::Layer, Motion},
+    portable_scene::{Motion, layers::Layer},
 };
 use serde::Deserialize;
 use std::{collections::HashMap, rc::Rc};
 
-use super::selection::{body_clock, Clock, Span, Target};
+use super::selection::{Clock, Span, Target, body_clock};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -104,16 +104,33 @@ pub(super) struct Animations {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Animation {
+    dissolve: Option<super::stipple_dissolve::Dissolve>,
     motion: Option<Motion>,
     material: Option<Clip>,
 }
 
-// Positional wire record: source record, half-open body range, scene seconds, definition.
+// Positional wire record: source record, half-open body range, scene seconds, definition, optional fitted duration.
 #[derive(Deserialize)]
-struct Instance(usize, usize, usize, f64, usize);
+struct Instance(
+    usize,
+    usize,
+    usize,
+    f64,
+    usize,
+    #[serde(default)] Option<f64>,
+);
 
 impl Animations {
+    pub(super) fn dissolve(&self, index: usize) -> &super::stipple_dissolve::Dissolve {
+        self.definitions[index].dissolve.as_ref().unwrap()
+    }
+
     fn append(&self, plan: &TrackLayout, bindings: &mut Bindings) -> Result<(), Error> {
+        for definition in &self.definitions {
+            if let Some(spec) = &definition.dissolve {
+                spec.validate()?;
+            }
+        }
         let mut cells = HashMap::new();
         for line in &plan.lines {
             for cell in &line.layout.body.cells {
@@ -121,17 +138,41 @@ impl Animations {
             }
         }
         let mut templates = vec![None; self.definitions.len()];
-        for &Instance(record, start, end, at, index) in &self.instances {
+        for &Instance(record, start, end, at, index, duration) in &self.instances {
             let definition = self.definitions.get(index).ok_or_else(|| {
-                Error::Message(format!("unknown animation definition {index} on record {record}"))
+                Error::Message(format!(
+                    "unknown animation definition {index} on record {record}"
+                ))
             })?;
             let &(layout, cell) = cells.get(&(record, start, end)).ok_or_else(|| {
                 Error::Message(format!(
                     "record {record}: animation range {start}..{end} must match one shaped body glyph"
                 ))
             })?;
-            let [first, last] = body_clock(layout, cell)?;
-            let clock = [at, at + (last - first)];
+            if duration.is_some_and(|d| !d.is_finite() || d <= 0.) {
+                return Err("animation duration must be finite and positive".into());
+            }
+            if let Some(spec) = &definition.dissolve {
+                bindings.dissolves.insert(
+                    record,
+                    cell.slot,
+                    index,
+                    at,
+                    duration.unwrap_or(spec.feather),
+                    spec.include_ruby,
+                )?;
+                if definition.motion.is_none() && definition.material.is_none() {
+                    continue;
+                }
+            }
+            let length = match duration {
+                Some(length) => length,
+                None => {
+                    let [first, last] = body_clock(layout, cell)?;
+                    last - first
+                }
+            };
+            let clock = [at, at + length];
             if !clock[1].is_finite() || clock[1] <= at {
                 return Err("lyric animation requires a positive singing interval".into());
             }
@@ -141,19 +182,48 @@ impl Animations {
                         Some(template) => template,
                         slot => slot.insert(Layer::at_lyric(motion, [0., 1.])?),
                     };
-                    Layer::place_template(template, at, 1.)
+                    Layer::place_template(template, at, duration.unwrap_or(1.))
                 }
                 Some(motion) => Layer::at_lyric(motion, clock)?,
                 None if definition.material.is_some() => Vec::new(),
                 None => return Err("empty lyric animation definition".into()),
             };
+            // A callback may deliberately keep a cell past the fitted handoff.
+            // Inferred singing durations are playback clocks, not new visibility requests.
+            let mut end = duration.map(|_| clock[1]);
+            if end.is_none() {
+                if !matches!(
+                    definition.motion,
+                    Some(Motion::Glyph { duration: None, .. })
+                ) {
+                    end = motion
+                        .iter()
+                        .filter_map(|layer| layer.finish())
+                        .reduce(f64::max);
+                }
+                if let Some(stop) = definition
+                    .material
+                    .as_ref()
+                    .and_then(|clip| clip.finish(at))
+                {
+                    end = Some(end.map_or(stop, |t| t.max(stop)));
+                }
+            }
+            if let Some(stop) = end {
+                bindings.keep_until(record, cell.slot, stop);
+            }
             let bound = Bound {
                 onset: at,
-                material: definition.material.as_ref().map(|clip| clip.on_lyric(clock)),
+                material: definition
+                    .material
+                    .as_ref()
+                    .map(|clip| clip.on_animation(clock, duration)),
                 motion,
                 pieces: Vec::new(),
             };
-            bindings.stacks.entry((record, cell.slot))
+            bindings
+                .stacks
+                .entry((record, cell.slot))
                 .or_default()
                 .push(Rc::new(bound));
         }
@@ -165,12 +235,45 @@ type TimedBindings = Vec<(usize, [f64; 2])>;
 
 #[derive(Default)]
 pub(super) struct Bindings {
+    pub(super) dissolves: super::stipple_dissolve::Schedule,
+    finishes: HashMap<(usize, usize), f64>,
     stacks: HashMap<(usize, usize), Vec<Rc<Bound>>>,
     pub(super) colors: super::paint::GlyphColors,
     display_clocks: HashMap<usize, [f64; 2]>,
 }
 
 impl Bindings {
+    pub(super) fn keep_until(&mut self, record: usize, slot: usize, stop: f64) {
+        self.finishes
+            .entry((record, slot))
+            .and_modify(|t| *t = t.max(stop))
+            .or_insert(stop);
+    }
+
+    // Only extend the final paint pass. Earlier repeat windows, scanline overlays
+    // and the row schedule must retain their original endpoints.
+    pub(super) fn extend_draws(&self, plan: &TrackLayout, draws: &mut [Draw]) {
+        if self.finishes.is_empty() {
+            return;
+        }
+        let ends: HashMap<_, _> = plan
+            .lines
+            .iter()
+            .map(|l| (l.record, l.display[1]))
+            .collect();
+        for draw in draws {
+            let Some((record, slot, _)) = draw.lyric_cell else {
+                continue;
+            };
+            let Some(&stop) = self.finishes.get(&(record, slot)) else {
+                continue;
+            };
+            if draw.stop == ends[&record] && draw.clock_start.is_none() && draw.band.is_none() {
+                draw.stop = draw.stop.max(stop);
+            }
+        }
+    }
+
     pub(super) fn motions(&self, record: usize, slot: usize) -> Vec<(f64, Vec<Rc<Layer>>)> {
         self.stacks
             .get(&(record, slot))
@@ -260,7 +363,7 @@ impl Bindings {
                                 },
                                 line.id,
                                 slot
-                            )))
+                            )));
                         }
                     }
                 }

@@ -1508,3 +1508,82 @@ def test_render_cross_group_handoffs_follow_fixed_or_authored_placement(tmp_path
     red, green = colors(frames[28])
     assert green > 100
     assert red > 100 if moving else red == 0
+
+
+def test_scheduled_dissolve_keeps_shared_reading_until_last_cell(tmp_path: Path):
+    from kara_templater import GlyphBinding
+
+    line = LyricSource("pair", 0.1, 1.5, "HH", (
+        LyricUnit(0, 2, (LyricSegment(0.1, 1.5, "XX"),)),
+    ))
+    dust = StippleDissolve(colors=(Color(255, 0, 0),), lifetime=0.5)
+    track = Track(
+        (line,), rows=1, font="DejaVu Sans", size=90, anchor="center",
+        color=Color(255, 255, 255), ruby_color=Color(0, 255, 0),
+        preview=0, tail=0.4, transitions=TransitionPreset(enter="none", exit="none"),
+        bindings=(GlyphBinding(LyricSpan(), lambda ctx: dust.at(.4 + .5 * ctx.index, duration=.15)),),
+    )
+    hook = tmp_path / "shared-reading.hook"
+    Scene(width=W, height=H, fps=24, end=1.9).add(track).export(hook)
+    frames = _render_frames(hook, count=32)
+
+    def counts(index: int):
+        frame = frames[index]
+        white = green = red = 0
+        for r, g, b in zip(frame[::3], frame[1::3], frame[2::3], strict=True):
+            white += min(r, g, b) > 180
+            green += g > max(r, b) + 60
+            red += r > max(g, b) + 60
+        return white, green, red
+
+    body, ruby, dust_before = counts(7)
+    partial, reading, dust_during = counts(16)
+    remaining, remaining_ruby, _ = counts(29)
+    assert min(body, ruby) > 100 and dust_before == 0
+    assert body * .35 < partial < body * .65
+    assert reading > ruby * .9 and dust_during > 20
+    assert remaining == remaining_ruby == 0
+
+
+def test_bound_exits_survive_handoff_and_dust_uses_pose_at_release(tmp_path: Path):
+    from kara_templater import GlyphBinding
+
+    def line(name, text, start, end):
+        unit = LyricUnit(0, len(text), (LyricSegment(start, end),))
+        return LyricSource(name, start, end, text, (unit,))
+
+    dust = StippleDissolve(
+        colors=(Color(255, 0, 0),), lifetime=0.5, spread=0, drift=Vec2(0, 0),
+    )
+
+    def leave(ctx):
+        if ctx.index == 0:
+            return Motion((Keyframe(0), Keyframe(0.4, opacity=0))).at(0.9)
+        slide = Motion((Keyframe(0), Keyframe(0.5, x=160)))
+        return slide.at(0.6), dust.at(1.0, duration=0.3)
+
+    track = Track(
+        (line("first", "HH", 0.2, 0.7), line("second", "I", 0.8, 1.55)),
+        font="DejaVu Sans", rows=1, anchor="center", size=80, preview=0, tail=0,
+        lane_gap=0, transitions=TransitionPreset(enter="none", exit="none"),
+        bindings=(GlyphBinding(LyricSpan("first"), leave),),
+    )
+    scene = Scene(width=W, height=H, fps=20, end=1.8).add(track)
+    assert [row.display for row in scene.layout().tracks[0].lines] == [(0.2, 0.7), (0.8, 1.55)]
+    hook = tmp_path / "overlap.hook"
+    scene.export(hook)
+    frames = _render_frames(hook, fps=20, count=30)
+
+    def columns(frame, dust=False):
+        pixels = zip(frame[::3], frame[1::3], frame[2::3], strict=True)
+        return [i % W for i, (r, g, b) in enumerate(pixels)
+                if (r > max(g, b) + 60 if dust else min(r, g, b) > 140)]
+
+    overlap = columns(frames[17])
+    assert min(overlap) < 280 and max(overlap) > 440
+    assert any(317 <= x <= 323 for x in overlap)
+    released = [x for x in columns(frames[20]) if x > 400]
+    particles = columns(frames[25], dust=True)
+    assert len(particles) > 50
+    assert abs(sum(particles) / len(particles) - sum(released) / len(released)) < 6
+    assert all(310 < x < 330 for x in columns(frames[28]))

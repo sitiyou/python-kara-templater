@@ -487,7 +487,7 @@ impl Wipe {
             draws.extend(wake.draw(plan, line, self)?);
         }
         if let Some(dissolve) = dissolve {
-            draws.extend(dissolve.draw(plan, line, self)?);
+            draws.extend(dissolve.draw(plan, Some(line), (self.color, self.front_color))?);
         }
         Ok(())
     }
@@ -770,6 +770,7 @@ impl Wipe {
                     }
                     if let Some((wake_points, dissolve_points)) = &points {
                         let sweep = Sweep {
+                            peel_duration: peel.map_or(0., |spec| spec.feather),
                             projection,
                             local_y,
                             ruby: particles.ruby,

@@ -121,6 +121,80 @@ Callbacks run when serializing or compiling a scene. Choose fonts first and pass
 
 Use `span.body_ink_bounds().center` to place an effect over the visible body text. This geometry excludes ruby and whitespace. The measurement's `timing` still reflects the selected cells.
 
+### Dissolve a glyph two crossings later
+
+When the front reaches the third glyph, dissolve the first over the third glyph’s crossing. After singing ends, dissolve the last two in sequence, 200 ms each. Use a single pass and a wipe without its own dissolve. See the [runnable example](../../examples/timed_dissolve.py).
+
+```python
+from kara_templater import StippleDissolve, TransitionPreset
+
+dust = StippleDissolve(lifetime=1.1)
+step = 0.2
+
+def disappear(hit):
+    ahead = hit.relative(2)
+    if ahead is not None:
+        return dust.during(ahead.timing.interval)
+    return dust.at(hit.line.end + hit.tail_index(2) * step, duration=step)
+
+track = Track(
+    song, highlight=wipe, tail=0,
+    transitions=TransitionPreset(exit="none"),
+    bindings=(SweepBinding(LyricSpan(), disappear, scope="line"),),
+)
+```
+
+`hit.line.end` is the end of singing. The last two glyphs finish peeling even with `tail=0`. A one-glyph line starts peeling immediately at line end. Particles can drift past the display window. Extend the scene to see their full lifetime.
+
+For a shared reading, the last selected glyph to start peeling sets its timing. Use `include_ruby=False` to leave readings intact. With a repeated note, choose one crossing per glyph for the dissolve. For example, jump on every pass and dissolve after the last jump.
+
+```python
+bounce = Motion((Keyframe(0), Keyframe(0.5, y=-12), Keyframe(1)))
+
+def animate(hit):
+    if hit.timing.duration <= 0:
+        return ()
+    jump = bounce.during(hit.timing.interval)
+    if hit.timing == hit.target.sweeps[-1]:
+        return jump, dust.at(jump.end, duration=0.2)
+    return jump
+```
+
+Use `.at(start)` on a motion or material to preserve its local timing. An explicit `duration` or `.during(interval)` scales keyframe times from zero and replaces the local window for shaders and materials. A whole-glyph dissolve uses `feather` as its default duration. Only the sweep-front version uses `delay`.
+
+`Animation.end` gives the latest explicit finish, excluding drifting particles. Use `jump.interval.shifted(0.1)` to repeat the same timing 100 ms later on another effect. Supply a duration for shaders and a duration or end for materials before reading it. Particles start at the glyph pose when the dissolve begins. Later movements leave them behind. Use keyframes for the moving glyph. The compiler cannot sample arbitrary WGSL motion at release. For lines without wipes, return the same animations from a `GlyphBinding`.
+
+### Overlap an exit with the next line
+
+To start an exit when the next line starts singing, read the next selection with `relative_line(1)`. Both binding types count only matching lines on the same track, in layout order. Negative offsets look back. An offset beyond the selection returns `None`.
+
+```python
+from kara_templater import GlyphBinding
+
+def leave(ctx):
+    following = ctx.relative_line(1)
+    start = following.line.timing.start if following is not None else ctx.line.end
+    return dust.at(start + 0.04 * ctx.index, duration=0.25)
+
+binding = GlyphBinding(LyricSpan(), leave)
+```
+
+To use a specific phrase instead, name a reference. Here every glyph in the line `lead` dissolves while 声 is sung in the line `answer`.
+
+```python
+binding = GlyphBinding(
+    LyricSpan("lead"),
+    lambda ctx: dust.during(ctx.references["reply"].timing),
+    references={"reply": LyricSpan.text("answer", "声")},
+)
+```
+
+Each reference must match one line on this track. A `SweepBinding` measures the referenced glyphs on its own sweep channel. Reading a reference never schedules an animation on that phrase.
+
+Run `python -m examples.timed_dissolve` to export both versions. In `build/timed_handoff.hook`, the last pair rises before the next line cues the dissolve.
+
+The row handoff stays fixed. A bound motion, material or dissolve with an explicit end keeps its target on screen through that time. Other glyphs follow their own schedules. The author controls overlap. Use `TransitionPreset(exit="none")` when the binding handles the exit. A separate whole-line fade can hide the glyph early. Group and export windows still clip the result.
+
 ## Layout and transitions
 
 Use `ruby_font`, `ruby_size`, `ruby_border`, `ruby_bold`, and `ruby_italic`
