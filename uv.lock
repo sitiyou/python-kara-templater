@@ -85,7 +85,7 @@ wheels = [
 
 [[package]]
 name = "kara-templater"
-version = "2.3.0"
+version = "2.4.0"
 source = { editable = "." }
 dependencies = [
     { name = "orjson", marker = "platform_python_implementation == 'CPython'" },
