@@ -368,7 +368,7 @@ fn track_with_id<'a>(entries: &'a [Input], id: &str) -> Option<&'a super::track:
 /// The scene and optional request pointers span the declared number of bytes.
 /// Faces contains count live bound handles. Out is writable. Release the
 /// status-prefixed JSON response with kara_free_bytes.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_layout_scene(
     ptr: *const u8,
     len: usize,
@@ -381,10 +381,10 @@ pub unsafe extern "C" fn kara_layout_scene(
     let caller_fonts = if count == 0 {
         &[][..]
     } else {
-        std::slice::from_raw_parts(faces, count)
+        unsafe { std::slice::from_raw_parts(faces, count) }
     };
     let result = super::super::with_scene_fonts(
-        std::slice::from_raw_parts(ptr, len),
+        unsafe { std::slice::from_raw_parts(ptr, len) },
         caller_fonts,
         |mut parsed, fonts| {
             let conflicts = prepare(&mut parsed.source, fonts)?;
@@ -392,7 +392,8 @@ pub unsafe extern "C" fn kara_layout_scene(
             let request = if request_len == 0 {
                 Request::Layout { syllables: false }
             } else {
-                serde_json::from_slice(std::slice::from_raw_parts(request_ptr, request_len))
+                let input = unsafe { std::slice::from_raw_parts(request_ptr, request_len) };
+                serde_json::from_slice(input)
                     .map_err(|error| Error::Message(error.to_string()))?
             };
             let entries = &parsed.source.draws;
@@ -426,5 +427,5 @@ pub unsafe extern "C" fn kara_layout_scene(
             Ok(reply)
         },
     );
-    super::super::response(result, &mut *out)
+    super::super::response(result, unsafe { &mut *out })
 }

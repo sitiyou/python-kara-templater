@@ -33,7 +33,7 @@ mod tests {
     fn unaligned_bytes_preserve_resets_and_signed_zero() {
         let mut storage = [0u8; 88];
         let offset = (0..8)
-            .find(|i| (storage.as_ptr() as usize + i) % 8 != 0)
+            .find(|i| !(storage.as_ptr() as usize + i).is_multiple_of(8))
             .unwrap();
         let bytes = &mut storage[offset..offset + 80];
         let keys = [[0.25, -0., 1., 5., 9.], [0.25, 5., 2., 7., 8.]];

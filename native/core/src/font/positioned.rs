@@ -92,7 +92,7 @@ fn position(input: &[u8], alignment: u32, limit: usize) -> Result<Vec<u8>, &'sta
 /// # Safety
 /// The host retains count font handles, UTF-8 input and six options until the call returns.
 /// An uncovered input returns an empty successful response so the host can select fallback faces.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_font_text_path(
     faces: *const &super::Font,
     count: usize,
@@ -104,25 +104,25 @@ pub unsafe extern "C" fn kara_font_text_path(
     limit: u32,
     out: *mut usize,
 ) -> *mut u8 {
-    let faces = slice::from_raw_parts(faces, count);
+    let faces = unsafe { slice::from_raw_parts(faces, count) };
     let result = (|| -> Result<Vec<u8>, String> {
         if faces.is_empty() {
             return Err("empty font stack".into());
         }
-        let text =
-            std::str::from_utf8(slice::from_raw_parts(text, len)).map_err(|e| e.to_string())?;
+        let text = std::str::from_utf8(unsafe { slice::from_raw_parts(text, len) })
+            .map_err(|e| e.to_string())?;
         let fonts = super::Fonts {
             faces,
             selectors: Default::default(),
         };
         let mut glyphs = Vec::new();
-        let metrics = super::layout(&fonts, text, *options, flags | 2, |g| {
+        let metrics = super::layout(&fonts, text, unsafe { *options }, flags | 2, |g| {
             g.write_placement(&mut glyphs);
         })?;
         let Some(metrics) = metrics else {
             return Ok(vec![0]);
         };
-        let outlines = super::outlines::encode(faces, &glyphs, *options, flags)?;
+        let outlines = super::outlines::encode(faces, &glyphs, unsafe { *options }, flags)?;
         let mut packet = Vec::with_capacity(32 + outlines.len());
         for v in metrics {
             packet.extend(v.to_ne_bytes());
@@ -131,6 +131,6 @@ pub unsafe extern "C" fn kara_font_text_path(
         Ok(position(&packet, alignment, limit as usize)?)
     })();
     let data = result.unwrap_or_else(|e| [b"\x01".as_slice(), e.as_bytes()].concat());
-    *out = data.len();
+    unsafe { *out = data.len() };
     Box::into_raw(data.into_boxed_slice()) as *mut u8
 }

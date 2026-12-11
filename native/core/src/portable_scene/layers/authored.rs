@@ -458,9 +458,9 @@ impl Timeline {
 
 /// # Safety
 /// Input spans len bytes of motion JSON; free the returned status and JSON with kara_free_bytes.
-#[no_mangle]
+#[unsafe(no_mangle)]
 unsafe extern "C" fn kara_authored_motion(ptr: *const u8, len: usize, out: &mut usize) -> *mut u8 {
-    let result = serde_json::from_slice::<Motion>(std::slice::from_raw_parts(ptr, len))
+    let result = serde_json::from_slice::<Motion>(unsafe { std::slice::from_raw_parts(ptr, len) })
         .map_err(|e| e.to_string())
         .and_then(|m| m.program().map_err(String::from));
     crate::ass::response(result, out)

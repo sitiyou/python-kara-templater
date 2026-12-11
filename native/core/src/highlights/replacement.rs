@@ -79,13 +79,13 @@ fn add(points: &mut Vec<[f64; 2]>, point: [f64; 2]) {
 
 /// # Safety
 /// Input spans len bytes of JSON. Free the returned status and JSON with kara_free_bytes.
-#[no_mangle]
+#[unsafe(no_mangle)]
 unsafe extern "C" fn kara_replacement_clock(
     ptr: *const u8,
     len: usize,
     size: &mut usize,
 ) -> *mut u8 {
-    let result = serde_json::from_slice::<Clock>(slice::from_raw_parts(ptr, len))
+    let result = serde_json::from_slice::<Clock>(unsafe { slice::from_raw_parts(ptr, len) })
         .map_err(|e| e.to_string())
         .and_then(Clock::points);
     crate::ass::response(result, size)
@@ -160,7 +160,7 @@ fn project(
 /// # Safety
 /// Input spans len aligned doubles: slope, padding, ink rectangles, affine glyphs with
 /// time origin, then clock pairs. Free the returned axes and paint keys with kara_free_bytes.
-#[no_mangle]
+#[unsafe(no_mangle)]
 unsafe extern "C" fn kara_replacement_paint(
     ptr: *const f64,
     len: usize,
@@ -170,7 +170,7 @@ unsafe extern "C" fn kara_replacement_paint(
     size: &mut usize,
 ) -> *mut u8 {
     crate::scanline::encoded(
-        project(slice::from_raw_parts(ptr, len), inks, glyphs, reverse != 0),
+        project(unsafe { slice::from_raw_parts(ptr, len) }, inks, glyphs, reverse != 0),
         size,
     )
 }

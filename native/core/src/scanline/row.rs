@@ -91,9 +91,9 @@ impl Row {
 
 /// # Safety
 /// ptr spans len bytes of the row description. Release the handle with kara_scanline_row_free.
-#[no_mangle]
+#[unsafe(no_mangle)]
 unsafe extern "C" fn kara_scanline_row(ptr: *const u8, len: usize) -> *mut Row {
-    serde_json::from_slice::<Input>(slice::from_raw_parts(ptr, len))
+    serde_json::from_slice::<Input>(unsafe { slice::from_raw_parts(ptr, len) })
         .ok()
         .and_then(|input| input.plan().ok())
         .map_or(std::ptr::null_mut(), |row| Box::into_raw(Box::new(row)))
@@ -101,9 +101,9 @@ unsafe extern "C" fn kara_scanline_row(ptr: *const u8, len: usize) -> *mut Row {
 
 /// # Safety
 /// row is a live handle returned by kara_scanline_row and released once.
-#[no_mangle]
+#[unsafe(no_mangle)]
 unsafe extern "C" fn kara_scanline_row_free(row: *mut Row) {
-    drop(Box::from_raw(row));
+    drop(unsafe { Box::from_raw(row) });
 }
 
 fn band_values(mut header: Vec<f64>, disjoint: bool, bands: Vec<Vec<[f64; 3]>>) -> Vec<f64> {
@@ -121,7 +121,7 @@ fn band_values(mut header: Vec<f64>, disjoint: bool, bands: Vec<Vec<[f64; 3]>>) 
 /// # Safety
 /// row is live and the input contains 14 measured paint fields followed by pulse records.
 /// Free the returned row limits, path keys and material tracks with kara_free_bytes.
-#[no_mangle]
+#[unsafe(no_mangle)]
 unsafe extern "C" fn kara_scanline_glyph_bands(
     row: &Row,
     index: usize,
@@ -131,7 +131,7 @@ unsafe extern "C" fn kara_scanline_glyph_bands(
     resume: u32,
     size: &mut usize,
 ) -> *mut u8 {
-    let data = slice::from_raw_parts(input, len);
+    let data = unsafe { slice::from_raw_parts(input, len) };
     let result = (|| {
         let &[x, y, w, h, cell_top, glyph_x, glyph_y, sx, sy, slope, pivot, origin, width, padding, ref pulses @ ..] =
             data
@@ -169,7 +169,7 @@ unsafe extern "C" fn kara_scanline_glyph_bands(
 /// # Safety
 /// row is live, geometry spans five doubles, pulses spans len doubles and size is
 /// writable. Free the little-endian result using kara_free_bytes.
-#[no_mangle]
+#[unsafe(no_mangle)]
 unsafe extern "C" fn kara_scanline_row_bands(
     row: &Row,
     index: usize,
@@ -184,7 +184,7 @@ unsafe extern "C" fn kara_scanline_row_bands(
     let pulses = if len == 0 {
         &[]
     } else {
-        slice::from_raw_parts(pulses, len)
+        unsafe { slice::from_raw_parts(pulses, len) }
     };
     let result = row
         .bands(

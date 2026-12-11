@@ -45,17 +45,16 @@ mod vertical;
 // WebAssembly hosts allocate transient, aligned typed-array storage in
 // module memory. Native callers lend their existing arrays directly.
 #[cfg(target_arch = "wasm32")]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "C" fn kara_alloc(length: usize) -> *mut f64 {
     Box::into_raw(vec![0.; length].into_boxed_slice()) as *mut f64
 }
 
 #[cfg(target_arch = "wasm32")]
-#[no_mangle]
+#[unsafe(no_mangle)]
 /// # Safety
 /// ptr and length must identify the same live allocation from kara_alloc.
 pub unsafe extern "C" fn kara_free(ptr: *mut f64, length: usize) {
-    drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
-        ptr, length,
-    )));
+    let buffer = std::ptr::slice_from_raw_parts_mut(ptr, length);
+    drop(unsafe { Box::from_raw(buffer) });
 }

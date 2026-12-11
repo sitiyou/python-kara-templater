@@ -131,16 +131,16 @@ pub(super) fn strings<const N: usize>(mut payload: &[u8]) -> Option<[&str; N]> {
 /// Payload contains length-prefixed module, namespace and entry strings.
 /// The first result byte is zero on success and one for WGSL diagnostics.
 /// Release the returned buffer with kara_free_bytes.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_translate(
     ptr: *const u8,
     len: usize,
     out_len: *mut usize,
 ) -> *mut u8 {
-    let result = strings(slice::from_raw_parts(ptr, len))
+    let result = strings(unsafe { slice::from_raw_parts(ptr, len) })
         .ok_or_else(|| "invalid WGSL compiler input".to_owned())
         .and_then(|[source, namespace, entry]| kara_wgsl::translate(source, namespace, entry));
-    text_response(result, &mut *out_len)
+    text_response(result, unsafe { &mut *out_len })
 }
 
 pub(super) fn text_response(result: Result<String, String>, out_len: &mut usize) -> *mut u8 {
@@ -277,9 +277,9 @@ pub(super) fn package_reply(
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) unsafe fn duplicate_file(handle: usize) -> io::Result<std::fs::File> {
     #[cfg(unix)]
-    let owned = std::os::fd::BorrowedFd::borrow_raw(handle as i32).try_clone_to_owned()?;
+    let owned = unsafe { std::os::fd::BorrowedFd::borrow_raw(handle as i32) }.try_clone_to_owned()?;
     #[cfg(windows)]
-    let owned =
-        std::os::windows::io::BorrowedHandle::borrow_raw(handle as *mut _).try_clone_to_owned()?;
+    let owned = unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(handle as *mut _) }
+        .try_clone_to_owned()?;
     Ok(owned.into())
 }

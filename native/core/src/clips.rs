@@ -54,7 +54,7 @@ impl FragmentClip {
 }
 
 fn read_keys(bytes: &[u8]) -> Result<Vec<Key>> {
-    if bytes.len() % 40 != 0 {
+    if !bytes.len().is_multiple_of(40) {
         return Err("invalid rectangle track length");
     }
     let mut r = Reader(bytes);

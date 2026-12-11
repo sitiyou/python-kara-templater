@@ -398,7 +398,7 @@ fn compute(input: &[u8], op: u32, arg: f64, limit: u32) -> Result<Vec<f64>> {
 /// # Safety
 /// Input spans len bytes. Free the returned status-prefixed f64 array or error
 /// with kara_free_bytes, using the length written to out.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_path(
     ptr: *const u8,
     len: usize,
@@ -408,8 +408,8 @@ pub unsafe extern "C" fn kara_path(
     limit: u32,
 ) -> *mut u8 {
     numbers(
-        compute(slice::from_raw_parts(ptr, len), op, arg, limit),
-        &mut *out,
+        compute(unsafe { slice::from_raw_parts(ptr, len) }, op, arg, limit),
+        unsafe { &mut *out },
     )
 }
 
@@ -582,7 +582,7 @@ pub(super) fn paint(
 
 /// # Safety
 /// Input spans len encoded contour bytes. Free the owned status-prefixed planes with kara_free_bytes.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_path_paint(
     ptr: *const u8,
     len: usize,
@@ -594,7 +594,7 @@ pub unsafe extern "C" fn kara_path_paint(
     dy: f64,
     budget: u32,
 ) -> *mut u8 {
-    let data = read_path(slice::from_raw_parts(ptr, len))
+    let data = read_path(unsafe { slice::from_raw_parts(ptr, len) })
         .and_then(|path| {
             paint(
                 &path,
@@ -613,6 +613,6 @@ pub unsafe extern "C" fn kara_path_paint(
             data.extend(e.as_bytes());
             data
         });
-    *out = data.len();
+    unsafe { *out = data.len() };
     Box::into_raw(data.into_boxed_slice()) as *mut u8
 }

@@ -866,7 +866,7 @@ fn error_response(msg: &str, out: &mut usize) -> *mut u8 {
 
 /// # Safety
 /// `ptr` spans `len` font bytes (TTF/OTF/TTC/WOFF1) and `out` is writable.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_system_add_font(
     ptr: *const u8,
     len: usize,
@@ -875,7 +875,7 @@ pub unsafe extern "C" fn kara_system_add_font(
     let bytes = if len == 0 {
         &[]
     } else {
-        slice::from_raw_parts(ptr, len)
+        unsafe { slice::from_raw_parts(ptr, len) }
     };
     let mut reg = global().lock().unwrap();
     match reg.add_font(bytes) {
@@ -883,16 +883,16 @@ pub unsafe extern "C" fn kara_system_add_font(
             let mut data = Vec::with_capacity(1 + family.len());
             data.push(0);
             data.extend_from_slice(family.as_bytes());
-            *out = data.len();
+            unsafe { *out = data.len() };
             Box::into_raw(data.into_boxed_slice()) as *mut u8
         }
-        Err(msg) => error_response(msg, &mut *out),
+        Err(msg) => error_response(msg, unsafe { &mut *out }),
     }
 }
 
 /// # Safety
 /// `family_ptr` spans `family_len` UTF-8 bytes and `out` is writable.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_system_primary_face(
     family_ptr: *const u8,
     family_len: usize,
@@ -904,14 +904,14 @@ pub unsafe extern "C" fn kara_system_primary_face(
     let family_bytes = if family_len == 0 {
         &[]
     } else {
-        slice::from_raw_parts(family_ptr, family_len)
+        unsafe { slice::from_raw_parts(family_ptr, family_len) }
     };
     let Ok(family) = str::from_utf8(family_bytes) else {
-        return error_response("invalid font family UTF-8", &mut *out);
+        return error_response("invalid font family UTF-8", unsafe { &mut *out });
     };
     let mut reg = global().lock().unwrap();
     let Some(key) = reg.select(family, bold != 0, italic != 0, cp) else {
-        return error_response("no usable font face", &mut *out);
+        return error_response("no usable font face", unsafe { &mut *out });
     };
     let mut data = Vec::new();
     data.push(0);
@@ -929,7 +929,7 @@ pub unsafe extern "C" fn kara_system_primary_face(
         }
         FaceKey::System(idx) => {
             let Some((path_str, index, fam, style)) = reg.system_face_info(idx) else {
-                return error_response("no usable font face", &mut *out);
+                return error_response("no usable font face", unsafe { &mut *out });
             };
             data.push(0);
             data.extend_from_slice(&index.to_le_bytes());
@@ -942,7 +942,7 @@ pub unsafe extern "C" fn kara_system_primary_face(
         }
     }
     data.extend_from_slice(reg.name_match(key, family, cp).as_bytes());
-    *out = data.len();
+    unsafe { *out = data.len() };
     Box::into_raw(data.into_boxed_slice()) as *mut u8
 }
 

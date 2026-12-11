@@ -100,7 +100,7 @@ impl Arrival<'_> {
 /// # Safety
 /// cells spans n measured glyphs, axes spans (host x,width,drawing x,width),
 /// and out receives two coordinates when this function returns 1.
-#[no_mangle]
+#[unsafe(no_mangle)]
 unsafe extern "C" fn kara_arrival_region(
     cells: *const Cell,
     n: usize,
@@ -112,13 +112,13 @@ unsafe extern "C" fn kara_arrival_region(
     flags: u32,
     out: *mut [f64; 2],
 ) -> i32 {
-    let [x, w, u, v] = *axes;
+    let [x, w, u, v] = unsafe { *axes };
     let arrival = Arrival {
         ordered: false,
         cells: if n == 0 {
             &[]
         } else {
-            slice::from_raw_parts(cells, n)
+            unsafe { slice::from_raw_parts(cells, n) }
         },
         length,
         siblings: first..stop,
@@ -130,7 +130,7 @@ unsafe extern "C" fn kara_arrival_region(
     };
     match arrival.region(index) {
         Ok(Some(region)) => {
-            *out = region;
+            unsafe { *out = region };
             1
         }
         Ok(None) => 0,
@@ -175,7 +175,7 @@ pub(crate) fn crossings(
 /// # Safety
 /// passes spans n linear passes with absolute endpoints and oriented axis.
 /// out receives three clocks. Missing crossings are encoded as negative values.
-#[no_mangle]
+#[unsafe(no_mangle)]
 unsafe extern "C" fn kara_arrival_clocks(
     left: f64,
     right: f64,
@@ -186,7 +186,7 @@ unsafe extern "C" fn kara_arrival_clocks(
     let passes = if n == 0 {
         &[]
     } else {
-        slice::from_raw_parts(passes, n)
+        unsafe { slice::from_raw_parts(passes, n) }
     };
-    *out = crossings([left, right], passes.iter().copied()).map(|t| t.unwrap_or(-1.));
+    unsafe { *out = crossings([left, right], passes.iter().copied()).map(|t| t.unwrap_or(-1.)) };
 }

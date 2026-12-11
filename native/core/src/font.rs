@@ -89,21 +89,21 @@ impl Font<'_> {
 /// # Safety
 /// The caller pins len immutable font bytes at ptr until kara_font_free.
 /// Collections select their zero-based face index.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_font_new<'a>(
     ptr: *const u8,
     len: usize,
     index: u32,
 ) -> *mut Font<'a> {
-    Font::new(slice::from_raw_parts(ptr, len), index)
+    Font::new(unsafe { slice::from_raw_parts(ptr, len) }, index)
         .map_or(std::ptr::null_mut(), |f| Box::into_raw(Box::new(f)))
 }
 
 /// # Safety
 /// Release a live face once before releasing its font bytes.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_font_free(ptr: *mut Font) {
-    drop(Box::from_raw(ptr));
+    drop(unsafe { Box::from_raw(ptr) });
 }
 
 fn lines(text: &str) -> Vec<String> {
@@ -122,14 +122,14 @@ fn lines(text: &str) -> Vec<String> {
 /// # Safety
 /// font is a live face, text spans len UTF-8 bytes, and out is writable.
 /// Return missing Unicode scalars once in first-use order after ASS normalization.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_font_missing(
     font: &Font,
     text: *const u8,
     len: usize,
     out: *mut usize,
 ) -> *mut u8 {
-    let result = str::from_utf8(slice::from_raw_parts(text, len))
+    let result = str::from_utf8(unsafe { slice::from_raw_parts(text, len) })
         .map_err(|e| e.to_string())
         .map(|text| {
             let mut seen = HashSet::new();
@@ -143,7 +143,7 @@ pub unsafe extern "C" fn kara_font_missing(
             }
             missing
         });
-    super::ass::response(result, &mut *out)
+    super::ass::response(result, unsafe { &mut *out })
 }
 
 struct Run {
@@ -526,7 +526,7 @@ fn shape(fonts: &Fonts, text: &str, options: [f64; 6], flags: u32) -> Result<Val
 /// faces holds count live face handles. selectors holds pairs of Unicode scalar
 /// and face index. text is UTF-8, options holds six doubles, and out is writable.
 /// The host owns all input resources until the call returns.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_font_layout(
     faces: *const &Font,
     count: usize,
@@ -538,18 +538,19 @@ pub unsafe extern "C" fn kara_font_layout(
     flags: u32,
     out: *mut usize,
 ) -> *mut u8 {
-    let faces = slice::from_raw_parts(faces, count);
+    let faces = unsafe { slice::from_raw_parts(faces, count) };
     let mut fonts = Fonts {
         faces,
         selectors: HashMap::new(),
     };
-    let text = str::from_utf8(slice::from_raw_parts(text, len)).map_err(|e| e.to_string());
+    let text =
+        str::from_utf8(unsafe { slice::from_raw_parts(text, len) }).map_err(|e| e.to_string());
     let text = text.and_then(|s| {
         if faces.is_empty() {
             return Err("empty font stack".into());
         }
         if n > 0 {
-            for &[cp, face] in slice::from_raw_parts(selectors, n) {
+            for &[cp, face] in unsafe { slice::from_raw_parts(selectors, n) } {
                 let ch = char::from_u32(cp).ok_or("invalid font selector")?;
                 if face as usize >= count {
                     return Err("invalid selected face".into());
@@ -561,19 +562,19 @@ pub unsafe extern "C" fn kara_font_layout(
     });
     if flags & 32 != 0 {
         return super::ass::response(
-            text.and_then(|s| clusters::plan(&fonts, s, *options, flags)),
-            &mut *out,
+            text.and_then(|s| clusters::plan(&fonts, s, unsafe { *options }, flags)),
+            unsafe { &mut *out },
         );
     }
     if flags & 16 != 0 {
         return super::ass::response(
-            text.and_then(|s| shape(&fonts, s, *options, flags)),
-            &mut *out,
+            text.and_then(|s| shape(&fonts, s, unsafe { *options }, flags)),
+            unsafe { &mut *out },
         );
     }
     let mut data = vec![0; 33];
     let result = text.and_then(|s| {
-        layout(&fonts, s, *options, flags, |g| {
+        layout(&fonts, s, unsafe { *options }, flags, |g| {
             g.write_placement(&mut data);
         })
     });
@@ -590,7 +591,7 @@ pub unsafe extern "C" fn kara_font_layout(
             data.extend(e.as_bytes());
         }
     }
-    *out = data.len();
+    unsafe { *out = data.len() };
     Box::into_raw(data.into_boxed_slice()) as *mut u8
 }
 

@@ -52,7 +52,7 @@ pub(super) fn sample(points: &[Point], n: usize) -> Result<Vec<Point>> {
 
 
 pub(super) fn read(bytes: &[u8]) -> Result<Vec<Point>> {
-    if bytes.is_empty() || bytes.len() % 16 != 0 {
+    if bytes.is_empty() || !bytes.len().is_multiple_of(16) {
         return Err("polyline requires coordinate pairs");
     }
     let mut r = crate::hook_index::Reader(bytes);

@@ -204,7 +204,7 @@ fn edit(first: &[u8], second: &[u8], op: u32, arg: f64, count: u32, limit: u32) 
 
 /// # Safety
 /// Both input slices remain valid; out receives the owned status-prefixed result length.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_path_edit(
     a: *const u8,
     alen: usize,
@@ -217,8 +217,8 @@ pub unsafe extern "C" fn kara_path_edit(
     limit: u32,
 ) -> *mut u8 {
     let result = edit(
-        std::slice::from_raw_parts(a, alen),
-        std::slice::from_raw_parts(b, blen),
+        unsafe { std::slice::from_raw_parts(a, alen) },
+        unsafe { std::slice::from_raw_parts(b, blen) },
         op,
         arg,
         count,
@@ -235,6 +235,6 @@ pub unsafe extern "C" fn kara_path_edit(
             bytes.extend(e.bytes());
         }
     }
-    *out = bytes.len();
+    unsafe { *out = bytes.len() };
     Box::into_raw(bytes.into_boxed_slice()) as *mut u8
 }

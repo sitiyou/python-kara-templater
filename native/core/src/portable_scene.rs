@@ -1476,7 +1476,7 @@ fn compile(
 /// input is a JSON byte count, UTF-8 scene description and concatenated mask bytes.
 /// faces spans count live handles for the duration of this call.
 /// Release the status-prefixed result with kara_free_bytes.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_export_draws(
     ptr: *const u8,
     len: usize,
@@ -1484,12 +1484,12 @@ pub unsafe extern "C" fn kara_export_draws(
     faces: *const &Font,
     count: usize,
 ) -> *mut u8 {
-    export(ptr, len, size, faces, count, Output::Hook(None))
+    unsafe { export(ptr, len, size, faces, count, Output::Hook(None)) }
 }
 
 /// # Safety
 /// Uses the same buffers, font handles and release contract as kara_export_draws.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_scene_resources(
     ptr: *const u8,
     len: usize,
@@ -1497,14 +1497,14 @@ pub unsafe extern "C" fn kara_scene_resources(
     faces: *const &Font,
     count: usize,
 ) -> *mut u8 {
-    export(ptr, len, size, faces, count, Output::Resources)
+    unsafe { export(ptr, len, size, faces, count, Output::Resources) }
 }
 
 /// # Safety
 /// Uses kara_export_draws input buffers and an open, writable host file handle.
 /// The caller owns the file and publishes it only after the success response.
 #[cfg(not(target_arch = "wasm32"))]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_export_draws_file(
     ptr: *const u8,
     len: usize,
@@ -1513,9 +1513,9 @@ pub unsafe extern "C" fn kara_export_draws_file(
     count: usize,
     handle: usize,
 ) -> *mut u8 {
-    match shader::duplicate_file(handle) {
-        Ok(file) => export(ptr, len, size, faces, count, Output::Hook(Some(file))),
-        Err(error) => response(Err(Error::Io(error)), &mut *size),
+    match unsafe { shader::duplicate_file(handle) } {
+        Ok(file) => unsafe { export(ptr, len, size, faces, count, Output::Hook(Some(file))) },
+        Err(error) => response(Err(Error::Io(error)), unsafe { &mut *size }),
     }
 }
 
@@ -1545,7 +1545,7 @@ struct ParsedScene<'a> {
 /// Release the status-prefixed font bindings with kara_free_bytes and the font
 /// handle returned on success with kara_free_portable_fonts.
 #[cfg(not(target_arch = "wasm32"))]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_portable_fonts(
     input: *const u8,
     len: usize,
@@ -1553,36 +1553,35 @@ pub unsafe extern "C" fn kara_portable_fonts(
     size: *mut usize,
     handle: *mut *mut fonts::PortableFonts,
 ) -> *mut u8 {
-    *handle = std::ptr::null_mut();
-    let result = fonts::portable_fonts(slice::from_raw_parts(input, len), caller_count).map(
-        |(bindings, faces)| {
-            *handle = Box::into_raw(Box::new(faces));
-            bindings
-        },
-    );
-    response(result, &mut *size)
+    unsafe { *handle = std::ptr::null_mut() };
+    let input = unsafe { slice::from_raw_parts(input, len) };
+    let result = fonts::portable_fonts(input, caller_count).map(|(bindings, faces)| {
+        unsafe { *handle = Box::into_raw(Box::new(faces)) };
+        bindings
+    });
+    response(result, unsafe { &mut *size })
 }
 
 /// # Safety
 /// handle is live, and count points to writable storage. The returned views and
 /// their data stay valid until the caller frees the font handle.
 #[cfg(not(target_arch = "wasm32"))]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_portable_font_views(
     handle: &fonts::PortableFonts,
     count: *mut usize,
 ) -> *const fonts::PortableFace {
     let views = handle.views();
-    *count = views.len();
+    unsafe { *count = views.len() };
     views.as_ptr()
 }
 
 /// # Safety
 /// handle is owned by the caller and no views into it are in use.
 #[cfg(not(target_arch = "wasm32"))]
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_free_portable_fonts(handle: *mut fonts::PortableFonts) {
-    drop(Box::from_raw(handle));
+    drop(unsafe { Box::from_raw(handle) });
 }
 
 fn parse_scene(bytes: &[u8]) -> std::result::Result<ParsedScene<'_>, Error> {
@@ -1665,9 +1664,10 @@ unsafe fn export(
     let caller_fonts = if count == 0 {
         &[][..]
     } else {
-        slice::from_raw_parts(faces, count)
+        unsafe { slice::from_raw_parts(faces, count) }
     };
-    let result = with_scene_fonts(slice::from_raw_parts(ptr, len), caller_fonts, |parsed, fonts| {
+    let input = unsafe { slice::from_raw_parts(ptr, len) };
+    let result = with_scene_fonts(input, caller_fonts, |parsed, fonts| {
         let mut scene = composition::expand(parsed.source, fonts, parsed.shape_draws)?;
         finalize_window(&mut scene);
         compile(
@@ -1679,7 +1679,7 @@ unsafe fn export(
             None,
         )
     });
-    response(result, &mut *size)
+    response(result, unsafe { &mut *size })
 }
 
 // Status 2 has the same payload as status 0, followed by UTF-8 advisory text and its u32 length.

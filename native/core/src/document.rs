@@ -186,10 +186,10 @@ pub(crate) fn read(text: &str) -> Result<Value, String> {
 /// # Safety
 /// ptr spans len UTF-8 bytes and out is writable. Free the status-prefixed
 /// result with kara_free_bytes.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_document(ptr: *const u8, len: usize, out: *mut usize) -> *mut u8 {
     ass::response(
-        str::from_utf8(slice::from_raw_parts(ptr, len))
+        str::from_utf8(unsafe { slice::from_raw_parts(ptr, len) })
             .map_err(|e| e.to_string())
             .and_then(read)
             .map(|mut doc| {
@@ -205,7 +205,7 @@ pub unsafe extern "C" fn kara_document(ptr: *const u8, len: usize, out: *mut usi
                 }
                 doc
             }),
-        &mut *out,
+        unsafe { &mut *out },
     )
 }
 

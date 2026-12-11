@@ -141,7 +141,7 @@ pub(crate) fn measure(
 /// # Safety
 /// cells and requests span n and m aligned records respectively, and out
 /// receives m disjoint records of (status,left,top,width,height).
-#[no_mangle]
+#[unsafe(no_mangle)]
 unsafe extern "C" fn kara_text_bounds(
     cells: *const Cell,
     n: usize,
@@ -154,18 +154,19 @@ unsafe extern "C" fn kara_text_bounds(
     let cells = if n == 0 {
         &[]
     } else {
-        slice::from_raw_parts(cells, n)
+        unsafe { slice::from_raw_parts(cells, n) }
     };
     let ordered = m > 1 && Cell::ordered(cells);
     for i in 0..m {
-        let query = *requests.add(i);
-        *out.add(i) = measure(
+        let query = unsafe { *requests.add(i) };
+        let measured = measure(
             Cell::measurement_slice(cells, [query[0], query[1]], ordered),
             query,
             length,
             flags & 1 != 0,
             flags & 2 != 0,
         );
+        unsafe { *out.add(i) = measured };
     }
 }
 
@@ -173,7 +174,7 @@ unsafe extern "C" fn kara_text_bounds(
 /// cells and units span n and m records. The output starts with one u32 owner
 /// per glyph (u32::MAX for unassigned), then (split,count,indices...) per unit.
 /// Free the output using kara_free_bytes and the returned byte size.
-#[no_mangle]
+#[unsafe(no_mangle)]
 unsafe extern "C" fn kara_text_units(
     cells: *const Cell,
     n: usize,
@@ -184,13 +185,13 @@ unsafe extern "C" fn kara_text_units(
     let cells = if n == 0 {
         &[]
     } else {
-        slice::from_raw_parts(cells, n)
+        unsafe { slice::from_raw_parts(cells, n) }
     };
     let mut owners = vec![u32::MAX; n];
     let sorted = Cell::ordered(cells);
     let mut memberships = Vec::new();
     for i in 0..m {
-        let [start, end] = *units.add(i);
+        let [start, end] = unsafe { *units.add(i) };
         let header = memberships.len();
         memberships.extend([0u32, 0]);
         if start == end {
@@ -214,6 +215,6 @@ unsafe extern "C" fn kara_text_units(
         .chain(memberships)
         .flat_map(u32::to_le_bytes)
         .collect();
-    *size = bytes.len();
+    unsafe { *size = bytes.len() };
     Box::into_raw(bytes.into_boxed_slice()) as *mut u8
 }

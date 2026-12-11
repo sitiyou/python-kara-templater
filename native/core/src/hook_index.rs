@@ -282,9 +282,8 @@ impl TileIndex {
 
 /// # Safety
 /// The arguments must identify one live buffer returned by kara_hook_index.
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_free_bytes(ptr: *mut u8, length: usize) {
-    drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(
-        ptr, length,
-    )));
+    let buffer = std::ptr::slice_from_raw_parts_mut(ptr, length);
+    drop(unsafe { Box::from_raw(buffer) });
 }
