@@ -4,7 +4,9 @@ Build animated karaoke scenes in Python, write custom effects in WGSL, and previ
 
 [Documentation](https://sitiyou.github.io/python-kara-templater/) · [Quickstart](https://sitiyou.github.io/python-kara-templater/getting-started/) · [Live effect gallery](https://sitiyou.github.io/python-kara-templater/gallery/) · [简体中文](https://sitiyou.github.io/python-kara-templater/zh-cn/)
 
-![Japanese lyrics and their readings fill with gold as the highlight sweeps across each syllable](docs/examples/assets/chorus-hook.gif)
+![Three diamonds count in before a gold and iridescent highlight sweeps across Japanese lyrics and their readings](assets/readme-showcase.webp)
+
+[Showcase source](examples/readme_showcase.py)
 
 ## What it does
 
