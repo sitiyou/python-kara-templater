@@ -12,6 +12,8 @@ mod shape_draws;
 mod shapes;
 mod vector_shapes;
 mod path_morph;
+mod stipple;
+mod stipple_vignette;
 use shapes::{Coverage, Shape};
 mod track;
 mod writing;
@@ -125,6 +127,7 @@ struct Draw {
         alias = "particle",
         alias = "starBurst",
         alias = "pathTransform",
+        alias = "stippleVignette",
         alias = "lyricTransform",
         deserialize_with = "composition::reject_mixed"
     )]

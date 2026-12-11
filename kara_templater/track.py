@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import KW_ONLY, dataclass, replace
 from typing import Literal
@@ -52,6 +53,46 @@ class Scanline:
                 if isinstance(self.softness, LengthExpr)
                 else self.softness
             )
+        return out
+
+
+@dataclass(frozen=True, slots=True)
+class StippleWake:
+    """Particles emitted where the moving wipe front crosses each glyph."""
+
+    colors: tuple[Color, ...] = ()
+    density: float = 1.0
+    spread: float = 1.0
+    lifetime: float = 0.55
+    size: float = 1.0
+    seed: int = 0
+    include_ruby: bool = True
+    particle_shape: VectorPath | None = None
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.density) or self.density <= 0:
+            raise ValueError("StippleWake density must be positive and finite")
+        if not math.isfinite(self.spread) or self.spread <= 0:
+            raise ValueError("StippleWake spread must be positive and finite")
+        if not math.isfinite(self.lifetime) or self.lifetime <= 0:
+            raise ValueError("StippleWake lifetime must be positive and finite")
+        if not math.isfinite(self.size) or self.size <= 0:
+            raise ValueError("StippleWake size must be positive and finite")
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust portable_scene stipple wake wire format."""
+        out: dict[str, object] = {
+            "density": self.density,
+            "spread": self.spread,
+            "lifetime": self.lifetime,
+            "size": self.size,
+            "seed": self.seed,
+            "includeRuby": self.include_ruby,
+        }
+        if self.colors:
+            out["colors"] = [color.to_u32() for color in self.colors]
+        if self.particle_shape is not None:
+            out["particleShape"] = self.particle_shape.to_portable()
         return out
 
 
@@ -109,6 +150,7 @@ class WipeHighlight:
     curve_level: int = 1
     scanline: Scanline | None = None
     front_color: Color | None = None
+    wake: StippleWake | None = None
 
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust portable_scene wipe wire format."""
@@ -145,6 +187,8 @@ class WipeHighlight:
             out["scanline"] = self.scanline.to_portable()
         if self.front_color is not None:
             out["frontColor"] = self.front_color.to_u32()
+        if self.wake is not None:
+            out["wake"] = self.wake.to_portable()
         return out
 
 

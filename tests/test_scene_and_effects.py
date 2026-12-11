@@ -1728,3 +1728,110 @@ def test_stipple_morph_preset_and_explicit_line_morph_validation_and_compilation
         .compile_hook()
     )
     assert explicit_hook
+
+
+def test_stipple_wake_validation_and_compilation():
+    from kara_templater import StippleWake, VectorPath, WipeHighlight
+
+    with pytest.raises(ValueError, match="density"):
+        StippleWake(density=0)
+    with pytest.raises(ValueError, match="spread"):
+        StippleWake(spread=-1)
+    with pytest.raises(ValueError, match="lifetime"):
+        StippleWake(lifetime=0)
+    with pytest.raises(ValueError, match="size"):
+        StippleWake(size=0)
+
+    diamond = VectorPath.polygon((Vec2(0, -1), Vec2(1, 0), Vec2(0, 1), Vec2(-1, 0)))
+    wake = StippleWake(
+        colors=(Color(242, 236, 226), Color(217, 119, 87)),
+        density=1.1,
+        spread=1.2,
+        lifetime=0.5,
+        size=1.1,
+        seed=7,
+        particle_shape=diamond,
+    )
+    portable = wake.to_portable()
+    assert portable["density"] == 1.1
+    assert portable["spread"] == 1.2
+    assert portable["lifetime"] == 0.5
+    assert portable["seed"] == 7
+    assert len(cast(list[int], portable["colors"])) == 2
+    assert "particleShape" in portable
+
+    line = LyricSource(
+        "l1",
+        0.5,
+        2.0,
+        "AB",
+        (
+            LyricUnit(0, 1, (LyricSegment(0.5, 1.2, "a"),)),
+            LyricUnit(1, 2, (LyricSegment(1.2, 2.0),)),
+        ),
+    )
+    plain = Track(
+        (line,),
+        rows=1,
+        font="DejaVu Sans",
+        size=48,
+        highlight=WipeHighlight(color=Color(246, 243, 236), front_color=Color(217, 119, 87)),
+    )
+    with_wake = replace(
+        plain,
+        highlight=WipeHighlight(
+            color=Color(246, 243, 236),
+            front_color=Color(217, 119, 87),
+            wake=wake,
+        ),
+    )
+    plain_hook = Scene(width=640, height=240, end=2.6).add(plain).compile_hook()
+    wake_hook = Scene(width=640, height=240, end=2.6).add(with_wake).compile_hook()
+    wake_hook_repeat = Scene(width=640, height=240, end=2.6).add(with_wake).compile_hook()
+    assert wake_hook == wake_hook_repeat
+    assert wake_hook != plain_hook
+    assert b"KARAMASK" in wake_hook
+
+
+def test_stipple_vignette_validation_and_compilation():
+    from kara_templater import Icon, StippleMotif, StippleVignette, VectorPath
+
+    with pytest.raises(ValueError, match="start < end"):
+        StippleMotif(Icon("star", 80), 2.0, 2.0)
+    with pytest.raises(ValueError, match="at least one motif"):
+        StippleVignette(())
+    with pytest.raises(ValueError, match="dots"):
+        StippleVignette((StippleMotif(Icon("star", 80), 0.0, 1.0),), dots=10)
+    with pytest.raises(ValueError, match="ambient_dots"):
+        StippleVignette((StippleMotif(Icon("star", 80), 0.0, 1.0),), ambient_dots=999)
+
+    with pytest.raises(ValueError, match="overlap"):
+        StippleVignette((StippleMotif(Icon("star", 80), 0, 3), StippleMotif(Icon("star", 80), 1, 2)))
+
+    box = VectorPath.polygon((Vec2(-40, -40), Vec2(40, -40), Vec2(40, 40), Vec2(-40, 40)))
+    diamond = VectorPath.polygon((Vec2(0, -1), Vec2(1, 0), Vec2(0, 1), Vec2(-1, 0)))
+
+    vignette = StippleVignette(
+        motifs=(
+            StippleMotif(Icon("star", 100), 0.0, 1.5, accent=Color(217, 119, 87), accent_shape="named_box"),
+            StippleMotif(box, 1.8, 3.2, color=Color(220, 226, 235), accent=Color(130, 165, 184)),
+        ),
+        position=Vec2(320, 180),
+        dots=120,
+        ambient_dots=24,
+        breath_bpm=110.0,
+        particle_shape=diamond,
+    )
+    scene = Scene(width=640, height=360, end=3.5).register_path("named_box", box).add(vignette)
+    hook = scene.compile_hook()
+    assert hook == scene.compile_hook()
+    assert b"KARAMASK" in hook
+
+    minimal = StippleVignette(
+        motifs=(StippleMotif(box, 0.2, 1.2),),
+        position=Vec2(320, 180),
+        dots=64,
+        ambient_dots=0,
+        breath_bpm=None,
+    )
+    assert Scene(width=640, height=360, end=1.5).add(minimal).compile_hook()

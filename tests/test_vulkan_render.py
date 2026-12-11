@@ -22,6 +22,7 @@ from kara_templater import (
     Glow,
     Gradient,
     Group,
+    Icon,
     Keyframe,
     LyricCue,
     LyricSegment,
@@ -29,6 +30,7 @@ from kara_templater import (
     LyricSpan,
     LyricSymbol,
     LyricUnit,
+    LyricWipe,
     MaterialClip,
     MeasuredGlyph,
     Motion,
@@ -44,6 +46,9 @@ from kara_templater import (
     ShaderPaint,
     SignalCue,
     StepWipeCue,
+    StippleMotif,
+    StippleVignette,
+    StippleWake,
     SwitchHighlight,
     TextCue,
     TextDraw,
@@ -207,6 +212,89 @@ def test_stipple_morph_keeps_backing_layers_and_uses_accent_alpha(tmp_path: Path
     assert shaped[36] == opaque[36]
     assert 10 < warm_particles(shaped[24]) < warm_particles(opaque[24])
     assert _diff_pixels(shaped[24], opaque[24]) > 150
+
+
+def test_stipple_wake_crosses_the_whole_glyph_on_each_repeated_note(tmp_path: Path):
+    line = LyricSource(
+        "repeat", 0.25, 1.75, "H",
+        (LyricUnit(0, 1, (LyricSegment(0.25, 0.75), LyricSegment(1.25, 1.75))),),
+    )
+    track = Track(
+        (line,), rows=1, font="DejaVu Sans", size=100, anchor="center",
+        preview=0, tail=0, transitions=TransitionPreset(enter="none", exit="none"),
+        highlight=WipeHighlight(
+            color=Color(225, 225, 225), pacing="notes",
+            wake=StippleWake(
+                colors=(Color(255, 45, 20),), density=4, spread=0.20, lifetime=0.16,
+                particle_shape=VectorPath.rectangle(4, 2),
+            ),
+        ),
+    )
+    hook = tmp_path / "wake.hook"
+    Scene(width=W, height=H, fps=24, end=2).add(track).export(hook)
+    frames = _render_frames(hook, count=47)
+
+    def red_x(frame: bytes) -> list[int]:
+        return [i % W for i, (r, g, b) in enumerate(zip(frame[::3], frame[1::3], frame[2::3], strict=True))
+                if r > max(g, b) + 35]
+
+    for early, late in ((10, 17), (34, 41)):
+        left, right = red_x(frames[early]), red_x(frames[late])
+        assert min(len(left), len(right)) > 10
+        assert sum(right) / len(right) - sum(left) / len(left) > 18
+    assert not red_x(frames[25])
+
+
+def test_stipple_wake_uses_only_the_local_fill_front(tmp_path: Path):
+    line = LyricSource(
+        "duet", 0.2, 0.7, "H", (LyricUnit(0, 1, (LyricSegment(0.2, 0.7),)),),
+    )
+    gray = Color(200, 200, 200)
+    track = Track(
+        (line,), rows=1, font="DejaVu Sans", size=100, anchor="center", border=4,
+        highlight=WipeHighlight(
+            gray, reverse=True, angle=18,
+            wake=StippleWake(colors=(Color(255, 30, 20),), lifetime=0.16),
+        ),
+        wipes=(
+            LyricWipe(LyricSpan("duet"), 0.8, 1.2, gray),
+            LyricWipe(LyricSpan("duet"), 1.5, 1.9, gray, target="outline"),
+        ),
+    )
+    hook = tmp_path / "local-wake.hook"
+    Scene(width=W, height=H, fps=24, end=2.1).add(track).export(hook)
+    frames = _render_frames(hook, count=48)
+
+    def warm_ink(index: int) -> int:
+        frame = frames[index]
+        return sum(r > max(g, b) + 35 for r, g, b in zip(frame[::3], frame[1::3], frame[2::3], strict=True))
+
+    assert warm_ink(12) == 0
+    assert warm_ink(24) > 10
+    assert warm_ink(42) == 0
+
+
+def test_stipple_vignette_moves_between_silhouettes_and_finishes_on_time(tmp_path: Path):
+    vignette = StippleVignette(
+        (
+            StippleMotif(Icon("star", 80), 0., 0.8, transition=0.5, position=Vec2(-100, 0)),
+            StippleMotif(VectorPath.rectangle(80, 64), 1.5, 2.2, position=Vec2(100, 0)),
+        ),
+        position=Vec2(W / 2, H / 2), ambient_dots=0,
+        particle_shape=VectorPath.rectangle(4, 2),
+    )
+    hook = tmp_path / "vignette.hook"
+    Scene(width=W, height=H, fps=24, end=2.5).add(vignette).export(hook)
+    frames = _render_frames(hook, count=59)
+
+    def particle_x(index: int) -> list[int]:
+        return [i % W for i, r in enumerate(frames[index][::3]) if r > 100]
+
+    for index, left, right in ((12, 140, 300), (31, 240, 440), (40, 400, 530)):
+        pixels = particle_x(index)
+        assert len(pixels) > 100
+        assert left < sum(pixels) / len(pixels) < right
+    assert not particle_x(55)
 
 
 def test_extruded_text_and_paths_render_both_face_and_side(tmp_path: Path):
@@ -767,8 +855,6 @@ def test_shape_matching_moves_the_common_glyph_and_handles_mismatches(
 
 
 def test_independent_fill_and_outline_wipes_use_separate_times(tmp_path: Path):
-    from kara_templater import LyricSpan, LyricWipe
-
     text = "OO"
     source = LyricSource(
         "duet", 0.25, 0.85, text,
@@ -808,8 +894,6 @@ def test_independent_fill_and_outline_wipes_use_separate_times(tmp_path: Path):
 
 
 def test_independent_wipes_drive_backing_and_one_scanline_without_retiming_the_pulse(tmp_path: Path):
-    from kara_templater import LyricSpan, LyricWipe
-
     source = LyricSource(
         "duet", 0.2, 0.7, "O", (LyricUnit(0, 1, (LyricSegment(0.2, 0.7),)),),
     )

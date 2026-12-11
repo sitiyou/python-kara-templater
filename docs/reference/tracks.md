@@ -354,6 +354,7 @@ WipeHighlight(
     curve_level: int = 1,
     scanline: Scanline | None = None,
     front_color: Color | None = None,
+    wake: StippleWake | None = None,
 )
 ```
 
@@ -439,3 +440,24 @@ Scanline(
 ### Methods
 
 - `Scanline.to_portable(self) -> 'dict[str, object]'` — Serialize to the native Rust portable_scene scanline wire format.
+
+## `StippleWake`
+
+Particles emitted where the moving wipe front crosses each glyph.
+
+```python
+StippleWake(
+    colors: tuple[Color, ...] = (),
+    density: float = 1.0,
+    spread: float = 1.0,
+    lifetime: float = 0.55,
+    size: float = 1.0,
+    seed: int = 0,
+    include_ruby: bool = True,
+    particle_shape: VectorPath | None = None,
+)
+```
+
+### Methods
+
+- `StippleWake.to_portable(self) -> 'dict[str, object]'` — Serialize to the native Rust portable_scene stipple wake wire format.

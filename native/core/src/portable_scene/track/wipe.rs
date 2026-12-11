@@ -1,5 +1,8 @@
 //! Project a lyric unit's note intervals onto each body or reading glyph.
-use super::{local_wipes, paint::Brush, Draw, Error, Role, TrackLayout, TrackLine};
+use super::{
+    Draw, Error, Font, Role, TrackLayout, TrackLine, local_wipes, paint::Brush,
+    stipple_wake::{Emission, Sweep},
+};
 use crate::parameters::Parameter;
 use crate::{
     clips::WipePath,
@@ -50,6 +53,7 @@ pub(super) struct Wipe {
     #[serde(default = "one_level")]
     pub curve_level: u32,
     pub scanline: Option<super::scanline::Settings>,
+    pub wake: Option<super::stipple_wake::Wake>,
 }
 impl Wipe {
     pub(super) fn feathers(&self, plan: &TrackLayout) -> Result<[f64; 2], Error> {
@@ -361,10 +365,15 @@ impl Wipe {
         plan: &TrackLayout,
         line: &TrackLine,
         ([body, reading], layer): ([&Role; 2], Layer),
-        (bands, bindings): (Option<&super::scanline::Bands>, &local_wipes::Bindings),
+        (bands, bindings, fonts): (Option<&super::scanline::Bands>, &local_wipes::Bindings, &[&Font]),
         copies: &mut [Vec<Draw>],
         draws: &mut Vec<Draw>,
     ) -> Result<(), Error> {
+        let mut wake = self
+            .wake
+            .as_ref()
+            .filter(|_| matches!(layer, Layer::Face))
+            .map(|spec| Emission::new(spec, line, fonts));
         let layout = &line.layout;
         let geometry = Geometry::new(&layout.body, plan);
         let mut cells = layout.body.cells.iter().enumerate().peekable();
@@ -398,6 +407,7 @@ impl Wipe {
                     bands,
                     bindings,
                     layer,
+                    wake.as_mut().map(|wake| (wake, false)),
                     draws,
                 )?;
             }
@@ -428,10 +438,16 @@ impl Wipe {
                         bands,
                         bindings,
                         layer,
+                        wake.as_mut()
+                            .filter(|wake| wake.spec.include_ruby)
+                            .map(|wake| (wake, true)),
                         draws,
                     )?;
                 }
             }
+        }
+        if let Some(wake) = wake {
+            draws.extend(wake.draw(plan, line, self)?);
         }
         Ok(())
     }
@@ -449,10 +465,11 @@ impl Wipe {
         bands: Option<&super::scanline::Bands>,
         bindings: &local_wipes::Bindings,
         layer: Layer,
+        mut wake: Option<(&mut Emission<'_>, bool)>,
         draws: &mut Vec<Draw>,
     ) -> Result<(), Error> {
         let Some(local) = bindings.get(line.record, cell.slot) else {
-            return self.glyph(role, cell, line, passes, rect, vertical, bands, None, draws);
+            return self.glyph(role, cell, line, passes, rect, vertical, bands, None, wake, draws);
         };
         let local_passes = |s| Passes::local(s, geometry, vertical);
         if !matches!(layer, Layer::Face) {
@@ -470,6 +487,7 @@ impl Wipe {
                 rect,
                 vertical,
                 bands,
+                None,
                 None,
                 draws,
             );
@@ -495,6 +513,7 @@ impl Wipe {
                 vertical,
                 None,
                 Some(channel),
+                wake.take_if(|_| matches!(target, local_wipes::Target::Fill)),
                 draws,
             )?;
         }
@@ -512,6 +531,7 @@ impl Wipe {
         vertical: bool,
         bands: Option<&super::scanline::Bands>,
         channel: Option<Channel>,
+        mut wake: Option<(&mut Emission<'_>, bool)>,
         draws: &mut Vec<Draw>,
     ) -> Result<(), Error> {
         let paint = |waiting| {
@@ -593,6 +613,7 @@ impl Wipe {
             passes.parts.len()
         };
         let mut display = line.display;
+        let mut wake_points = None;
         for (i, parts) in passes.parts.chunks(round_size).enumerate() {
             display[1] = passes
                 .parts
@@ -672,6 +693,22 @@ impl Wipe {
                 input[8] += width;
                 input[9] = width;
                 let wipe = WipePath::new(&input, flags)?;
+                if let Some((wake, ruby)) = &mut wake {
+                    if wake_points.is_none() {
+                        wake_points = Some(wake.sample(role, cell, line)?);
+                    }
+                    wake.collect(
+                        wake_points.as_deref().unwrap_or_default(),
+                        Sweep {
+                            path: &wipe,
+                            projection: [slope, pivot_y],
+                            local_y,
+                            ruby: *ruby,
+                            display,
+                            transform: Sweep::placement(role, cell, line),
+                        },
+                    );
+                }
                 for waiting in [true, false] {
                     let mut draw = painted(display, waiting);
                     draw.clip = Some(

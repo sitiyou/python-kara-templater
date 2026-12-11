@@ -106,6 +106,20 @@ impl WipePath {
         })
     }
 
+    /// Find when the center of a moving front crosses a glyph-local coordinate.
+    pub(crate) fn crossing(&self, coordinate: f64) -> Option<f64> {
+        self.knots.windows(2).find_map(|pair| {
+            let [(t0, Edge::Moving(x0)), (t1, Edge::Moving(x1))] = pair else {
+                return None;
+            };
+            if t0 >= t1 || x0 == x1 {
+                return None;
+            }
+            let p = (coordinate - x0) / (x1 - x0);
+            (0. ..=1.).contains(&p).then(|| t0 + (t1 - t0) * p)
+        })
+    }
+
     fn keys(&self, waiting: bool, padding: f64, feather: f64) -> impl Iterator<Item = Key> + '_ {
         self.knots.iter().map(move |&(t, knot)| {
             let (lo, hi) = knot.span(waiting, self.reverse, padding, feather);
@@ -159,3 +173,24 @@ impl WipePath {
 
 
 
+#[cfg(test)]
+mod tests {
+    use super::WipePath;
+
+    #[test]
+    fn crossing_uses_the_actual_front_and_retains_its_position_through_rests() {
+        let mut input = vec![0., 0., 0., 100., 50., 250., 50., 2., 0., 0., 0.];
+        input.extend([1., 2., 25., 3., 5., 100.]);
+        let path = WipePath::new(&input, 0).unwrap();
+        assert_eq!(path.crossing(12.5), Some(1.5));
+        assert_eq!(path.crossing(25.), Some(2.));
+        assert_eq!(path.crossing(62.5), Some(4.));
+        assert_eq!(path.crossing(101.), None);
+        input[13] = 75.;
+        input[16] = 0.;
+        let reverse = WipePath::new(&input, 1).unwrap();
+        assert_eq!(reverse.crossing(87.5), Some(1.5));
+        assert_eq!(reverse.crossing(75.), Some(2.));
+        assert_eq!(reverse.crossing(37.5), Some(4.));
+    }
+}

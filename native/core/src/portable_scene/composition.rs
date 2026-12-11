@@ -289,6 +289,11 @@ impl Composition<'_> {
                     }
                 }
                 Input::PathMorph(effect) => self.push_draw(effect.lower(&self.paths)?, parent)?,
+                Input::StippleVignette(vignette) => {
+                    for draw in vignette.draws(&self.paths)? {
+                        self.push_draw(draw, parent)?;
+                    }
+                }
                 Input::Draw(draw) => self.push_draw(*draw, parent)?,
             }
         }

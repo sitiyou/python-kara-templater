@@ -144,6 +144,24 @@ The track pairs lines in the same row within each chapter by default. Set `reset
 
 Inspect `scene.layout().tracks[0].morphs` for the source and target IDs and the actual window in seconds. A zero-length window identifies a cut. Cross-track handoff fitting does not reserve space for the morph; it can overlap another track as authored. For manually paired glyphs and paths, see [Shapes and morphing](geometry.md).
 
+## Emit particles from a wipe or a silhouette
+
+Pass `wake=StippleWake()` to `WipeHighlight` to release particles as the sweep
+crosses filled glyph strokes. The wake follows repeated notes, local fill
+wipes, and ruby timing. Set `include_ruby=False` to keep it on the body text.
+
+Add a `StippleVignette` to the scene for an illustration built from particles.
+Give its `StippleMotif` entries ordered, non-overlapping time ranges. A motif
+holds until its outgoing `transition` begins, including any gap between
+motifs. The transition finishes at the next motif's `start` and starts no
+earlier than the current motif's `start`. A zero duration cuts to the next
+shape. The stage fades across the full interval from the first `start` to the
+last `end`.
+
+Both effects take a closed `VectorPath` as `particle_shape`. The [stipple
+example](../../examples/stipple.py) combines a custom particle shape with a
+wipe wake and an illustrated morph.
+
 ## Sweep the same line on independent clocks
 
 With `WipeHighlight`, add a `LyricWipe` to `Track.wipes` for a phrase that needs its own sweep time. Use scene seconds for the start and end. Give voices that overlap on the same glyph different paint channels, such as fill and outline. Other words keep their note-based sweep.

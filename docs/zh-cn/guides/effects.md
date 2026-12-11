@@ -130,6 +130,19 @@ transitions = TransitionPreset(
 
 用 `scene.layout().tracks[0].morphs` 查看每次交接的前后两句 ID 和实际起止秒数。起止相同表示直接切换。跨轨交接不会为变形预留位置，变形可以按编排与其他轨道重叠。手动指定字形或路径的用法见[形状与变形](geometry.md)。
 
+## 让粒子从走字前沿或轮廓中出现
+
+给 `WipeHighlight` 传入 `wake=StippleWake()`，扫光经过字形笔画时就会释放粒子。
+尾迹跟随重复音符、局部填充走字和注音计时。设 `include_ruby=False` 可把尾迹限在正文。
+
+在场景中加入 `StippleVignette`，用粒子绘制插图。按时间顺序提供彼此不重叠的
+`StippleMotif`。两组轮廓之间有空档时，前一组会保持到它的 `transition` 开始。
+转场在下一组的 `start` 完成，最早可从当前组的 `start` 开始。时长为零时直接切换。
+整组粒子的淡入淡出以第一组的 `start` 和最后一组的 `end` 为边界。
+
+两种效果都可通过 `particle_shape` 接收闭合的 `VectorPath`。
+[粒子示例](../../../examples/stipple.py) 同时演示了自定义粒子形状、扫光尾迹和插图形变。
+
 ## 在同一行设置独立扫色
 
 使用 `WipeHighlight` 时，把 `LyricWipe` 加入 `Track.wipes`，给选中的唱句或词组指定独立扫色。起止时间用场景秒。两个声部扫到同一个字时，可以一个扫填充，另一个扫描边。其余文字仍按音节扫色。

@@ -14,6 +14,7 @@ mod replacement;
 mod scanline;
 pub(super) mod selection;
 mod stipple;
+mod stipple_wake;
 mod wipe;
 mod writing;
 use super::shapes::{Source, Text};
@@ -332,6 +333,9 @@ impl Output {
     ) -> Result<TrackDraws, Error> {
         let [body_fonts, reading_fonts] = font_stacks;
         if let Some(Highlight::Wipe(w)) = &self.highlight {
+            if let Some(wake) = &w.wake {
+                wake.validate()?;
+            }
             if w.pulse.is_some() && !plan.vertical {
                 for line in &mut plan.lines {
                     pulse::schedule(
@@ -603,7 +607,7 @@ impl Output {
                         &plan,
                         line,
                         ([body, reading], paint_layer),
-                        (bands.get(index), &self.wipe_bindings),
+                        (bands.get(index), &self.wipe_bindings, fonts),
                         copies,
                         &mut draws,
                     )?;

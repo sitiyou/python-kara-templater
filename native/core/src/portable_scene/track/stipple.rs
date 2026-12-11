@@ -1,80 +1,27 @@
 //! Stipple particle-flow transitions between two displayed lyric rows.
 use super::morph::{Glyph, Row};
 use super::{Brush, Draw, Error};
+use crate::portable_scene::stipple::{
+    DOT_INDEX_BITS, Grid, Paint, Raster, SplitMix64, TIME_BINS, color_rgba, sort_in_bands,
+};
 use crate::{
     path,
-    portable_scene::{GlslProgram, Plane, ShaderPaint, Shape},
+    portable_scene::{GlslProgram, ShaderPaint, Shape},
 };
 use std::collections::HashMap;
 
 const MAX_DOTS: usize = 620;
-const DOT_INDEX_BITS: u32 = 10;
 const _: () = assert!(MAX_DOTS <= 1 << DOT_INDEX_BITS);
 const MIN_DOTS: usize = 64;
 const MAX_BANDS: usize = 10;
-const RASTER_BUDGET: usize = 4_000_000;
 const WAVE_FEATHER: f32 = 0.22;
-const TIME_BINS: usize = 8;
-const MAX_GRID_SIZE: [usize; 2] = [16, 8];
-const TILE_SIZE: f32 = 24.;
 const CURL: [f32; 2] = [30., 52.];
-
-struct SplitMix64(u64);
-
-impl SplitMix64 {
-    fn new(seed: u64) -> Self {
-        Self(seed ^ 0x9e37_79b9_7f4a_7c15)
-    }
-
-    fn next_u64(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    fn next_f32(&mut self) -> f32 {
-        ((self.next_u64() >> 40) as f32) * (1.0 / ((1u32 << 24) as f32))
-    }
-
-    fn uniform(&mut self, lo: f32, hi: f32) -> f32 {
-        lo + (hi - lo) * self.next_f32()
-    }
-
-    fn approx_normal(&mut self, sigma: f32) -> f32 {
-        // Sum of 4 uniform variables gives a fast, bounded bell curve (std ≈ 0.577).
-        let s = self.next_f32() + self.next_f32() + self.next_f32() + self.next_f32() - 2.0;
-        s * sigma * 1.732_050_8
-    }
-
-    fn index(&mut self, len: usize) -> usize {
-        (self.next_u64() % len as u64) as usize
-    }
-
-    fn shuffle<T>(&mut self, slice: &mut [T]) {
-        for i in (1..slice.len()).rev() {
-            let j = self.index(i + 1);
-            slice.swap(i, j);
-        }
-    }
-}
 
 #[derive(Clone, Copy)]
 struct SamplePoint {
     x: f32,
     y: f32,
     color_idx: u32,
-}
-
-fn color_rgba(color: u32) -> [f32; 4] {
-    let [r, g, b, t] = color.to_be_bytes();
-    [
-        f32::from(r) / 255.,
-        f32::from(g) / 255.,
-        f32::from(b) / 255.,
-        1. - f32::from(t) / 255.,
-    ]
 }
 
 fn row_bounds(row: &Row) -> Option<[f64; 4]> {
@@ -128,7 +75,7 @@ fn collect_row_samples(
     let mut rng = SplitMix64::new(seed);
     let mut interior = Vec::new();
     for glyph in row.glyphs.iter().flatten() {
-        let [bx, by, bw, bh] = glyph.bounds;
+        let [_, _, bw, bh] = glyph.bounds;
         if bw <= 0. || bh <= 0. {
             continue;
         }
@@ -137,25 +84,10 @@ fn collect_row_samples(
             palette.push(color_rgba(glyph.brush.color));
             idx
         });
-        let left = bx.floor() - 1.0;
-        let top = by.floor() - 1.0;
-        let width = ((bx + bw).ceil() + 1.0 - left).max(1.0) as usize;
-        let height = ((by + bh).ceil() + 1.0 - top).max(1.0) as usize;
-        let raster = path::raster_fill(&glyph.path, left, top, width, height, RASTER_BUDGET)?;
-        let pixels = &raster[1..];
-        for py in 0..height {
-            let row_off = py * width;
-            let wy = (top + py as f64 + 0.5) as f32;
-            for px in 0..width {
-                if pixels[row_off + px] > 100 {
-                    interior.push(SamplePoint {
-                        x: (left + px as f64 + 0.5) as f32,
-                        y: wy,
-                        color_idx,
-                    });
-                }
-            }
-        }
+        let raster = Raster::new(&glyph.path, glyph.bounds)?;
+        interior.extend(raster.pixels().filter(|(i, _)| raster.filled(*i)).map(|(_, [x, y])| {
+            SamplePoint { x: x as f32, y: y as f32, color_idx }
+        }));
     }
     if interior.is_empty() {
         return Ok((Vec::new(), Vec::new()));
@@ -207,18 +139,7 @@ fn select_and_band(
         }
         out
     };
-    pts.sort_by(|a, b| a.x.total_cmp(&b.x).then_with(|| a.y.total_cmp(&b.y)));
-    let bands = n_bands.max(1).min(pts.len().max(1));
-    let band_size = pts.len() / bands;
-    for b in 0..bands {
-        let lo = b * band_size;
-        let hi = if b + 1 == bands {
-            pts.len()
-        } else {
-            (b + 1) * band_size
-        };
-        pts[lo..hi].sort_by(|a, b| a.y.total_cmp(&b.y).then_with(|| a.x.total_cmp(&b.x)));
-    }
+    sort_in_bands(&mut pts, n_bands, |p| [p.x, p.y]);
     pts
 }
 
@@ -381,87 +302,6 @@ impl Dot {
     }
 }
 
-struct Grid {
-    origin: [f32; 2],
-    size: [f32; 2],
-    count: [usize; 2],
-    inv_cell: [f32; 2],
-}
-
-impl Grid {
-    fn new(dots: &[Dot], scale: f32) -> Result<Self, Error> {
-        let mut low = [f32::INFINITY; 2];
-        let mut high = [f32::NEG_INFINITY; 2];
-        for dot in dots {
-            let bounds = dot
-                .bounds([0., 1.], scale)
-                .expect("dot crosses the transition");
-            for axis in 0..2 {
-                low[axis] = low[axis].min(bounds[axis][0]);
-                high[axis] = high[axis].max(bounds[axis][1]);
-            }
-        }
-        let origin = low.map(f32::floor);
-        let size: [f32; 2] = std::array::from_fn(|axis| high[axis].ceil() - origin[axis]);
-        if size
-            .iter()
-            .any(|&length| length <= 0. || length >= u32::MAX as f32 || !length.is_finite())
-        {
-            return Err("invalid stipple morph bounds".into());
-        }
-        let count = std::array::from_fn(|axis| {
-            ((size[axis] / TILE_SIZE).ceil() as usize).clamp(1, MAX_GRID_SIZE[axis])
-        });
-        let inv_cell = std::array::from_fn(|axis| count[axis] as f32 / size[axis]);
-        Ok(Self {
-            origin,
-            size,
-            count,
-            inv_cell,
-        })
-    }
-
-    fn cell(&self, axis: usize, position: f32) -> usize {
-        (((position - self.origin[axis]) * self.inv_cell[axis]).floor() as usize)
-            .min(self.count[axis] - 1)
-    }
-
-    fn pack(&self, dots: &[Dot], scale: f32, data: &mut Vec<f32>) {
-        let [width, height] = self.count;
-        let mut cells = vec![Vec::new(); TIME_BINS * width * height];
-        for (dot_index, dot) in dots.iter().enumerate() {
-            for (bin, cells) in cells.chunks_exact_mut(width * height).enumerate() {
-                let phase = [bin, bin + 1].map(|i| i as f32 / TIME_BINS as f32);
-                let Some([x, y]) = dot.bounds(phase, scale) else {
-                    continue;
-                };
-                for row in self.cell(1, y[0])..=self.cell(1, y[1]) {
-                    for col in self.cell(0, x[0])..=self.cell(0, x[1]) {
-                        cells[row * width + col].push(dot_index);
-                    }
-                }
-            }
-        }
-
-        let directory = data.len();
-        data.resize(directory + cells.len(), 0.);
-        // Share identical lists, including the empty cells outside the swarm.
-        let mut lists = HashMap::new();
-        for (index, cell) in cells.iter().enumerate() {
-            let offset = *lists.entry(cell.as_slice()).or_insert_with(|| {
-                let offset = data.len();
-                data.push(cell.len() as f32);
-                data.extend(cell.chunks(2).map(|pair| {
-                    let high = pair.get(1).copied().unwrap_or(0);
-                    (pair[0] | (high << DOT_INDEX_BITS)) as f32
-                }));
-                offset
-            });
-            data[directory + index] = offset as f32;
-        }
-    }
-}
-
 pub(super) fn transition(
     source: &Row,
     target: &Row,
@@ -541,7 +381,7 @@ pub(super) fn transition(
             }
         })
         .collect();
-    let grid = Grid::new(&dots, scale)?;
+    let grid = Grid::new(&dots, TIME_BINS, |dot, phase| dot.bounds(phase, scale))?;
 
     let [first, stop] = window;
     let [r, g, b, a] = accent.map_or([0., 0., 0., -1.], color_rgba);
@@ -557,69 +397,17 @@ pub(super) fn transition(
         g,
         b,
         a,
-        grid.origin[0],
-        grid.origin[1],
-        grid.inv_cell[0],
-        grid.inv_cell[1],
-        grid.count[0] as f32,
-        grid.count[1] as f32,
-        TIME_BINS as f32,
-        0.,
-        0.,
-        0.,
     ];
+    data.extend(grid.header());
+    data.extend([0.; 3]);
     data.extend(dots.iter().flat_map(Dot::packed));
     data[17] = data.len() as f32;
     data.extend(palette.iter().flatten().copied());
-    data[18] = data.len() as f32;
-    grid.pack(&dots, scale, &mut data);
-    if particle_shape.is_some() {
-        data[19] = data.len() as f32;
-    }
-    draws.push(Draw {
-        first,
-        stop,
-        transform: crate::portable_scene::identity(),
-        opacity: 1.,
-        _nested: (),
-        lyric_cell: None,
-        wipe_waiting: false,
-        fragment_clip: None,
-        ancestry: Default::default(),
-        layer_refs: None,
-        layer_stack: None,
-        material_refs: None,
-        clock_start: Some(first),
-        clip_ref: None,
-        shape_ref: None,
-        band: None,
-        sweep: None,
-        shape: None,
-        gradient: None,
-        clip: None,
-        motion: None,
-        materials: Vec::new(),
-        planes: vec![Plane {
-            x: f64::from(grid.origin[0]),
-            y: f64::from(grid.origin[1]),
-            width: grid.size[0] as u32,
-            height: grid.size[1] as u32,
-            offset: 0,
-            length: 0,
-            solid: true,
-            color: 0xffffff00,
-            kind: 0,
-        }],
-        paint: Some(ShaderPaint {
-            program: GlslProgram {
-                source: include_str!("../../../shaders/stipple_swarm.glsl").into(),
-                functions: String::new(),
-            },
-            parameters: data.into(),
-            mask: particle_shape,
-            border: 0.,
-        }),
-    });
+    draws.push(grid.draw(Paint {
+        window, transform: crate::portable_scene::identity(), motion: None,
+        shader: include_str!("../../../shaders/stipple_swarm.glsl"), data,
+        offsets: [18, 19], mask: particle_shape.as_ref(),
+    })?);
     Ok(draws)
 }
 
@@ -669,10 +457,10 @@ mod tests {
                 tone: 1.,
             },
         ];
-        let grid = Grid::new(&dots, 1.).unwrap();
+        let grid = Grid::new(&dots, TIME_BINS, |dot, phase| dot.bounds(phase, 1.)).unwrap();
         let mut packed = Vec::new();
-        grid.pack(&dots, 1., &mut packed);
-        let [width, height] = grid.count;
+        grid.pack(&mut packed).unwrap();
+        let [width, height] = [grid.header()[4] as usize, grid.header()[5] as usize];
         let bucket = |bin, x, y| {
             let i = grid.cell(0, x) + width * (grid.cell(1, y) + height * bin);
             let offset = packed[i] as usize;

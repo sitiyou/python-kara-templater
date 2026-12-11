@@ -40,6 +40,8 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
             "PathDraw",
             "Icon",
             "PathMorph",
+        "StippleMotif",
+        "StippleVignette",
             "Group",
             "compile_hook",
             "wasm_assets_dir",
@@ -69,6 +71,7 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
             "SwitchHighlight",
             "Highlight",
             "Scanline",
+        "StippleWake",
         ],
     ),
     (

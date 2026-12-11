@@ -432,6 +432,53 @@ PathMorph(
 
 - `PathMorph.to_portable(self, source_name: 'str', target_name: 'str') -> 'dict[str, object]'` — Serialize the morph using its registered endpoint paths.
 
+## `StippleMotif`
+
+A silhouette and the duration of its outgoing transition.
+
+```python
+StippleMotif(
+    shape: str | VectorPath | Icon,
+    start: float,
+    end: float,
+    color: Color = Color(r=236, g=231, b=221, a=255),
+    accent: Color | None = None,
+    accent_shape: str | VectorPath | Icon | None = None,
+    transition: float = 0.85,
+    position: Vec2 = Vec2(x=0.0, y=0.0),
+    scale: Vec2 = Vec2(x=1.0, y=1.0),
+    rotation: float = 0.0,
+)
+```
+
+## `StippleVignette`
+
+A continuous particle field that morphs between ordered, non-overlapping silhouettes.
+
+```python
+StippleVignette(
+    motifs: tuple[StippleMotif, ...],
+    position: Vec2 = Vec2(x=0.0, y=0.0),
+    scale: Vec2 = Vec2(x=1.0, y=1.0),
+    rotation: float = 0.0,
+    dots: int = 420,
+    ambient_dots: int = 72,
+    ambient_region: Rect | None = None,
+    ambient_color: Color | None = None,
+    dot_size: float = 1.0,
+    breath_bpm: float | None = 120.0,
+    breath_amplitude: float = 0.018,
+    seed: int = 0,
+    fade_in: float = 0.35,
+    fade_out: float = 0.35,
+    particle_shape: VectorPath | None = None,
+)
+```
+
+### Methods
+
+- `StippleVignette.to_portable(self, resolve_shape: 'Callable[[str | VectorPath], str]') -> 'dict[str, object]'` — Serialize the vignette stage using a caller-supplied path registrar.
+
 ## `Group`
 
 Place and animate child draws together around the group origin.

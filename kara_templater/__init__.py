@@ -75,6 +75,8 @@ if TYPE_CHECKING:
     from .scene import PathDraw as PathDraw
     from .scene import PathMorph as PathMorph
     from .scene import Scene as Scene
+    from .scene import StippleMotif as StippleMotif
+    from .scene import StippleVignette as StippleVignette
     from .scene import TextDraw as TextDraw
     from .track import ChannelStyle as ChannelStyle
     from .track import ContourHighlight as ContourHighlight
@@ -91,6 +93,7 @@ if TYPE_CHECKING:
     from .track import ScalePulse as ScalePulse
     from .track import Scanline as Scanline
     from .track import SoloLine as SoloLine
+    from .track import StippleWake as StippleWake
     from .track import SwitchHighlight as SwitchHighlight
     from .track import Track as Track
     from .track import TrackRow as TrackRow
@@ -130,6 +133,9 @@ _EXPORTS = {
     "LengthExpr": "types",
     "TrackRow": "track",
     "SoloLine": "track",
+    "StippleMotif": "scene",
+    "StippleVignette": "scene",
+    "StippleWake": "track",
     "RowContinuity": "track",
     "RowFit": "track",
     "ScalePulse": "track",

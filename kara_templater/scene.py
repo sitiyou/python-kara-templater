@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from stat import S_IMODE, S_ISREG
 from tempfile import TemporaryDirectory
@@ -28,7 +29,7 @@ from .output.hook.resources import write_packed_resources
 from .paint import Brush, DrawGradient, MaterialClip, PaintInput, ShaderPaint
 from .path import VectorPath
 from .track import LyricSpan, Track
-from .types import Color, CueIcon, EasingName, Vec2, encode_curve
+from .types import Color, CueIcon, EasingName, Rect, Vec2, encode_curve
 
 _ZERO = Vec2()
 _ONE = Vec2(1.0, 1.0)
@@ -193,6 +194,113 @@ class PathMorph:
 
 
 @dataclass(frozen=True, slots=True)
+class StippleMotif:
+    """A silhouette and the duration of its outgoing transition."""
+
+    shape: str | VectorPath | Icon
+    start: float
+    end: float
+    color: Color = Color(236, 231, 221)
+    accent: Color | None = None
+    accent_shape: str | VectorPath | Icon | None = None
+    transition: float = 0.85
+    position: Vec2 = Vec2()
+    scale: Vec2 = Vec2(1.0, 1.0)
+    rotation: float = 0.0
+
+    def __post_init__(self) -> None:
+        if not (math.isfinite(self.start) and math.isfinite(self.end) and self.start < self.end):
+            raise ValueError("StippleMotif requires start < end")
+        if not math.isfinite(self.transition) or self.transition < 0:
+            raise ValueError("StippleMotif transition must be non-negative")
+
+
+@dataclass(frozen=True, slots=True)
+class StippleVignette:
+    """A continuous particle field that morphs between ordered, non-overlapping silhouettes."""
+
+    motifs: tuple[StippleMotif, ...]
+    position: Vec2 = Vec2()
+    scale: Vec2 = Vec2(1.0, 1.0)
+    rotation: float = 0.0
+    dots: int = 420
+    ambient_dots: int = 72
+    ambient_region: Rect | None = None
+    ambient_color: Color | None = None
+    dot_size: float = 1.0
+    breath_bpm: float | None = 120.0
+    breath_amplitude: float = 0.018
+    seed: int = 0
+    fade_in: float = 0.35
+    fade_out: float = 0.35
+    particle_shape: VectorPath | None = None
+
+    def __post_init__(self) -> None:
+        if not self.motifs:
+            raise ValueError("StippleVignette requires at least one motif")
+        if not (32 <= self.dots <= 900):
+            raise ValueError("StippleVignette dots must be between 32 and 900")
+        if not (0 <= self.ambient_dots <= 512):
+            raise ValueError("StippleVignette ambient_dots must be between 0 and 512")
+        if any(a.end > b.start for a, b in pairwise(self.motifs)):
+            raise ValueError("StippleVignette motifs must be ordered and cannot overlap")
+        if not math.isfinite(self.dot_size) or self.dot_size <= 0:
+            raise ValueError("StippleVignette dot_size must be positive")
+        if any(not math.isfinite(v) or v < 0 for v in (self.breath_amplitude, self.fade_in, self.fade_out)):
+            raise ValueError("StippleVignette breath amplitude and fades must be non-negative and finite")
+        if self.breath_bpm is not None and (not math.isfinite(self.breath_bpm) or self.breath_bpm <= 0):
+            raise ValueError("StippleVignette breath_bpm must be positive and finite")
+
+    def to_portable(self, resolve_shape: Callable[[str | VectorPath], str]) -> dict[str, object]:
+        """Serialize the vignette stage using a caller-supplied path registrar."""
+        def encode_shape(shape: str | VectorPath | Icon) -> object:
+            if isinstance(shape, Icon):
+                return {"icon": shape.kind, "size": shape.size}
+            return resolve_shape(shape)
+
+        encoded_motifs: list[dict[str, object]] = []
+        for motif in self.motifs:
+            m: dict[str, object] = {
+                "shape": encode_shape(motif.shape),
+                "start": motif.start,
+                "end": motif.end,
+                "color": motif.color.to_u32(),
+                "transition": motif.transition,
+                "transform": _affine_matrix(motif.position, motif.scale, motif.rotation),
+            }
+            if motif.accent is not None:
+                m["accent"] = motif.accent.to_u32()
+            if motif.accent_shape is not None:
+                m["accentShape"] = encode_shape(motif.accent_shape)
+            encoded_motifs.append(m)
+
+        props: dict[str, object] = {
+            "motifs": encoded_motifs,
+            "transform": _affine_matrix(self.position, self.scale, self.rotation),
+            "dots": self.dots,
+            "ambientDots": self.ambient_dots,
+            "dotSize": self.dot_size,
+            "breathAmplitude": self.breath_amplitude,
+            "breathBpm": self.breath_bpm,
+            "seed": self.seed,
+            "fadeIn": self.fade_in,
+            "fadeOut": self.fade_out,
+        }
+        if self.ambient_region is not None:
+            props["ambientRegion"] = [
+                self.ambient_region.x,
+                self.ambient_region.y,
+                self.ambient_region.width,
+                self.ambient_region.height,
+            ]
+        if self.ambient_color is not None:
+            props["ambientColor"] = self.ambient_color.to_u32()
+        if self.particle_shape is not None:
+            props["particleShape"] = self.particle_shape.to_portable()
+        return {"stippleVignette": props}
+
+
+@dataclass(frozen=True, slots=True)
 class LyricAnchor:
     """Place a group at a selected glyph center in a sibling track.
 
@@ -267,7 +375,7 @@ class _LyricMorph:
         return {"lyricTransform": props}
 
 
-SceneItem = Track | TextDraw | PathDraw | PathMorph | Group | _LyricMorph
+SceneItem = Track | TextDraw | PathDraw | PathMorph | StippleVignette | Group | _LyricMorph
 
 
 class Scene:
@@ -457,6 +565,8 @@ class Scene:
                 return item.to_portable(shape)
             if isinstance(item, PathMorph):
                 return item.to_portable(path_name(item.source), path_name(item.target))
+            if isinstance(item, StippleVignette):
+                return item.to_portable(path_name)
             if isinstance(item, Group):
                 grp: dict[str, object] = {
                     "base": {

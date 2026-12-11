@@ -11,6 +11,7 @@
 - [prepared_preview.py](../../../examples/prepared_preview.py) — 从一个预编译场景导出多个时间窗口
 - [path_morph.py](../../../examples/path_morph.py) — 圆形、方形与星形轮廓之间的形变
 - [text_morph.py](../../../examples/text_morph.py) — 按字配对的乐句转场
+- [stipple.py](../../../examples/stipple.py) — 插图粒子形变与随走字移动的尾迹
 
 | 想做的效果 | 从这里开始 |
 | --- | --- |
