@@ -1619,3 +1619,112 @@ def test_chapter_ruby_motion_skips_plain_lines_and_legacy_paint_is_diagnosed():
     raw["draws"][0]["track"]["output"]["sungAccents"] = []
     with pytest.raises(ValueError, match="unknown field `sungAccents`"):
         compile_hook(raw)
+
+
+def test_stipple_morph_preset_and_explicit_line_morph_validation_and_compilation():
+    accent = Color(217, 119, 87)
+    shape = VectorPath.star(4, 1, 0.45)
+    preset = TransitionPreset(
+        morph=0.8, morph_style="stipple", morph_accent=accent,
+        morph_particle_shape=shape,
+    )
+    portable = preset.to_portable()
+    assert portable["morph"] == 0.8
+    assert portable["morphStyle"] == "stipple"
+    assert portable["morphAccent"] == accent.to_u32()
+    assert portable["morphParticleShape"] == shape.to_portable()
+
+    with pytest.raises(ValueError, match="morph_matching requires morph_style"):
+        TransitionPreset(
+            morph=0.8, morph_style="stipple", morph_matching="shape"
+        ).to_portable()
+    with pytest.raises(ValueError, match="morph_accent requires morph_style"):
+        TransitionPreset(morph=0.8, morph_accent=accent).to_portable()
+    with pytest.raises(ValueError, match="morph_particle_shape requires morph_style"):
+        TransitionPreset(morph=0.8, morph_particle_shape=shape).to_portable()
+
+    lines = (
+        LyricSource(
+            "l1",
+            1.0,
+            2.0,
+            "AB",
+            (
+                LyricUnit(0, 1, (LyricSegment(1.0, 1.5, "a"),)),
+                LyricUnit(1, 2, (LyricSegment(1.5, 2.0),)),
+            ),
+        ),
+        LyricSource(
+            "l2",
+            3.0,
+            4.0,
+            "CD",
+            (
+                LyricUnit(0, 1, (LyricSegment(3.0, 3.5, "c"),)),
+                LyricUnit(1, 2, (LyricSegment(3.5, 4.0),)),
+            ),
+        ),
+    )
+    track_no_morph = Track(
+        lines,
+        rows=1,
+        font="DejaVu Sans",
+        size=48,
+        transitions=TransitionPreset(morph_style="stipple"),
+    )
+    with pytest.raises(ValueError, match="morphStyle requires a morph duration"):
+        Scene(width=640, height=360, end=5.0).add(track_no_morph).compile_hook()
+
+    stipple_track = Track(
+        lines,
+        rows=1,
+        font="DejaVu Sans",
+        size=48,
+        preview=0,
+        tail=0,
+        transitions=preset,
+    )
+    path_track = replace(stipple_track, transitions=TransitionPreset(morph=0.8))
+    stipple_hook = (
+        Scene(width=640, height=360, end=5.0).add(stipple_track).compile_hook()
+    )
+    stipple_hook_repeat = (
+        Scene(width=640, height=360, end=5.0).add(stipple_track).compile_hook()
+    )
+    path_hook = Scene(width=640, height=360, end=5.0).add(path_track).compile_hook()
+    assert stipple_hook == stipple_hook_repeat
+    assert stipple_hook != path_hook
+    assert b"KARAMASK" in stipple_hook
+
+    explicit_base = Track(
+        lines,
+        rows=1,
+        font="DejaVu Sans",
+        size=48,
+        preview=0,
+        tail=0,
+        transitions=TransitionPreset(enter="none", exit="none"),
+    )
+    with pytest.raises(ValueError, match="matching requires style"):
+        Scene(width=640, height=360, end=5.0).add(explicit_base).morph_lines(
+            "l1", "l2", style="stipple", matching="shape"
+        )
+    with pytest.raises(ValueError, match="accent requires style"):
+        Scene(width=640, height=360, end=5.0).add(explicit_base).morph_lines(
+            "l1", "l2", accent=accent
+        )
+    with pytest.raises(ValueError, match="particle_shape requires style"):
+        Scene().morph_lines("l1", "l2", particle_shape=shape)
+    with pytest.raises(ValueError, match="particle shape requires nonempty closed contours"):
+        Scene(width=640, height=360, end=5.0).add(explicit_base).morph_lines(
+            "l1", "l2", style="stipple",
+            particle_shape=VectorPath.polygon([(0, 0), (2, 2), (4, 1)], closed=False),
+        ).compile_hook()
+
+    explicit_hook = (
+        Scene(width=640, height=360, end=5.0)
+        .add(explicit_base)
+        .morph_lines("l1", "l2", style="stipple", particle_shape=shape)
+        .compile_hook()
+    )
+    assert explicit_hook

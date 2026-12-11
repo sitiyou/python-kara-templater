@@ -138,6 +138,77 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+def test_stipple_morph_keeps_backing_layers_and_uses_accent_alpha(tmp_path: Path):
+    lines = (
+        LyricSource(
+            "from", 0.1, 0.5, "AB", (LyricUnit(0, 2, (LyricSegment(0.1, 0.5),)),)
+        ),
+        LyricSource(
+            "to", 1.5, 1.9, "CD", (LyricUnit(0, 2, (LyricSegment(1.5, 1.9),)),)
+        ),
+    )
+    track = Track(
+        lines,
+        rows=1,
+        font="DejaVu Sans",
+        size=72,
+        anchor="center",
+        preview=0,
+        tail=0,
+        color=Color(240, 240, 240),
+        border=2,
+        glow=Glow(Color(230, 20, 210), border=10, blur=7),
+        after_glow=Glow(Color(25, 75, 255), border=10, blur=7),
+        secondary_outline=SecondaryOutline(4, Color(35, 225, 35)),
+        transitions=TransitionPreset(enter="none", exit="none"),
+    )
+
+    def render(alpha: int, shape: VectorPath | None = None) -> list[bytes]:
+        hook = tmp_path / f"stipple-{alpha}-{shape is not None}.hook"
+        Scene(width=W, height=H, fps=24).add(track).morph_lines(
+            "from",
+            "to",
+            style="stipple",
+            accent=Color(255, 65, 20, alpha),
+            particle_shape=shape,
+        ).export(hook)
+        return _render_frames(hook, count=38)
+
+    transparent = render(0)
+    opaque = render(255)
+
+    def backing_ink(frame: bytes) -> tuple[int, int]:
+        glow = rim = 0
+        for r, g, b in zip(frame[::3], frame[1::3], frame[2::3], strict=True):
+            glow += min(r, b) > g + 20
+            rim += g > max(r, b) + 55
+        return glow, rim
+
+    for intact, transition in [(11, 12), (36, 35)]:
+        reference = backing_ink(transparent[intact])
+        assert min(reference) > 100
+        assert all(
+            current > 0.9 * expected
+            for current, expected in zip(
+                backing_ink(transparent[transition]), reference, strict=True
+            )
+        )
+
+    def warm_particles(frame: bytes) -> int:
+        return sum(
+            r > max(g, b) + 30
+            for r, g, b in zip(frame[::3], frame[1::3], frame[2::3], strict=True)
+        )
+
+    assert warm_particles(transparent[24]) == 0
+    assert warm_particles(opaque[24]) > 75
+    shaped = render(255, VectorPath.rectangle(4, 1))
+    assert shaped[11] == opaque[11]
+    assert shaped[36] == opaque[36]
+    assert 10 < warm_particles(shaped[24]) < warm_particles(opaque[24])
+    assert _diff_pixels(shaped[24], opaque[24]) > 150
+
+
 def test_extruded_text_and_paths_render_both_face_and_side(tmp_path: Path):
     brush = Brush(
         color=Color.hex("#00ffff"),

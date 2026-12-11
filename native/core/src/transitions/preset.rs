@@ -48,6 +48,14 @@ fn stagger() -> f64 {
 
 #[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
+pub(crate) enum MorphStyle {
+    #[default]
+    Path,
+    Stipple,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
 pub(crate) enum MorphMatching {
     #[default]
     Order,
@@ -63,9 +71,14 @@ pub(crate) struct Preset {
     entry_by_line: BTreeMap<String, PhaseSpec>,
     pub(crate) morph: Option<f64>,
     #[serde(default)]
+    pub(crate) morph_style: MorphStyle,
+    #[serde(default)]
     pub(crate) morph_matching: MorphMatching,
     #[serde(default)]
     pub(crate) morph_transform_mismatches: bool,
+    #[serde(default)]
+    pub(crate) morph_accent: Option<u32>,
+    pub(crate) morph_particle_shape: Option<crate::path::ParticleShape>,
     #[serde(default = "none")]
     exit: PhaseSpec,
     #[serde(default)]

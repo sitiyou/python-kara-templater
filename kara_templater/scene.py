@@ -241,8 +241,11 @@ class Group:
 class _LyricMorph:
     outgoing: str | kara_templater.LineRef
     incoming: str | kara_templater.LineRef
+    style: Literal["path", "stipple"]
     matching: Literal["order", "shape"]
     transform_mismatches: bool
+    accent: Color | None
+    particle_shape: VectorPath | None
 
     def to_portable(self) -> dict[str, object]:
         def endpoint(ref: str | kara_templater.LineRef) -> dict[str, str]:
@@ -251,10 +254,16 @@ class _LyricMorph:
             return {"track": ref.track, "line": ref.line}
 
         props: dict[str, object] = {"source": endpoint(self.outgoing), "target": endpoint(self.incoming)}
+        if self.style != "path":
+            props["style"] = self.style
         if self.matching != "order":
             props["matching"] = self.matching
         if self.transform_mismatches:
             props["transformMismatches"] = True
+        if self.accent is not None:
+            props["accent"] = self.accent.to_u32()
+        if self.particle_shape is not None:
+            props["particleShape"] = self.particle_shape.to_portable()
         return {"lyricTransform": props}
 
 
@@ -295,22 +304,35 @@ class Scene:
         outgoing: str | kara_templater.LineRef,
         incoming: str | kara_templater.LineRef,
         *,
+        style: Literal["path", "stipple"] = "path",
         matching: Literal["order", "shape"] = "order",
         transform_mismatches: bool = False,
+        accent: Color | None = None,
+        particle_shape: VectorPath | None = None,
     ) -> Self:
         """Morph between two displayed lyric lines in their measured display gap.
 
         Add the tracks first. Use a source ID unique among the sibling tracks
         or use LineRef to name a specific track.
         Body and ruby use the outgoing sung and incoming waiting appearances.
+        Set `style="stipple"` to dissolve the outgoing body and ruby into
+        particles that form the incoming line. The alpha of `accent` controls
+        how strongly it tints some of the particles in flight.
+        Pass a closed `VectorPath` as `particle_shape` to change their silhouette.
         Set `matching="shape"` to move matching glyph outlines and fade unmatched
         glyphs. Match body and ruby separately.
         Set `transform_mismatches=True` with shape matching to also morph the
         remaining glyphs in reading order.
         """
+        if style == "stipple" and matching != "order":
+            raise ValueError('matching requires style="path"')
+        if accent is not None and style != "stipple":
+            raise ValueError('accent requires style="stipple"')
+        if particle_shape is not None and style != "stipple":
+            raise ValueError('particle_shape requires style="stipple"')
         if transform_mismatches and matching != "shape":
             raise ValueError('transform_mismatches requires matching="shape"')
-        return self.add(_LyricMorph(outgoing, incoming, matching, transform_mismatches))
+        return self.add(_LyricMorph(outgoing, incoming, style, matching, transform_mismatches, accent, particle_shape))
 
     def register_material(self, paint: ShaderPaint) -> Self:
         """Register a custom WGSL ShaderPaint program by name."""

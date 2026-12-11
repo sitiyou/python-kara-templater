@@ -70,6 +70,10 @@ the whole line during its exit window.
 `enter="write"` traces each glyph's contours before revealing its paint.
 `exit="unwrite"` reverses the animation, starting with the last glyph.
 
+Set `morph_style="stipple"` with `morph` to dissolve the outgoing body and
+ruby into particles that form the incoming line. The alpha of
+`morph_accent` controls how strongly it tints some of the particles in flight.
+Pass a closed `VectorPath` as `morph_particle_shape` to change their silhouette.
 Set `morph_matching="shape"` with `morph` to move matching glyph outlines
 to their new positions and fade unmatched glyphs.
 Set `morph_transform_mismatches=True` to morph the remaining glyphs in reading order.
@@ -90,6 +94,9 @@ TransitionPreset(
     fit: Literal['shrink', 'exit_first', 'preserve'] = 'shrink',
     morph_matching: Literal['order', 'shape'] = 'order',
     morph_transform_mismatches: bool = False,
+    morph_style: Literal['path', 'stipple'] = 'path',
+    morph_accent: Color | None = None,
+    morph_particle_shape: kara_templater.VectorPath | None = None,
 )
 ```
 

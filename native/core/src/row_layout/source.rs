@@ -7,7 +7,7 @@ use crate::cues::source::{self as cue_source, Binding as CueBinding};
 use crate::particles::lyrics::Flight;
 use crate::source_records;
 use crate::track_window::{self, LineWindow, TransitionFit};
-use crate::transitions::preset::{MorphMatching, PlaybackSet, Preset, Schedule};
+use crate::transitions::preset::{MorphMatching, MorphStyle, PlaybackSet, Preset, Schedule};
 use crate::{document, font::Font, ruby_layout::source, tracks};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -204,8 +204,11 @@ pub(crate) struct TrackLayout {
     pub height: u32,
     pub lines: Vec<TrackLine>,
     pub morphs: Vec<RowMorph>,
+    pub morph_style: MorphStyle,
     pub morph_matching: MorphMatching,
     pub morph_transform_mismatches: bool,
+    pub morph_accent: Option<u32>,
+    pub morph_particle_shape: Option<crate::path::ParticleShape>,
     pub vertical: bool,
     placement: Layout,
     clearance: f64,
@@ -322,15 +325,43 @@ impl Track {
         {
             return Err("invalid track rows, gap or padding".into());
         }
-        let (morph, morph_matching, morph_transform_mismatches) = self.transitions.as_ref().map_or(
-            (None, MorphMatching::Order, false),
-            |p| (p.morph, p.morph_matching, p.morph_transform_mismatches),
-        );
+        let (morph, morph_style, morph_matching, morph_transform_mismatches, morph_accent) =
+            self.transitions.as_ref().map_or(
+                (None, MorphStyle::Path, MorphMatching::Order, false, None),
+                |p| {
+                    (
+                        p.morph,
+                        p.morph_style,
+                        p.morph_matching,
+                        p.morph_transform_mismatches,
+                        p.morph_accent,
+                    )
+                },
+            );
+        let morph_particle_shape = self
+            .transitions
+            .as_ref()
+            .and_then(|p| p.morph_particle_shape.clone());
         if morph.is_some_and(|d| d <= 0.) {
             return Err("morph duration must be positive".into());
         }
+        if morph.is_none() && morph_style == MorphStyle::Stipple {
+            return Err("morphStyle requires a morph duration".into());
+        }
         if morph.is_none() && morph_matching == MorphMatching::Shape {
             return Err("morphMatching requires a morph duration".into());
+        }
+        if morph.is_none() && morph_accent.is_some() {
+            return Err("morphAccent requires a morph duration".into());
+        }
+        if morph_style == MorphStyle::Stipple && morph_matching != MorphMatching::Order {
+            return Err("morphMatching requires path morph style".into());
+        }
+        if morph_accent.is_some() && morph_style != MorphStyle::Stipple {
+            return Err("morphAccent requires stipple morph style".into());
+        }
+        if morph_particle_shape.is_some() && morph_style != MorphStyle::Stipple {
+            return Err("morphParticleShape requires stipple morph style".into());
         }
         if morph_transform_mismatches && morph_matching != MorphMatching::Shape {
             return Err("morphTransformMismatches requires shape matching".into());
@@ -775,8 +806,11 @@ impl Track {
             height: h,
             lines,
             morphs,
+            morph_style,
             morph_matching,
             morph_transform_mismatches,
+            morph_accent,
+            morph_particle_shape,
             particle_preset: self.particles,
             lane_gap: self.lane_gap,
             vertical,

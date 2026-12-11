@@ -45,6 +45,10 @@ scene.add(PathDraw(letter, 0, 2, position=Vec2(60, 65), brush=Brush(extrusion=si
 
 默认按阅读顺序配对。字数增加时，一个旧字可以分成多个新字。字数减少时，多个旧字会汇入同一个新字。正文和注音分别配对。
 
+给 `scene.morph_lines()` 加上 `style="stipple"`，上一句就会散成粒子，
+再聚成下一句。用 `accent` 设置部分飞行粒子的强调色。
+用 `particle_shape` 接收闭合的 `VectorPath`，可以替换单颗粒子的轮廓。
+
 ## 配对相同字形
 
 按字形配对可以让同一个字移到新位置。例如从「星の声」换到「夜空に光る星」时，「星」会从句首移到句尾。先加入轨道，再传入前后两句的源行 ID。

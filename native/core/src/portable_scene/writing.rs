@@ -123,6 +123,7 @@ impl Ink {
                 functions: include_str!("../../shaders/write_contour.glsl").into(),
             },
             parameters: self.grid.clone(),
+            mask: None,
             // The paint parameter carries the duration separately from the shared grid.
             border: (phase.window[1] - phase.window[0]) as f32,
         });

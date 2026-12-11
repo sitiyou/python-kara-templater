@@ -47,6 +47,11 @@ The default pairs glyphs in reading order. When the lengths differ, each extra
 glyph branches from a glyph in the shorter line or merges back into one. Body
 and ruby are paired separately.
 
+Add `style="stipple"` to `scene.morph_lines()` to dissolve the outgoing text
+into particles that form the incoming line. Set `accent` to tint some of the
+particles in flight.
+Set `particle_shape` to a closed `VectorPath` to change their silhouette.
+
 ## Match glyph shapes
 
 Use shape matching to keep a glyph as it moves into a new position. For example,

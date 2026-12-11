@@ -121,6 +121,25 @@ phrase repeats at a different position in the line. Add
 `morph_transform_mismatches=True` to morph the remaining glyphs as well.
 See [Match glyph shapes](geometry.md#match-glyph-shapes).
 
+Use `TransitionPreset(morph=0.65, morph_style="stipple")` to dissolve the
+outgoing lyrics and ruby into particles that form the next line. Pass a
+`Color` as `morph_accent` to tint some of the particles in flight. The color's
+alpha controls the strength of that tint.
+
+Pass a closed `VectorPath` as `morph_particle_shape` to give the particles a
+custom silhouette. The longest dimension fits the particle diameter, and the
+path keeps its proportions. Omit the shape for the default round dots.
+
+```python
+from kara_templater import TransitionPreset, VectorPath
+
+transitions = TransitionPreset(
+    morph=0.65,
+    morph_style="stipple",
+    morph_particle_shape=VectorPath.star(4, outer_radius=1, inner_radius=0.45),
+)
+```
+
 The track pairs lines in the same row within each chapter by default. Set `reset_on_chapter=False` to pair across chapter boundaries. The outgoing lyric holds until the morph starts. The incoming lyric normally settles at its requested preview time. The scheduler delays that preview when necessary, shortens the morph to fit the available time and cuts directly when the singing windows touch. Required singing windows that overlap on the same row produce a layout error.
 
 Inspect `scene.layout().tracks[0].morphs` for the source and target IDs and the actual window in seconds. A zero-length window identifies a cut. Cross-track handoff fitting does not reserve space for the morph; it can overlap another track as authored. For manually paired glyphs and paths, see [Shapes and morphing](geometry.md).

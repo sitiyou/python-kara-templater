@@ -13,6 +13,7 @@ mod pulse;
 mod replacement;
 mod scanline;
 pub(super) mod selection;
+mod stipple;
 mod wipe;
 mod writing;
 use super::shapes::{Source, Text};
@@ -456,8 +457,11 @@ impl Output {
             .map(|m| morph::Link {
                 source: morph::Target::local(m.source.clone()),
                 target: morph::Target::local(m.target.clone()),
+                style: plan.morph_style,
                 matching: plan.morph_matching,
                 transform_mismatches: plan.morph_transform_mismatches,
+                accent: plan.morph_accent,
+                particle_shape: plan.morph_particle_shape.clone(),
             })
             .collect();
         for link in &row_links {

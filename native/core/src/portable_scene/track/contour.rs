@@ -106,6 +106,7 @@ impl<'a> Grids<'a> {
                 functions: include_str!("../../../shaders/contour_highlight.glsl").into(),
             },
             parameters: parameters.into(),
+            mask: None,
             border: (release - start) as f32,
         });
 

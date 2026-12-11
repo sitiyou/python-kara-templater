@@ -188,6 +188,7 @@ pub(super) fn raster(
     w: usize,
     h: usize,
     budget: usize,
+    expand: bool,
 ) -> Result<Vec<u8>> {
     let count = w
         .checked_mul(h)
@@ -224,14 +225,19 @@ pub(super) fn raster(
         }
         let mut first = None;
         let mut last = None;
-        outline(&points, &mut |p| {
+        let mut edge = |p| {
             if let Some(prev) = last {
                 scan.edge(prev, p);
             } else {
                 first = Some(p);
             }
             last = Some(p);
-        });
+        };
+        if expand {
+            outline(&points, &mut edge);
+        } else if points.len() >= 3 {
+            points.into_iter().for_each(edge);
+        }
         if let (Some(last), Some(first)) = (last, first) {
             scan.edge(last, first);
         }

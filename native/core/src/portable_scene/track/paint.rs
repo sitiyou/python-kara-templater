@@ -127,7 +127,7 @@ impl Brush {
             shadow_color: self.shadow_color,
         }
     }
-    fn glow(self, glow: Option<Glow>) -> Self {
+    pub(super) fn glow(self, glow: Option<Glow>) -> Self {
         let g = glow.unwrap_or_default();
         Self {
             color: g.color,
@@ -139,7 +139,7 @@ impl Brush {
             ..self
         }
     }
-    fn rim(&mut self, rim: Option<Rim>) -> Self {
+    pub(super) fn rim(&mut self, rim: Option<Rim>) -> Self {
         let r = rim.unwrap_or_default();
         let outline = Self {
             color: r.color,

@@ -109,6 +109,23 @@ scene.add(track)
 加上 `morph_transform_mismatches=True`，其余字也会参与形变。
 参见[配对相同字形](geometry.md#配对相同字形)。
 
+用 `TransitionPreset(morph=0.65, morph_style="stipple")` 让上一句的正文和
+注音散成粒子，再聚成下一句。把 `Color` 传给 `morph_accent`，可以给一部分
+飞行中的粒子着色。颜色的 Alpha 控制着色强度。
+
+把闭合的 `VectorPath` 传给 `morph_particle_shape`，可以自定义粒子轮廓。
+路径等比缩放，最长的一边贴合粒子直径。省略该参数时使用圆点。
+
+```python
+from kara_templater import TransitionPreset, VectorPath
+
+transitions = TransitionPreset(
+    morph=0.65,
+    morph_style="stipple",
+    morph_particle_shape=VectorPath.star(4, outer_radius=1, inner_radius=0.45),
+)
+```
+
 轨道默认按实际行号在同一章内配对。设为 `reset_on_chapter=False` 时可以跨章节配对。旧句会保持到变形开始，新句通常在预览起点定形。如果上一句还在唱，排版器会先推迟新句预览；剩余时间不足时缩短变形，两句演唱首尾相接时直接切换。同排两句的必需演唱时间重叠时会报告排版错误。
 
 用 `scene.layout().tracks[0].morphs` 查看每次交接的前后两句 ID 和实际起止秒数。起止相同表示直接切换。跨轨交接不会为变形预留位置，变形可以按编排与其他轨道重叠。手动指定字形或路径的用法见[形状与变形](geometry.md)。

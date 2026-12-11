@@ -7,7 +7,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from .types import Curve, EasingName, Vec2, encode_curve
+import kara_templater
+
+from .types import Color, Curve, EasingName, Vec2, encode_curve
 
 
 @dataclass(frozen=True, slots=True)
@@ -232,6 +234,10 @@ class TransitionPreset:
     `enter="write"` traces each glyph's contours before revealing its paint.
     `exit="unwrite"` reverses the animation, starting with the last glyph.
 
+    Set `morph_style="stipple"` with `morph` to dissolve the outgoing body and
+    ruby into particles that form the incoming line. The alpha of
+    `morph_accent` controls how strongly it tints some of the particles in flight.
+    Pass a closed `VectorPath` as `morph_particle_shape` to change their silhouette.
     Set `morph_matching="shape"` with `morph` to move matching glyph outlines
     to their new positions and fade unmatched glyphs.
     Set `morph_transform_mismatches=True` to morph the remaining glyphs in reading order.
@@ -251,10 +257,19 @@ class TransitionPreset:
     fit: Literal["shrink", "exit_first", "preserve"] = "shrink"
     morph_matching: Literal["order", "shape"] = "order"
     morph_transform_mismatches: bool = False
+    morph_style: Literal["path", "stipple"] = "path"
+    morph_accent: Color | None = None
+    morph_particle_shape: kara_templater.VectorPath | None = None
 
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust transitions::preset::Preset wire format."""
 
+        if self.morph_style == "stipple" and self.morph_matching != "order":
+            raise ValueError('morph_matching requires morph_style="path"')
+        if self.morph_accent is not None and self.morph_style != "stipple":
+            raise ValueError('morph_accent requires morph_style="stipple"')
+        if self.morph_particle_shape is not None and self.morph_style != "stipple":
+            raise ValueError('morph_particle_shape requires morph_style="stipple"')
         if self.morph_transform_mismatches and self.morph_matching != "shape":
             raise ValueError('morph_transform_mismatches requires morph_matching="shape"')
 
@@ -273,8 +288,15 @@ class TransitionPreset:
                 else {}
             ),
             **({"morph": self.morph} if self.morph is not None else {}),
+            **({"morphStyle": self.morph_style} if self.morph_style != "path" else {}),
             **({"morphMatching": self.morph_matching} if self.morph_matching != "order" else {}),
             **({"morphTransformMismatches": True} if self.morph_transform_mismatches else {}),
+            **({"morphAccent": self.morph_accent.to_u32()} if self.morph_accent is not None else {}),
+            **(
+                {"morphParticleShape": self.morph_particle_shape.to_portable()}
+                if self.morph_particle_shape is not None
+                else {}
+            ),
             "entry": encode(self.enter),
             "exit": encode(self.exit),
             "entryDuration": self.enter_duration,

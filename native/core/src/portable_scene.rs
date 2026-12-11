@@ -19,7 +19,7 @@ use super::{
     atlas::{Atlas, WIDTH as ATLAS_WIDTH},
     draws, hook_index, motion_shader, records::Table, shader,
 };
-use super::{font::Font, material};
+use super::{font::Font, material, path::ParticleShape};
 use serde::{de, Deserialize, Deserializer};
 use std::{
     borrow::Cow,
@@ -182,6 +182,8 @@ struct ShaderPaint {
     program: GlslProgram,
     #[serde(default)]
     parameters: std::rc::Rc<[f32]>,
+    #[serde(skip)]
+    mask: Option<ParticleShape>,
     #[serde(default)]
     border: f32,
 }
@@ -1281,9 +1283,19 @@ fn compile(
             }
             if let (Some(id), Some(paint)) = (paint_id, &draw.paint) {
                 descriptor.extend((id as u32).to_le_bytes());
-                descriptor.extend((paint.parameters.len() as u32).to_le_bytes());
+                let parameter_count = paint.parameters.len() + 3 * usize::from(paint.mask.is_some());
+                descriptor.extend((parameter_count as u32).to_le_bytes());
                 for &v in paint.parameters.iter() {
                     descriptor.extend(v.to_le_bytes());
+                }
+                if let Some(mask) = &paint.mask {
+                    let size = ParticleShape::SIZE;
+                    let address = atlas.texture.add(size, size, &mask.0).map_err(|error| {
+                        Error::Message(format!("{error} at draw #{order}, particle shape"))
+                    })?;
+                    for value in [address % ATLAS_WIDTH, address / ATLAS_WIDTH, size] {
+                        descriptor.extend((value as f32).to_le_bytes());
+                    }
                 }
                 descriptor.extend((origin as f32).to_le_bytes());
                 descriptor.extend(paint.border.to_le_bytes());

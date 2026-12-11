@@ -30,6 +30,8 @@ For a phrase-specific material, motion or shatter, select the original text with
 
 Use `ContourHighlight` as `Track.highlight` to color body and ruby glyphs along their outlines. Ruby follows its own timing. Add `scanline=Scanline(...)` to style the band along the contour.
 
+Use `TransitionPreset(morph=0.65, morph_style="stipple")` for a particle handoff. Pass a closed `VectorPath` as `morph_particle_shape` to change the particles' silhouette, or as `particle_shape` on `Scene.morph_lines()`.
+
 ## Verify on representative lyrics
 
 Use a passage with a held vowel, a quick row change and ruby when present. Include overlapping voices for multi-voice songs. Check layout, timing and font coverage in preview and verify the exported Hook against the intended footage at the target frame rate (`libplacebo=custom_shader_path=...`).

@@ -62,6 +62,7 @@ impl PathMorph {
                 functions: String::new(),
             },
             parameters: geom.data.into(),
+            mask: None,
             border: 0.,
         });
         Ok(draw)

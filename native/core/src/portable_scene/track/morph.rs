@@ -4,7 +4,7 @@ use crate::{
     gradient::{Axis, Gradient},
     path::{self, Contour},
     portable_scene::{shapes::Source, GlslProgram, Plane, ShaderPaint},
-    transitions::preset::MorphMatching,
+    transitions::preset::{MorphMatching, MorphStyle},
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, VecDeque};
@@ -15,9 +15,14 @@ pub(in crate::portable_scene) struct Link {
     pub(super) source: Target,
     pub(super) target: Target,
     #[serde(default)]
+    pub(super) style: MorphStyle,
+    #[serde(default)]
     pub(super) matching: MorphMatching,
     #[serde(default)]
     pub(super) transform_mismatches: bool,
+    #[serde(default)]
+    pub(super) accent: Option<u32>,
+    pub(super) particle_shape: Option<path::ParticleShape>,
 }
 
 #[derive(Deserialize)]
@@ -51,9 +56,9 @@ pub(in crate::portable_scene) struct Endpoints {
     qualified: BTreeMap<String, LineEndpoints>,
 }
 
-struct Row {
-    time: f64,
-    glyphs: [Vec<Glyph>; 2],
+pub(super) struct Row {
+    pub(super) time: f64,
+    pub(super) glyphs: [Vec<Glyph>; 2],
 }
 
 #[derive(Default)]
@@ -63,15 +68,16 @@ enum Endpoint {
     Requested { match_shapes: bool },
     Captured(Row),
 }
-struct Glyph {
-    path: Vec<Contour>,
+pub(super) struct Glyph {
+    pub(super) path: Vec<Contour>,
     signature: Option<Vec<i32>>,
-    brush: Brush,
-    rim: Rim,
-    glow: Glow,
-    gradient: Option<Gradient>,
-    pose: [f64; 6],
-    bounds: [f64; 4],
+    pub(super) brush: Brush,
+    pub(super) rim: Rim,
+    pub(super) glow: Glow,
+    pub(super) gradient: Option<Gradient>,
+    pub(super) shape: std::rc::Rc<super::Shape>,
+    pub(super) pose: [f64; 6],
+    pub(super) bounds: [f64; 4],
 }
 
 impl Endpoints {
@@ -119,12 +125,13 @@ impl Endpoints {
                     let waiting = index == 1;
                     let state = usize::from(!waiting);
                     let glyph = |role: &Role, cell: &PlacedCell| {
+                        let paint = usize::from(!waiting && role.after.is_some());
                         Glyph::capture(
                             role,
                             line,
                             cell,
                             waiting,
-                            (rims[state], glows[state]),
+                            (rims[paint], glows[paint]),
                             fonts,
                             match_shapes,
                         )
@@ -154,6 +161,15 @@ impl Endpoints {
     }
 
     pub(in crate::portable_scene) fn transition(&self, link: &Link) -> Result<Vec<Draw>, Error> {
+        if link.style == MorphStyle::Stipple && link.matching != MorphMatching::Order {
+            return Err("matching requires path morph style".into());
+        }
+        if link.accent.is_some() && link.style != MorphStyle::Stipple {
+            return Err("accent requires stipple morph style".into());
+        }
+        if link.particle_shape.is_some() && link.style != MorphStyle::Stipple {
+            return Err("particleShape requires stipple morph style".into());
+        }
         if link.transform_mismatches && link.matching != MorphMatching::Shape {
             return Err("transformMismatches requires shape matching".into());
         }
@@ -178,6 +194,11 @@ impl Endpoints {
             return Err("lyric morph needs a positive display gap".into());
         }
         let window = [source.time, target.time];
+        if link.style == MorphStyle::Stipple {
+            return super::stipple::transition(
+                source, target, window, link.accent, link.particle_shape.clone(),
+            );
+        }
         let mut draws = Vec::new();
         if link.matching == MorphMatching::Shape {
             for (from, to) in source.glyphs.iter().zip(&target.glyphs) {
@@ -326,7 +347,7 @@ impl Glyph {
         let waiting = waiting || role.after.is_none();
         let (brush, gradient) = role.face_paint(cell, line, waiting);
         let draw = role.draw_rules(cell, line, line.display, brush, &[], false);
-        let shape = draw.shape.as_ref().unwrap();
+        let shape = draw.shape.unwrap();
         let path = match &shape.source {
             Source::Text(t) => t.contours(fonts).map_err(Error::Message)?,
             Source::Guide(p) => p.to_vec(),
@@ -347,6 +368,7 @@ impl Glyph {
             signature,
             brush,
             gradient,
+            shape,
             pose: draw.transform,
             rim: rim.unwrap_or_default(),
             glow: glow.unwrap_or_default(),
@@ -470,6 +492,7 @@ impl Glyph {
                         .into(),
                 },
                 parameters: data.into(),
+                mask: None,
                 border: 0.,
             }),
         })

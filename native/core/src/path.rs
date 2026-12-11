@@ -203,6 +203,59 @@ pub(crate) fn bounds(path: &[Contour]) -> [f64; 4] {
     [l, t, r - l, b - t]
 }
 
+pub(crate) fn raster_fill(
+    path: &[Contour],
+    left: f64,
+    top: f64,
+    width: usize,
+    height: usize,
+    budget: usize,
+) -> Result<Vec<u8>> {
+    raster::raster(path, left, top, width, height, budget, true)
+}
+
+#[derive(Clone, serde::Deserialize)]
+#[serde(try_from = "Vec<Contour>")]
+pub(crate) struct ParticleShape(pub(crate) std::rc::Rc<[u8]>);
+
+impl ParticleShape {
+    pub(crate) const SIZE: usize = 24;
+}
+
+impl TryFrom<Vec<Contour>> for ParticleShape {
+    type Error = &'static str;
+
+    fn try_from(mut path: Vec<Contour>) -> Result<Self> {
+        if path.is_empty() || path.iter().any(|contour| !contour.closed) {
+            return Err("particle shape requires nonempty closed contours");
+        }
+        let mut finite = true;
+        controls(&path, |p| finite &= p.0.is_finite() && p.1.is_finite());
+        let [left, top, width, height] = bounds(&path);
+        let extent = width.max(height);
+        if !finite || !extent.is_finite() || width <= 0. || height <= 0. {
+            return Err("particle shape requires finite coordinates and positive bounds");
+        }
+
+        // Leave a transparent texel around the silhouette for bilinear sampling.
+        let size = Self::SIZE;
+        let span = (size - 2) as f64;
+        let x = (size as f64 - width / extent * span) / 2.;
+        let y = (size as f64 - height / extent * span) / 2.;
+        for contour in &mut path {
+            contour.map_points(|p| {
+                *p = Point((p.0 - left) / extent * span + x, (p.1 - top) / extent * span + y);
+            });
+        }
+        let pixels = raster::raster(&path, 0., 0., size, size, size * size, false)?;
+        let pixels = &pixels[1..];
+        if !pixels.iter().any(|&coverage| coverage > 0) {
+            return Err("particle shape has no filled area at mask resolution");
+        }
+        Ok(Self(pixels.into()))
+    }
+}
+
 pub(super) fn grid(path: &[Contour], pad: f64, force_close: bool) -> Result<Vec<f64>> {
     Ok(stroke_grid(path, pad, GridMode::Stroke { force_close })?.0)
 }
@@ -382,15 +435,18 @@ fn numbers(result: Result<Vec<f64>>, out: &mut usize) -> *mut u8 {
 // Keep font contours in the native path representation across rasterization.
 impl Contour {
     pub(crate) fn placed(mut self, [a, b, c, d, x, y]: [f64; 6]) -> Self {
-        let map = |p: &mut Point| *p = Point(a * p.0 + c * p.1 + x, b * p.0 + d * p.1 + y);
+        self.map_points(|p| *p = Point(a * p.0 + c * p.1 + x, b * p.0 + d * p.1 + y));
+        self
+    }
+
+    fn map_points(&mut self, map: impl Fn(&mut Point)) {
         map(&mut self.start);
         for segment in &mut self.segments {
             match segment {
                 Segment::Line(p) => map(p),
-                Segment::Cubic(points) => points.iter_mut().for_each(map),
+                Segment::Cubic(points) => points.iter_mut().for_each(&map),
             }
         }
-        self
     }
 
     pub(super) fn rectangle([width, height]: [f64; 2], rounded: bool) -> Result<Self> {
@@ -502,7 +558,7 @@ pub(super) fn paint(
         return Err("invalid glyph raster origin");
     }
     let (width, height) = (width as usize, height as usize);
-    let fill = raster::raster(path, left, top, width, height, budget)?;
+    let fill = raster_fill(path, left, top, width, height, budget)?;
     let stroke = (paint.border > 0.)
         .then(|| stroke::bitmap(path, left, top, width, height, paint.border))
         .transpose()?;

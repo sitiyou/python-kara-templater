@@ -55,6 +55,7 @@ impl Stroke {
                 functions: String::new(),
             },
             parameters: self.grid.clone(),
+            mask: None,
             border: 0.,
         });
     }
