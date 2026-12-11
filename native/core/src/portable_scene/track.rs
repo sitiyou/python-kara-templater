@@ -14,6 +14,8 @@ mod replacement;
 mod scanline;
 pub(super) mod selection;
 mod stipple;
+mod stipple_dissolve;
+mod stipple_emission;
 mod stipple_wake;
 mod wipe;
 mod writing;
@@ -335,6 +337,9 @@ impl Output {
         if let Some(Highlight::Wipe(w)) = &self.highlight {
             if let Some(wake) = &w.wake {
                 wake.validate()?;
+            }
+            if let Some(dissolve) = &w.dissolve {
+                dissolve.validate()?;
             }
             if w.pulse.is_some() && !plan.vertical {
                 for line in &mut plan.lines {

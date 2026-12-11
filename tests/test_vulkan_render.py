@@ -46,6 +46,7 @@ from kara_templater import (
     ShaderPaint,
     SignalCue,
     StepWipeCue,
+    StippleDissolve,
     StippleMotif,
     StippleVignette,
     StippleWake,
@@ -272,6 +273,82 @@ def test_stipple_wake_uses_only_the_local_fill_front(tmp_path: Path):
     assert warm_ink(12) == 0
     assert warm_ink(24) > 10
     assert warm_ink(42) == 0
+
+
+def test_stipple_dissolve_follows_each_repeat_and_waits_for_the_front(tmp_path: Path):
+    line = LyricSource(
+        "repeat", 0.25, 1.75, "H",
+        (LyricUnit(0, 1, (LyricSegment(0.25, 0.75), LyricSegment(1.25, 1.75))),),
+    )
+    track = Track(
+        (line,), rows=1, font="DejaVu Sans", size=100, anchor="center",
+        preview=0, tail=0.5, transitions=TransitionPreset(enter="none", exit="none"),
+        color=Color(80, 80, 80),
+        highlight=WipeHighlight(
+            Color(240, 240, 240), pacing="notes", reverse=True,
+            dissolve=StippleDissolve(
+                delay=0.14, feather=0.09, density=2.0, lifetime=0.24,
+                colors=(Color(255, 18, 12),), drift=Vec2(23, 50), spread=0.25,
+                particle_shape=VectorPath.rectangle(3, 2),
+            ),
+        ),
+    )
+    hook = tmp_path / "dissolve-repeats.hook"
+    Scene(width=W, height=H, fps=24, end=2.4).add(track).export(hook)
+    frames = _render_frames(hook, count=55)
+
+    def dust(index: int) -> int:
+        frame = frames[index]
+        return sum(r > max(g, b) + 50 for r, g, b in zip(frame[::3], frame[1::3], frame[2::3], strict=True))
+
+    assert dust(8) == 0
+    assert dust(15) > 30
+    assert dust(29) == 0
+    assert dust(39) > 30
+    assert dust(54) == 0
+
+
+def test_stipple_dissolve_peels_the_blended_glow_and_leaves_particles(tmp_path: Path):
+    source = LyricSource("held", 0.25, 0.75, "H", (LyricUnit(0, 1, (LyricSegment(0.25, 0.75),)),))
+    white = Color(238, 238, 238)
+    plain = Track(
+        (source,), rows=1, font="DejaVu Sans", size=100, anchor="center",
+        preview=0, tail=0.8, transitions=TransitionPreset(enter="none", exit="none"),
+        color=white, border=4, outline_color=Color(170, 140, 160),
+        glow=Glow(Color(28, 60, 255), border=8, blur=5),
+        after_glow=Glow(Color(10, 255, 38), border=8, blur=5),
+        highlight=WipeHighlight(white, feather=4),
+    )
+    dissolve = StippleDissolve(
+        delay=0.24, feather=0.12, lifetime=0.6, density=1.4,
+        colors=(Color(255, 25, 18),), drift=Vec2(44, -60),
+    )
+    altered = replace(plain, highlight=WipeHighlight(white, feather=4, dissolve=dissolve))
+
+    def render(track: Track, name: str) -> list[bytes]:
+        hook = tmp_path / f"{name}.hook"
+        Scene(width=W, height=H, fps=24, end=1.7).add(track).export(hook)
+        return _render_frames(hook, count=36)
+
+    original = render(plain, "plain-glow")
+    peeled = render(altered, "peeled-glow")
+
+    def visible(frame: bytes) -> tuple[int, int, int]:
+        channels = zip(frame[::3], frame[1::3], frame[2::3], strict=True)
+        gray = green = warm = 0
+        for r, g, b in channels:
+            gray += min(r, g, b) > 170
+            green += g > max(r, b) + 35
+            warm += r > max(g, b) + 50
+        return gray, green, warm
+
+    assert peeled[9] == original[9]
+    intact, glow, _ = visible(original[29])
+    remaining, remaining_glow, dust = visible(peeled[29])
+    assert min(intact, glow) > 100
+    assert remaining < intact // 20
+    assert remaining_glow < glow // 20
+    assert dust > 30
 
 
 def test_stipple_vignette_moves_between_silhouettes_and_finishes_on_time(tmp_path: Path):

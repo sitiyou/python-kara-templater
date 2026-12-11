@@ -1835,3 +1835,87 @@ def test_stipple_vignette_validation_and_compilation():
         breath_bpm=None,
     )
     assert Scene(width=640, height=360, end=1.5).add(minimal).compile_hook()
+
+
+def test_stipple_dissolve_validation_and_compilation():
+    from kara_templater import StippleDissolve, VectorPath, WipeHighlight
+
+    with pytest.raises(ValueError, match="delay"):
+        StippleDissolve(delay=-0.1)
+    with pytest.raises(ValueError, match="feather"):
+        StippleDissolve(feather=0)
+    with pytest.raises(ValueError, match="density"):
+        StippleDissolve(density=0)
+    with pytest.raises(ValueError, match="spread"):
+        StippleDissolve(spread=-1)
+    with pytest.raises(ValueError, match="lifetime"):
+        StippleDissolve(lifetime=0)
+    with pytest.raises(ValueError, match="size"):
+        StippleDissolve(size=0)
+
+    with pytest.raises(ValueError, match="delay"):
+        StippleDissolve(delay=float("inf"))
+
+    diamond = VectorPath.polygon((Vec2(0, -1), Vec2(1, 0), Vec2(0, 1), Vec2(-1, 0)))
+    dissolve = StippleDissolve(
+        delay=0.2,
+        feather=0.12,
+        colors=(Color(246, 243, 236), Color(217, 119, 87)),
+        density=1.1,
+        drift=Vec2(48.0, -72.0),
+        spread=1.0,
+        lifetime=1.0,
+        size=1.05,
+        seed=11,
+        include_ruby=True,
+        particle_shape=diamond,
+    )
+    portable = dissolve.to_portable()
+    assert portable["delay"] == 0.2
+    assert portable["feather"] == 0.12
+    assert portable["drift"] == [48.0, -72.0]
+    assert portable["includeRuby"] is True
+    assert len(cast(list[int], portable["colors"])) == 2
+    assert "particleShape" in portable
+
+    line = LyricSource(
+        "l1",
+        0.5,
+        2.0,
+        "AB",
+        (
+            LyricUnit(0, 1, (LyricSegment(0.5, 1.2, "a"),)),
+            LyricUnit(1, 2, (LyricSegment(1.2, 2.0),)),
+        ),
+    )
+    plain = Track(
+        (line,),
+        rows=1,
+        font="DejaVu Sans",
+        size=48,
+        highlight=WipeHighlight(color=Color(246, 243, 236), front_color=Color(217, 119, 87)),
+    )
+    with_dissolve = replace(
+        plain,
+        highlight=WipeHighlight(
+            color=Color(246, 243, 236),
+            front_color=Color(217, 119, 87),
+            dissolve=dissolve,
+        ),
+    )
+    no_ruby = replace(
+        plain,
+        highlight=WipeHighlight(
+            color=Color(246, 243, 236),
+            front_color=Color(217, 119, 87),
+            dissolve=replace(dissolve, include_ruby=False),
+        ),
+    )
+    plain_hook = Scene(width=640, height=240, end=3.2).add(plain).compile_hook()
+    dissolve_hook = Scene(width=640, height=240, end=3.2).add(with_dissolve).compile_hook()
+    dissolve_hook_repeat = Scene(width=640, height=240, end=3.2).add(with_dissolve).compile_hook()
+    no_ruby_hook = Scene(width=640, height=240, end=3.2).add(no_ruby).compile_hook()
+    assert dissolve_hook == dissolve_hook_repeat
+    assert dissolve_hook != plain_hook
+    assert no_ruby_hook != dissolve_hook
+    assert b"KARAMASK" in dissolve_hook

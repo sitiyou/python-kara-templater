@@ -1,7 +1,10 @@
 //! Persistent stipple silhouettes on the scene timeline.
 use super::{
     Draw, Error, identity,
-    stipple::{Bounds, Grid, Paint, Raster, Shader, SplitMix64, TIME_BINS, color_rgba, sort_in_bands},
+    stipple::{
+        Bounds, Grid, Paint, Raster, Shader, SplitMix64, TIME_BINS, color_rgba, sort_in_bands,
+        stratified,
+    },
 };
 use crate::path;
 use serde::Deserialize;
@@ -164,17 +167,10 @@ fn sample(
     }
     let width = (area as f32 / count as f32).sqrt().max(2.);
     let mut rng = SplitMix64::new(seed);
-    let mut cells = BTreeMap::new();
-    // Pick a single pixel from each cell without keeping a copy of the raster.
-    for pixel @ ([x, y], _) in filled() {
-        let key = [(x / width).floor() as i32, (y / width).floor() as i32];
-        let (seen, pick) = cells.entry(key).or_insert((0, pixel));
-        *seen += 1;
-        if rng.index(*seen) == 0 {
-            *pick = pixel;
-        }
-    }
-    let mut picks: Vec<_> = cells.into_values().map(|(_, p)| p).collect();
+    let mut picks = stratified(
+        filled().map(|pixel @ (xy, _)| (xy.map(|v| (v / width).floor() as i32), pixel)),
+        &mut rng,
+    );
     rng.shuffle(&mut picks);
     let base_color = color_rgba(motif.color);
     let [r, g, b, a] = base_color;

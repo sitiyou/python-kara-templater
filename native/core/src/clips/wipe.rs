@@ -21,7 +21,7 @@ impl Edge {
                     (-65536., 65536.)
                 } else {
                     (0., 0.)
-                }
+                };
             }
         };
         if waiting != reverse {
@@ -42,8 +42,20 @@ pub(crate) struct WipePath {
 
 impl WipePath {
     pub(crate) fn new(input: &[f64], flags: u32) -> Result<Self> {
-        let &[time_origin, delay, body_left, body_width, drawing_left, drawing_right, glyph_left, scale, padding, feather, edge_duration, ref parts @ ..] =
-            input
+        let &[
+            time_origin,
+            delay,
+            body_left,
+            body_width,
+            drawing_left,
+            drawing_right,
+            glyph_left,
+            scale,
+            padding,
+            feather,
+            edge_duration,
+            ref parts @ ..,
+        ] = input
         else {
             return Err("invalid wipe geometry");
         };
@@ -106,17 +118,29 @@ impl WipePath {
         })
     }
 
-    /// Find when the center of a moving front crosses a glyph-local coordinate.
-    pub(crate) fn crossing(&self, coordinate: f64) -> Option<f64> {
-        self.knots.windows(2).find_map(|pair| {
-            let [(t0, Edge::Moving(x0)), (t1, Edge::Moving(x1))] = pair else {
+    fn movement(&self) -> impl Iterator<Item = [f64; 4]> + '_ {
+        self.knots.windows(2).filter_map(|pair| {
+            let [(t0, Edge::Moving(x0)), (t1, Edge::Moving(x1))] = *pair else {
                 return None;
             };
-            if t0 >= t1 || x0 == x1 {
-                return None;
-            }
+            (t0 <= t1 && x0 != x1).then_some([t0, t1, x0, x1])
+        })
+    }
+
+    /// Keep the same moving segments for particle timing and glyph coverage.
+    pub(crate) fn peel_segments(&self) -> Vec<[f64; 4]> {
+        let mut segments: Vec<_> = self.movement().collect();
+        if let Some(&(time, Edge::Switch { sung: true })) = self.knots.last() {
+            segments.push([time, time, 0., 0.]);
+        }
+        segments
+    }
+
+    /// Find when the center of a moving front crosses a glyph-local coordinate.
+    pub(crate) fn crossing(&self, coordinate: f64) -> Option<f64> {
+        self.movement().find_map(|[t0, t1, x0, x1]| {
             let p = (coordinate - x0) / (x1 - x0);
-            (0. ..=1.).contains(&p).then(|| t0 + (t1 - t0) * p)
+            (t0 < t1 && (0. ..=1.).contains(&p)).then_some(t0 + (t1 - t0) * p)
         })
     }
 
@@ -133,7 +157,6 @@ impl WipePath {
             )
         })
     }
-
 
     pub(crate) fn clip(&self, waiting: bool, projection: Option<[f64; 2]>) -> Clip {
         Clip {
@@ -164,18 +187,29 @@ impl WipePath {
             .collect()
     }
 
-    pub(crate) fn paint_front(input: &[f64], flags: u32) -> Result<Vec<[f64; 2]>> {
-        let path = Self::new(input, flags)?;
-        path.front(path.padding, path.feather)
+    pub(crate) fn projected_front(&self) -> Result<Vec<[f64; 2]>> {
+        self.front(self.padding, self.feather)
     }
 
+    pub(crate) fn paint_front(input: &[f64], flags: u32) -> Result<Vec<[f64; 2]>> {
+        Self::new(input, flags)?.projected_front()
+    }
 }
-
-
 
 #[cfg(test)]
 mod tests {
     use super::WipePath;
+
+    #[test]
+    fn an_instant_sung_switch_supplies_one_peel_time() {
+        let path = WipePath::new(
+            &[0., 0., 0., 10., 0., 10., 0., 1., 0., 0., 0., 0.5, 0.5, 10.],
+            0,
+        )
+        .unwrap();
+        assert_eq!(path.crossing(4.), None);
+        assert_eq!(path.peel_segments(), [[0.5, 0.5, 0., 0.]]);
+    }
 
     #[test]
     fn crossing_uses_the_actual_front_and_retains_its_position_through_rests() {

@@ -253,8 +253,82 @@ fn wake(data: i32, local: vec2f, time: f32) -> vec4f {
     return color;
 }
 
+fn dissolve(data: i32, local: vec2f, time: f32) -> vec4f {
+    let progress = clamp(time / max(item(data), 1e-5), 0.0, 1.0);
+    let cell = bucket(data, 1, ref_at(data + 9), local, progress);
+    let count = ref_at(cell);
+    let palette = data + ref_at(data + 8);
+    let lift_scale = item(data + 11);
+    let mask = particle_mask(data, ref_at(data + 10));
+    var color = vec4f(0.0);
+    for (var i = 0; i < count; i += 1) {
+        let k = data + 12 + dot_index(cell, i) * 12;
+        let age = time - item(k + 5);
+        let life = item(k + 6);
+        if age < 0.0 || age >= life {
+            continue;
+        }
+        let u = age / life;
+        let drag = item(k + 4);
+        let disp = (1.0 - exp(-drag * age)) / drag;
+        let origin = pair_at(k);
+        let phase = item(k + 8);
+        let amp = item(k + 9) * pow(u, 0.85);
+        let curl = vec2f(
+            sin(origin.y * 0.025 + age * 2.8 + phase),
+            0.65 * cos(origin.x * 0.018 + age * 2.3 + phase),
+        ) * amp;
+        let pos = origin + pair_at(k + 2) * disp + curl - vec2f(0.0, lift_scale * pow(age, 1.25));
+        let radius = item(k + 7) * (1.05 - 0.45 * u);
+        let cov = coverage(local - pos, radius, mask, 0.55);
+        if cov <= 0.0 {
+            continue;
+        }
+        let fade = smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.35, 1.0, u));
+        let base = color_at(palette + ref_at(k + 10));
+        let alpha = cov * fade * item(k + 11) * base.a;
+        color = vec4f(base.rgb * alpha, alpha) + color * (1.0 - alpha);
+    }
+    return color;
+}
+
+fn peel(data: i32, local: vec2f, time: f32) -> f32 {
+    let delay = item(data);
+    let feather = max(item(data + 1), 1e-4);
+    let coord = select(local.x, local.y, ref_at(data + 4) != 0)
+        + item(data + 2) * (local.y - item(data + 3));
+    let count = ref_at(data + 5);
+    var crossing = 1e9;
+    for (var i = 0; i < count; i += 1) {
+        let k = data + 6 + i * 4;
+        let timing = pair_at(k);
+        let edge = pair_at(k + 2);
+        if edge.x == edge.y {
+            crossing = timing.x;
+            break;
+        }
+        let p = (coord - edge.x) / (edge.y - edge.x);
+        if p >= 0.0 && p <= 1.0 {
+            crossing = timing.x + (timing.y - timing.x) * p;
+            break;
+        }
+        if i == 0 && p < 0.0 {
+            crossing = timing.x;
+            break;
+        }
+        if i + 1 == count && p > 1.0 {
+            crossing = timing.y;
+        }
+    }
+    let cell = floor(local * 0.5);
+    let noise = fract(sin(dot(cell, vec2f(127.1, 311.7))) * 43758.5453);
+    let age = time - crossing - delay;
+    return 1.0 - smoothstep(noise * feather * 0.4, feather, age);
+}
+
 // Keep each function reachable for Naga's fragment backend. The host supplies the entry point.
 @fragment fn kara_compile_fragment() -> @location(0) vec4f {
     return vec4f(wave(0, vec2f(0.0), 0.0)) + swarm(0, vec2f(0.0), 0.0)
-        + ambient(0, vec2f(0.0), 0.0) + vignette(0, vec2f(0.0), 0.0) + wake(0, vec2f(0.0), 0.0);
+        + ambient(0, vec2f(0.0), 0.0) + vignette(0, vec2f(0.0), 0.0) + wake(0, vec2f(0.0), 0.0)
+        + dissolve(0, vec2f(0.0), 0.0) + vec4f(peel(0, vec2f(0.0), 0.0));
 }

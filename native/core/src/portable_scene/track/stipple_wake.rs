@@ -1,14 +1,11 @@
 //! Emit stipple particles as the painted front crosses the glyph's ink.
-use super::{
-    Draw, Error, Font, PlacedCell, Role, Source, TrackLayout, TrackLine, cell_placement, wipe::Wipe,
-};
+use super::{Draw, Error, TrackLayout, TrackLine, stipple_emission::Samples, wipe::Wipe};
 use crate::{
-    clips::WipePath,
     path,
     portable_scene::{
         Motion, identity,
         layers::Layer,
-        stipple::{Grid, Paint, Raster, Shader, SplitMix64, TIME_BINS, color_rgba},
+        stipple::{Grid, Paint, Shader, TIME_BINS, color_rgba},
     },
 };
 use serde::Deserialize;
@@ -136,117 +133,20 @@ fn build_palette(wipe: &Wipe, wake: &Wake) -> Vec<[f32; 4]> {
     vec![sung, accent, sand]
 }
 
-struct Candidate {
-    x: f32,
-    y: f32,
-    time: f64,
-    ruby: bool,
-}
-
-struct Reservoir<T> {
-    seen: usize,
-    limit: usize,
-    picks: Vec<T>,
-}
-
-impl<T> Reservoir<T> {
-    fn new(limit: usize) -> Self {
-        Self {
-            seen: 0,
-            limit,
-            picks: Vec::with_capacity(limit),
-        }
-    }
-
-    fn add(&mut self, item: T, rng: &mut SplitMix64) {
-        self.seen += 1;
-        if self.picks.len() < self.limit {
-            self.picks.push(item);
-        } else {
-            let slot = rng.index(self.seen);
-            if slot < self.limit {
-                self.picks[slot] = item;
-            }
-        }
-    }
-}
-
 pub(super) struct Emission<'a> {
     pub(super) spec: &'a Wake,
-    fonts: &'a [&'a Font<'a>],
-    candidates: Reservoir<Candidate>,
-    rng: SplitMix64,
+    pub(super) samples: Samples,
 }
 
 impl<'a> Emission<'a> {
-    pub(super) fn new(spec: &'a Wake, line: &TrackLine, fonts: &'a [&'a Font<'a>]) -> Self {
+    pub(super) fn new(spec: &'a Wake, line: &TrackLine) -> Self {
         let seed = spec.seed.wrapping_mul(0x9e37_79b9_7f4a_7c15)
             ^ (line.record as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9)
             ^ line.display[0].to_bits();
         let count = ((line.layout.body.cells.len() as f64) * 58. * spec.density).round() as usize;
         Self {
             spec,
-            fonts,
-            candidates: Reservoir::new(count.clamp(48, MAX_DOTS)),
-            rng: SplitMix64::new(seed),
-        }
-    }
-
-    pub(super) fn sample(
-        &mut self,
-        role: &Role,
-        cell: &PlacedCell,
-        line: &TrackLine,
-    ) -> Result<Vec<[f64; 2]>, Error> {
-        let draw = role.draw(cell, line, line.display, role.base);
-        let Some(shape) = draw.shape else {
-            return Ok(Vec::new());
-        };
-        let contours = match &shape.source {
-            Source::Text(text) => text.contours(self.fonts).map_err(Error::Message)?,
-            Source::Guide(path) => path.to_vec(),
-            _ => return Ok(Vec::new()),
-        };
-        let bounds = path::bounds(&contours);
-        if bounds[2] <= 0. || bounds[3] <= 0. {
-            return Ok(Vec::new());
-        }
-        let raster = Raster::new(&contours, bounds)?;
-        let mut pixels = Reservoir::new(self.candidates.limit.min(256));
-        for (i, xy) in raster.pixels().filter(|(i, _)| raster.filled(*i)) {
-            for _ in 0..if raster.edge(i) { 3 } else { 1 } {
-                pixels.add(xy, &mut self.rng);
-            }
-        }
-        Ok(pixels.picks)
-    }
-
-    pub(super) fn collect(&mut self, points: &[[f64; 2]], sweep: Sweep<'_>) {
-        let Sweep {
-            path,
-            projection: [slope, pivot],
-            local_y,
-            ruby,
-            display: [first, stop],
-            transform: [a, b, c, d, tx, ty],
-        } = sweep;
-        for &p @ [x, y] in points {
-            let coordinate = p[usize::from(local_y)] + slope * (y - pivot);
-            if let Some(time) = path
-                .crossing(coordinate)
-                .map(|t| first + t)
-                .filter(|t| (first..stop).contains(t))
-            {
-                self.candidates.add(
-                    Candidate {
-                        x: (a * x + c * y + tx) as f32,
-                        y: (b * x + d * y + ty) as f32,
-                        time,
-                        ruby,
-                    },
-                    &mut self.rng,
-                );
-            }
+            samples: Samples::new(count.clamp(48, MAX_DOTS), seed),
         }
     }
 
@@ -258,11 +158,9 @@ impl<'a> Emission<'a> {
     ) -> Result<Option<Draw>, Error> {
         let Self {
             spec: wake,
-            mut rng,
-            candidates,
-            ..
+            samples,
         } = self;
-        let candidates = candidates.picks;
+        let (candidates, mut rng) = samples.finish();
         let Some(first) = candidates.iter().map(|c| c.time).min_by(f64::total_cmp) else {
             return Ok(None);
         };
@@ -363,20 +261,5 @@ impl<'a> Emission<'a> {
             mask: wake.particle_shape.as_ref(),
         })
         .map(Some)
-    }
-}
-
-pub(super) struct Sweep<'a> {
-    pub path: &'a WipePath,
-    pub projection: [f64; 2],
-    pub local_y: bool,
-    pub ruby: bool,
-    pub display: [f64; 2],
-    pub transform: [f64; 6],
-}
-
-impl Sweep<'_> {
-    pub(super) fn placement(role: &Role, cell: &PlacedCell, line: &TrackLine) -> [f64; 6] {
-        cell_placement(cell, line, &role.style, &[], false).0
     }
 }

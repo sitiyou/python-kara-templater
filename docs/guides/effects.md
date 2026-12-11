@@ -150,6 +150,13 @@ Pass `wake=StippleWake()` to `WipeHighlight` to release particles as the sweep
 crosses filled glyph strokes. The wake follows repeated notes, local fill
 wipes, and ruby timing. Set `include_ruby=False` to keep it on the body text.
 
+Pass `dissolve=StippleDissolve()` to `WipeHighlight` to peel the swept ink
+into drifting particles. `delay` and `feather` set the pause after the front
+passes and the duration of the peel, in seconds. `lifetime` sets how long the
+released particles remain. Each repeat starts a fresh peel. Give the lyric
+enough display time for the peel to begin. Set `include_ruby=False` to keep
+the ruby ink. A wipe can have a wake and a dissolve on the same track.
+
 Add a `StippleVignette` to the scene for an illustration built from particles.
 Give its `StippleMotif` entries ordered, non-overlapping time ranges. A motif
 holds until its outgoing `transition` begins, including any gap between
@@ -158,7 +165,7 @@ earlier than the current motif's `start`. A zero duration cuts to the next
 shape. The stage fades across the full interval from the first `start` to the
 last `end`.
 
-Both effects take a closed `VectorPath` as `particle_shape`. The [stipple
+All three effects take a closed `VectorPath` as `particle_shape`. The [stipple
 example](../../examples/stipple.py) combines a custom particle shape with a
 wipe wake and an illustrated morph.
 

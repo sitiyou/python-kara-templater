@@ -1,7 +1,7 @@
 //! Compile sampled particles into the spatial and temporal lookup used by stipple paints.
 use super::{Draw, Error, GlslProgram, Motion, Plane, ShaderPaint};
 use crate::path;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub(super) const DOT_INDEX_BITS: u32 = 10;
 pub(super) const TIME_BINS: usize = 8;
@@ -17,6 +17,8 @@ pub(super) enum Shader {
     Ambient,
     Vignette,
     Wake,
+    Dissolve,
+    Peel,
 }
 
 impl Shader {
@@ -38,12 +40,30 @@ impl Shader {
             Self::Ambient => particles!("ambient"),
             Self::Vignette => particles!("vignette"),
             Self::Wake => particles!("wake"),
+            Self::Dissolve => particles!("dissolve"),
+            Self::Peel => "coverage *= kara_effect_stipple_peel(data, local, time);",
         };
         GlslProgram {
             source: source.into(),
             functions: LIBRARY.into(),
         }
     }
+}
+
+/// Pick one point per cell without storing every covered pixel.
+pub(super) fn stratified<T: Copy>(
+    pixels: impl Iterator<Item = ([i32; 2], T)>,
+    rng: &mut SplitMix64,
+) -> Vec<T> {
+    let mut cells = BTreeMap::new();
+    for (key, point) in pixels {
+        let (seen, pick) = cells.entry(key).or_insert((0, point));
+        *seen += 1;
+        if rng.index(*seen) == 0 {
+            *pick = point;
+        }
+    }
+    cells.into_values().map(|(_, p)| p).collect()
 }
 
 pub(super) fn color_rgba(color: u32) -> [f32; 4] {

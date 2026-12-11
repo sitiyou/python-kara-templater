@@ -71,6 +71,7 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
             "SwitchHighlight",
             "Highlight",
             "Scanline",
+        "StippleDissolve",
         "StippleWake",
         ],
     ),

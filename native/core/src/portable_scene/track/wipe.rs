@@ -1,16 +1,18 @@
 //! Project a lyric unit's note intervals onto each body or reading glyph.
 use super::{
-    Draw, Error, Font, Role, TrackLayout, TrackLine, local_wipes, paint::Brush,
-    stipple_wake::{Emission, Sweep},
+    Draw, Error, Font, Role, TrackLayout, TrackLine, local_wipes,
+    paint::Brush,
+    stipple_dissolve,
+    stipple_emission::{Sweep, glyph_raster},
+    stipple_wake,
 };
 use crate::parameters::Parameter;
 use crate::{
     clips::WipePath,
     ruby_layout::source::{Clock, EventLayout, PlacedCell, PlacedRow},
     text_bounds::{
-        self,
-        arrival::{crossings, Arrival},
-        Cell,
+        self, Cell,
+        arrival::{Arrival, crossings},
     },
 };
 use serde::Deserialize;
@@ -54,6 +56,7 @@ pub(super) struct Wipe {
     pub curve_level: u32,
     pub scanline: Option<super::scanline::Settings>,
     pub wake: Option<super::stipple_wake::Wake>,
+    pub dissolve: Option<super::stipple_dissolve::Dissolve>,
 }
 impl Wipe {
     pub(super) fn feathers(&self, plan: &TrackLayout) -> Result<[f64; 2], Error> {
@@ -282,11 +285,7 @@ struct Channel {
     color: Option<u32>,
 }
 fn axis([x, y, w, h]: [f64; 4], vertical: bool) -> [f64; 2] {
-    if vertical {
-        [y, h]
-    } else {
-        [x, w]
-    }
+    if vertical { [y, h] } else { [x, w] }
 }
 
 pub(super) fn glow_mix(
@@ -298,8 +297,8 @@ pub(super) fn glow_mix(
     origin: f64,
     sigma: f64,
 ) -> Option<Draw> {
-    let alphas = [before, after]
-        .map(|brush| brush.opacity * crate::records::color_opacity(brush.color));
+    let alphas =
+        [before, after].map(|brush| brush.opacity * crate::records::color_opacity(brush.color));
     let opacity = alphas[0].max(alphas[1]);
     if opacity <= 0. {
         return None;
@@ -359,13 +358,24 @@ pub(super) fn feather(
     Ok(())
 }
 
+struct GlyphParticles<'a, 'b> {
+    ruby: bool,
+    fonts: &'b [&'b Font<'b>],
+    wake: Option<&'a mut stipple_wake::Emission<'b>>,
+    dissolve: Option<&'a mut stipple_dissolve::Emission<'b>>,
+}
+
 impl Wipe {
     pub fn line(
         &self,
         plan: &TrackLayout,
         line: &TrackLine,
         ([body, reading], layer): ([&Role; 2], Layer),
-        (bands, bindings, fonts): (Option<&super::scanline::Bands>, &local_wipes::Bindings, &[&Font]),
+        (bands, bindings, fonts): (
+            Option<&super::scanline::Bands>,
+            &local_wipes::Bindings,
+            &[&Font],
+        ),
         copies: &mut [Vec<Draw>],
         draws: &mut Vec<Draw>,
     ) -> Result<(), Error> {
@@ -373,7 +383,12 @@ impl Wipe {
             .wake
             .as_ref()
             .filter(|_| matches!(layer, Layer::Face))
-            .map(|spec| Emission::new(spec, line, fonts));
+            .map(|spec| stipple_wake::Emission::new(spec, line));
+        let mut dissolve = self
+            .dissolve
+            .as_ref()
+            .filter(|_| matches!(layer, Layer::Face))
+            .map(|spec| stipple_dissolve::Emission::new(spec, line));
         let layout = &line.layout;
         let geometry = Geometry::new(&layout.body, plan);
         let mut cells = layout.body.cells.iter().enumerate().peekable();
@@ -407,7 +422,12 @@ impl Wipe {
                     bands,
                     bindings,
                     layer,
-                    wake.as_mut().map(|wake| (wake, false)),
+                    GlyphParticles {
+                        ruby: false,
+                        fonts,
+                        wake: wake.as_mut(),
+                        dissolve: dissolve.as_mut(),
+                    },
                     draws,
                 )?;
             }
@@ -438,9 +458,12 @@ impl Wipe {
                         bands,
                         bindings,
                         layer,
-                        wake.as_mut()
-                            .filter(|wake| wake.spec.include_ruby)
-                            .map(|wake| (wake, true)),
+                        GlyphParticles {
+                            ruby: true,
+                            fonts,
+                            wake: wake.as_mut().filter(|wake| wake.spec.include_ruby),
+                            dissolve: dissolve.as_mut().filter(|d| d.spec.include_ruby),
+                        },
                         draws,
                     )?;
                 }
@@ -448,6 +471,9 @@ impl Wipe {
         }
         if let Some(wake) = wake {
             draws.extend(wake.draw(plan, line, self)?);
+        }
+        if let Some(dissolve) = dissolve {
+            draws.extend(dissolve.draw(plan, line, self)?);
         }
         Ok(())
     }
@@ -465,11 +491,13 @@ impl Wipe {
         bands: Option<&super::scanline::Bands>,
         bindings: &local_wipes::Bindings,
         layer: Layer,
-        mut wake: Option<(&mut Emission<'_>, bool)>,
+        mut particles: GlyphParticles<'_, '_>,
         draws: &mut Vec<Draw>,
     ) -> Result<(), Error> {
         let Some(local) = bindings.get(line.record, cell.slot) else {
-            return self.glyph(role, cell, line, passes, rect, vertical, bands, None, wake, draws);
+            return self.glyph(
+                role, cell, line, passes, rect, vertical, bands, None, particles, draws,
+            );
         };
         let local_passes = |s| Passes::local(s, geometry, vertical);
         if !matches!(layer, Layer::Face) {
@@ -488,7 +516,7 @@ impl Wipe {
                 vertical,
                 bands,
                 None,
-                None,
+                particles,
                 draws,
             );
         }
@@ -513,7 +541,16 @@ impl Wipe {
                 vertical,
                 None,
                 Some(channel),
-                wake.take_if(|_| matches!(target, local_wipes::Target::Fill)),
+                GlyphParticles {
+                    ruby: particles.ruby,
+                    fonts: particles.fonts,
+                    wake: particles
+                        .wake
+                        .take_if(|_| matches!(target, local_wipes::Target::Fill)),
+                    dissolve: particles
+                        .dissolve
+                        .take_if(|_| matches!(target, local_wipes::Target::Fill)),
+                },
                 draws,
             )?;
         }
@@ -531,7 +568,7 @@ impl Wipe {
         vertical: bool,
         bands: Option<&super::scanline::Bands>,
         channel: Option<Channel>,
-        mut wake: Option<(&mut Emission<'_>, bool)>,
+        mut particles: GlyphParticles<'_, '_>,
         draws: &mut Vec<Draw>,
     ) -> Result<(), Error> {
         let paint = |waiting| {
@@ -613,7 +650,12 @@ impl Wipe {
             passes.parts.len()
         };
         let mut display = line.display;
-        let mut wake_points = None;
+        let mut points = None;
+        let projection = [slope, pivot_y];
+        let peel = self
+            .dissolve
+            .as_ref()
+            .filter(|spec| !particles.ruby || spec.include_ruby);
         for (i, parts) in passes.parts.chunks(round_size).enumerate() {
             display[1] = passes
                 .parts
@@ -663,7 +705,8 @@ impl Wipe {
                 {
                     let sigma = before.blur * 2. / 256f64.ln().sqrt() / scale;
                     input[8] += 2. * sigma;
-                    let front = WipePath::paint_front(&input, flags)?;
+                    let path = WipePath::new(&input, flags)?;
+                    let front = path.projected_front()?;
                     let sign = if self.reverse { -1. } else { 1. };
                     let axis = if local_y {
                         [0., sign]
@@ -671,7 +714,7 @@ impl Wipe {
                         [sign, sign * slope]
                     };
                     let origin = if local_y { 0. } else { sign * slope * pivot_y };
-                    if let Some(draw) = glow_mix(
+                    if let Some(mut draw) = glow_mix(
                         |brush| role.draw(cell, line, display, brush),
                         before,
                         after,
@@ -680,6 +723,9 @@ impl Wipe {
                         origin,
                         sigma,
                     ) {
+                        draw.paint = peel.and_then(|spec| {
+                            spec.peel_paint(&path.peel_segments(), projection, local_y)
+                        });
                         draws.push(draw);
                     }
                     display[0] = display[1];
@@ -693,21 +739,46 @@ impl Wipe {
                 input[8] += width;
                 input[9] = width;
                 let wipe = WipePath::new(&input, flags)?;
-                if let Some((wake, ruby)) = &mut wake {
-                    if wake_points.is_none() {
-                        wake_points = Some(wake.sample(role, cell, line)?);
+                let segments = peel.map(|_| wipe.peel_segments());
+                if particles.wake.is_some() || particles.dissolve.is_some() {
+                    if points.is_none() {
+                        let mut wake_points = Vec::new();
+                        let mut dissolve_points = Vec::new();
+                        if let Some(raster) = glyph_raster(role, cell, line, particles.fonts)? {
+                            if let Some(wake) = &mut particles.wake {
+                                wake_points = wake.samples.edges(&raster);
+                            }
+                            if let Some(dissolve) = &mut particles.dissolve {
+                                let step = if particles.ruby { 2.8 } else { 3.6 };
+                                dissolve_points = dissolve.samples.interior(
+                                    &raster,
+                                    step / dissolve.spec.density.sqrt().clamp(0.6, 1.8),
+                                );
+                            }
+                        }
+                        points = Some((wake_points, dissolve_points));
                     }
-                    wake.collect(
-                        wake_points.as_deref().unwrap_or_default(),
-                        Sweep {
-                            path: &wipe,
-                            projection: [slope, pivot_y],
+                    if let Some((wake_points, dissolve_points)) = &points {
+                        let sweep = Sweep {
+                            projection,
                             local_y,
-                            ruby: *ruby,
+                            ruby: particles.ruby,
                             display,
                             transform: Sweep::placement(role, cell, line),
-                        },
-                    );
+                        };
+                        if let Some(wake) = &mut particles.wake {
+                            wake.samples
+                                .collect(wake_points, sweep, |coord| wipe.crossing(coord));
+                        }
+                        if let (Some(dissolve), Some(segments)) =
+                            (&mut particles.dissolve, &segments)
+                        {
+                            let delay = dissolve.spec.delay;
+                            dissolve.samples.collect(dissolve_points, sweep, |coord| {
+                                stipple_dissolve::arrival(segments, coord).map(|time| time + delay)
+                            });
+                        }
+                    }
                 }
                 for waiting in [true, false] {
                     let mut draw = painted(display, waiting);
@@ -719,6 +790,11 @@ impl Wipe {
                         let front_color =
                             self.front_color.filter(|_| role.scanline && before.filled);
                         feather(&mut draw, width, before, paint(true).1, front_color)?;
+                    }
+                    if !waiting {
+                        if let Some((spec, segments)) = peel.zip(segments.as_deref()) {
+                            draw.paint = spec.peel_paint(segments, projection, local_y);
+                        }
                     }
                     if let Some(at) = line.underpaint(cell).filter(|&t| waiting && t < display[1]) {
                         if at > display[0] {

@@ -355,6 +355,7 @@ WipeHighlight(
     scanline: Scanline | None = None,
     front_color: Color | None = None,
     wake: StippleWake | None = None,
+    dissolve: StippleDissolve | None = None,
 )
 ```
 
@@ -440,6 +441,30 @@ Scanline(
 ### Methods
 
 - `Scanline.to_portable(self) -> 'dict[str, object]'` — Serialize to the native Rust portable_scene scanline wire format.
+
+## `StippleDissolve`
+
+Peel swept glyphs into drifting particles after a delay in scene seconds.
+
+```python
+StippleDissolve(
+    delay: float = 0.22,
+    feather: float = 0.14,
+    colors: tuple[Color, ...] = (),
+    density: float = 1.0,
+    drift: Vec2 = Vec2(x=52.0, y=-76.0),
+    spread: float = 1.0,
+    lifetime: float = 1.1,
+    size: float = 1.0,
+    seed: int = 0,
+    include_ruby: bool = True,
+    particle_shape: VectorPath | None = None,
+)
+```
+
+### Methods
+
+- `StippleDissolve.to_portable(self) -> 'dict[str, object]'` — Serialize to the native Rust portable_scene stipple dissolve wire format.
 
 ## `StippleWake`
 

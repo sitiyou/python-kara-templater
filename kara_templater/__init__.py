@@ -93,6 +93,7 @@ if TYPE_CHECKING:
     from .track import ScalePulse as ScalePulse
     from .track import Scanline as Scanline
     from .track import SoloLine as SoloLine
+    from .track import StippleDissolve as StippleDissolve
     from .track import StippleWake as StippleWake
     from .track import SwitchHighlight as SwitchHighlight
     from .track import Track as Track
@@ -135,6 +136,7 @@ _EXPORTS = {
     "SoloLine": "track",
     "StippleMotif": "scene",
     "StippleVignette": "scene",
+    "StippleDissolve": "track",
     "StippleWake": "track",
     "RowContinuity": "track",
     "RowFit": "track",

@@ -135,12 +135,17 @@ transitions = TransitionPreset(
 给 `WipeHighlight` 传入 `wake=StippleWake()`，扫光经过字形笔画时就会释放粒子。
 尾迹跟随重复音符、局部填充走字和注音计时。设 `include_ruby=False` 可把尾迹限在正文。
 
+给 `WipeHighlight` 传入 `dissolve=StippleDissolve()`，已经扫过的笔画会逐渐剥离成飘散的粒子。
+`delay` 是扫光经过后的等待时间，`feather` 是剥离持续时间，`lifetime` 是释放后粒子的寿命，单位均为秒。
+重复音符会重新开始剥离。给歌词留足显示时间，让剥离能开始。设置 `include_ruby=False` 可保留注音原状。
+同一条走字轨道可以同时使用尾迹和消散。
+
 在场景中加入 `StippleVignette`，用粒子绘制插图。按时间顺序提供彼此不重叠的
 `StippleMotif`。两组轮廓之间有空档时，前一组会保持到它的 `transition` 开始。
 转场在下一组的 `start` 完成，最早可从当前组的 `start` 开始。时长为零时直接切换。
 整组粒子的淡入淡出以第一组的 `start` 和最后一组的 `end` 为边界。
 
-两种效果都可通过 `particle_shape` 接收闭合的 `VectorPath`。
+三种效果都可通过 `particle_shape` 接收闭合的 `VectorPath`。
 [粒子示例](../../../examples/stipple.py) 同时演示了自定义粒子形状、扫光尾迹和插图形变。
 
 ## 在同一行设置独立扫色
