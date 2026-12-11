@@ -73,6 +73,7 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 | Zoom on held note | [`pulse="zoom"`](../reference/tracks.md#wipehighlight) |
 | Two-colour fill and outline | [`Track / WipeHighlight`](../reference/tracks.md#wipehighlight) |
 | Outline flash at note onset | [`Track.stroke_flash`](../reference/tracks.md#track) |
+| Circumscribe a word | [`PathDraw`](../reference/scenes.md#pathdraw) / [`ShaderPaint`](../reference/paint.md#shaderpaint) |
 | Scanline | [`WipeHighlight / Scanline`](../reference/tracks.md#wipehighlight) |
 | Utopia pulse with scanline | [`WipeHighlight / Scanline`](../reference/tracks.md#wipehighlight) |
 | Zoom with scanline | [`WipeHighlight / Scanline`](../reference/tracks.md#wipehighlight) |

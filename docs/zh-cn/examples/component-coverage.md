@@ -73,6 +73,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 长音渐进缩放 | [`pulse="zoom"`](../../reference/tracks.md#wipehighlight) |
 | 填充与描边双色走字 | [`Track / WipeHighlight`](../../reference/tracks.md#wipehighlight) |
 | 起音时描边闪光 | [`Track.stroke_flash`](../../reference/tracks.md#track) |
+| 沿框扫光强调词语 | [`PathDraw`](../../reference/scenes.md#pathdraw) / [`ShaderPaint`](../../reference/paint.md#shaderpaint) |
 | 扫描线 | [`WipeHighlight / Scanline`](../../reference/tracks.md#wipehighlight) |
 | Utopia 弹动与扫描线 | [`WipeHighlight / Scanline`](../../reference/tracks.md#wipehighlight) |
 | 缩放与扫描线 | [`WipeHighlight / Scanline`](../../reference/tracks.md#wipehighlight) |

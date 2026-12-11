@@ -630,6 +630,17 @@ details = "Flashes the glyph outline bright at each note attack for crisp beat f
 zh_details = "每次起音瞬间点亮描边闪光，增强踩点反馈。"
 
 [[component]]
+id = "circumscribe"
+group = "highlight"
+api = "PathDraw / ShaderPaint"
+reference = "scenes#pathdraw"
+title = "Circumscribe a word"
+zh = "沿框扫光强调词语"
+details = "As 声 starts, a short stroke sweeps around the body text once. Its ruby and karaoke wipe keep their timing."
+zh_details = "唱到「声」时，一段亮线沿正文外框扫过一圈，注音和走字照常进行。"
+still = 1.95
+
+[[component]]
 id = "cue-wipe-stepped"
 group = "cues"
 api = "Track.cues"

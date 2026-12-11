@@ -326,6 +326,58 @@ def independent_wipes() -> Scene:
     return Scene(width=WIDTH, height=HEIGHT, end=3.53).add(track)
 
 
+def circumscribe() -> Scene:
+    """Sweep a short stroke around a selected word at its onset."""
+    line = sample_line(("星|ほし", .52), ("の", .25), ("声|こえ", 1.15), start=.85)
+    track = replace(sample_track(line), size=70, highlight=WipeHighlight(color=GOLD))
+    scene = Scene(width=WIDTH, height=HEIGHT, start=1.15, end=2.85).add(track)
+    word = LyricSpan.text(line.id, "声")
+    hit = scene.measure(track, {"word": word})["word"]
+    box = hit.body_ink_bounds()
+    width, height = box.width + 18, box.height + 14
+    onset = hit.timing[0]
+    scene.register_material(
+        ShaderPaint(
+            "frame_sweep",
+            """
+fn shade(ink: vec4<f32>, ctx: KaraPaintContext, width: f32, height: f32) -> vec4<f32> {
+    let size = vec2<f32>(width, height);
+    let p = ctx.local + size * 0.5;
+    let on_frame = clamp(p, vec2<f32>(0.0), size);
+    let edges = abs(vec4<f32>(p.y, width - p.x, height - p.y, p.x));
+    let perimeter = 2.0 * (width + height);
+
+    // Measure clockwise from the top-left corner along the nearest edge.
+    var distance = perimeter - on_frame.y;
+    if edges.x <= min(edges.y, min(edges.z, edges.w)) {
+        distance = on_frame.x;
+    } else if edges.y <= min(edges.z, edges.w) {
+        distance = width + on_frame.y;
+    } else if edges.z <= edges.w {
+        distance = 2.0 * width + height - on_frame.x;
+    }
+
+    // Start with the leading tip at zero and end with the tail past the frame.
+    let length = 0.32 * perimeter;
+    let head = ctx.progress * (perimeter + length);
+    let tail = head - length;
+    let mask = smoothstep(tail, tail + length * 0.45, distance)
+             * (1.0 - smoothstep(head - 2.0, head, distance));
+    return vec4<f32>(ink.rgb, ink.a * mask);
+}
+""",
+        )
+    )
+    return scene.add(
+        PathDraw(
+            VectorPath.rectangle(width, height), onset, onset + .90,
+            position=box.center,
+            brush=Brush(color=Color(0, 0, 0, 0), filled=False, border=2, outline_color=CYAN),
+            materials=(MaterialClip("frame_sweep", arguments=(width, height), target="all"),),
+        )
+    )
+
+
 def lyric_fragments() -> Scene:
     """Split the selected ink after a held note."""
     line = sample_line(("闇|やみ", .28), ("を", .20), ("裂|さ", .31), ("く", .90), ("光|ひかり", .88), start=.66)
@@ -1325,6 +1377,8 @@ def build(effect: str) -> Scene:
         return replacement_reflow()
     if effect == "independent-wipes":
         return independent_wipes()
+    if effect == "circumscribe":
+        return circumscribe()
     if effect == "lyric-fragments":
         return lyric_fragments()
     if effect == "same-row-morph":
