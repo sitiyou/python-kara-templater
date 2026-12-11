@@ -1,4 +1,4 @@
-"""Morph two illustrations above lyrics that shed particles from the wipe front."""
+"""Morph two illustrations above lyrics with a stipple wake and swept-ink dissolve."""
 
 from pathlib import Path
 
@@ -7,6 +7,7 @@ from kara_templater import (
     Document,
     Icon,
     Scene,
+    StippleDissolve,
     StippleMotif,
     StippleVignette,
     StippleWake,
@@ -14,6 +15,7 @@ from kara_templater import (
     Vec2,
     VectorPath,
     WipeHighlight,
+    em,
 )
 
 
@@ -24,6 +26,7 @@ def build(document: Document) -> Scene:
     half = (first + last) / 2
     amber = Color.hex("#F4BC73")
     coral = Color.hex("#EA866F")
+    apricot = Color.hex("#F3AA80")
     white = Color.hex("#F6EADB")
     dot = VectorPath.star(4, outer_radius=1, inner_radius=0.55)
     vignette = StippleVignette(
@@ -37,9 +40,18 @@ def build(document: Document) -> Scene:
     lyrics = Track(
         source=document,
         rows=1,
+        tail=1.2,
+        color=white,
         highlight=WipeHighlight(
-            color=white,
+            color=apricot,
+            front_color=coral,
+            feather=em(0.14),
             wake=StippleWake(colors=(amber, coral, white), particle_shape=dot),
+            dissolve=StippleDissolve(
+                delay=0.40,
+                colors=(white, amber, coral),
+                particle_shape=dot,
+            ),
         ),
     )
     return Scene(width=document.width, height=document.height).add(vignette).add(lyrics)

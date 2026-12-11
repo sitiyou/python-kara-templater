@@ -136,7 +136,7 @@ transitions = TransitionPreset(
 尾迹跟随重复音符、局部填充走字和注音计时。设 `include_ruby=False` 可把尾迹限在正文。
 
 给 `WipeHighlight` 传入 `dissolve=StippleDissolve()`，已经扫过的笔画会逐渐剥离成飘散的粒子。
-`delay` 是扫光经过后的等待时间，`feather` 是剥离持续时间，`lifetime` 是释放后粒子的寿命，单位均为秒。
+`delay` 是扫光经过后的等待时间，`feather` 是剥离持续时间，`lifetime` 是释放后粒子的寿命，单位均为秒。字形上的每个位置从扫光经过时开始计时。
 重复音符会重新开始剥离。给歌词留足显示时间，让剥离能开始。设置 `include_ruby=False` 可保留注音原状。
 同一条走字轨道可以同时使用尾迹和消散。
 
@@ -145,8 +145,45 @@ transitions = TransitionPreset(
 转场在下一组的 `start` 完成，最早可从当前组的 `start` 开始。时长为零时直接切换。
 整组粒子的淡入淡出以第一组的 `start` 和最后一组的 `end` 为边界。
 
+```python
+from kara_templater import (
+    Color, Icon, Scene, StippleDissolve, StippleMotif, StippleVignette,
+    StippleWake, Track, Vec2, VectorPath, WipeHighlight, em,
+)
+
+palette = (Color.hex("#F6F3EC"), Color.hex("#D97757"), Color.hex("#B5ADA2"))
+lead = Track(
+    source=lyrics,
+    tail=1.2,
+    color=Color.hex("#CFC6B8"),
+    highlight=WipeHighlight(
+        color=Color.hex("#F3AA80"),
+        front_color=palette[1],
+        feather=em(0.14),
+        wake=StippleWake(colors=palette, density=1.0, seed=7),
+        dissolve=StippleDissolve(delay=0.40, feather=0.14, colors=palette, lifetime=1.1),
+    ),
+)
+stage = StippleVignette(
+    (
+        StippleMotif(Icon("star", 160), 0.5, 3.0, transition=0.65, color=palette[0], accent=palette[1]),
+        StippleMotif(VectorPath.circle(75), 3.0, 5.5, color=palette[1], accent=palette[2]),
+    ),
+    position=Vec2(960, 320),
+)
+scene = Scene(width=1920, height=1080).add(stage).add(lead)
+```
+
 三种效果都可通过 `particle_shape` 接收闭合的 `VectorPath`。
-[粒子示例](../../../examples/stipple.py) 同时演示了自定义粒子形状、扫光尾迹和插图形变。
+[粒子示例](../../../examples/stipple.py) 同时演示了自定义粒子形状、扫光尾迹、扫后消散和插图形变。
+也可以用组件预览脚本直接查看每一项效果：
+
+```sh
+python -m examples.component_previews stipple-wake build/stipple-wake.hook
+python -m examples.component_previews stipple-dissolve build/stipple-dissolve.hook
+python -m examples.component_previews stipple-morph build/stipple-morph.hook
+python -m examples.component_previews stipple-vignette build/stipple-vignette.hook
+```
 
 ## 在同一行设置独立扫色
 

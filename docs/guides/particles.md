@@ -16,6 +16,8 @@ Try `ripple` for rings, `petal` for falling petals or `snow` for flakes. The def
 
 Set `reserve_lifetime=True` on `ParticlePreset` to reserve the row for each note-triggered flight.
 
+For matte stipple particles that shed along the wipe front (`StippleWake`), peel swept ink away (`StippleDissolve`), or gather into breathing illustrations (`StippleVignette`), see [Emit particles from a wipe or a silhouette](effects.md#emit-particles-from-a-wipe-or-a-silhouette).
+
 ## Build a separate ornament
 
 ```python

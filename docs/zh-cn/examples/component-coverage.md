@@ -96,6 +96,8 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 跟随唱后色 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |
 | 渐变扫描线 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |
 | 走字前沿染色 | [`WipeHighlight.front_color`](../../reference/tracks.md#wipehighlight) |
+| 走字前沿点彩尾迹 | [`WipeHighlight(wake=StippleWake())`](../../reference/tracks.md#stipplewake) |
+| 扫后字形点彩消散 | [`WipeHighlight(dissolve=StippleDissolve())`](../../reference/tracks.md#stippledissolve) |
 
 ## 粒子与残影
 
@@ -112,6 +114,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 起音时生成的回声副本 | [`TextDraw / Motion`](../../reference/scenes.md#textdraw) |
 | 沿原始动作拖出的延时副本 | [`TextDraw / Motion`](../../reference/scenes.md#textdraw) |
 | 延时跟随另一个对象的轨迹 | [`Motion / Keyframe`](../../reference/motion.md#keyframe) |
+| 点画意象舞台 | [`StippleVignette`](../../reference/scenes.md#stipplevignette) / [`StippleMotif`](../../reference/scenes.md#stipplemotif) |
 
 ## 倒数提示
 
@@ -162,6 +165,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 同槽歌词变形 | [`TransitionPreset(morph=…)`](../../reference/motion.md#transitionpreset) |
 | 换句时保留相同字形 | [`TransitionPreset(morph_matching="shape")`](../../reference/motion.md#transitionpreset) |
 | 让未匹配字形也参与形变 | [`TransitionPreset(morph_transform_mismatches=True)`](../../reference/motion.md#transitionpreset) |
+| 同槽歌词点彩形变 | [`TransitionPreset(morph=…, morph_style="stipple")`](../../reference/motion.md#transitionpreset) |
 | 交替放置歌词行 | [`Track(rows=2)`](../../reference/tracks.md#track) |
 | 换字后重排歌词 | [`LyricReplacement(layout="reflow")`](../../reference/tracks.md#lyricreplacement) |
 | 带时间轴的自定义歌词符号 | [`Track.symbols + LyricSymbol`](../../reference/tracks.md#track) |

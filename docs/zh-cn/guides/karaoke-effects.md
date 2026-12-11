@@ -43,6 +43,8 @@ harmony = replace(lead, size=36, anchor="top",
 | 连续扫色 | `WipeHighlight(color=gold)` |
 | 起音弹动 | 添加 `pulse="utopia"` 或 `"zoom"` |
 | 前沿发光带 | 为走字高亮添加 `scanline=Scanline(...)` |
+| 前沿点彩尾迹 | 为走字高亮添加 `wake=StippleWake(...)`（见[自定义特效](effects.md#让粒子从走字前沿或轮廓中出现)） |
+| 扫后点彩消散 | 为走字高亮添加 `dissolve=StippleDissolve(...)`（见[自定义特效](effects.md#让粒子从走字前沿或轮廓中出现)） |
 
 扫描线只照亮当前计时单元内的字形，并在起音时与字形的缩放同步开始。注音沿用各自的时间轴。
 

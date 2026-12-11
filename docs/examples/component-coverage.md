@@ -96,6 +96,8 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 | Follow the sung colour | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |
 | Gradient scanline | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |
 | Tinted wipe edge | [`WipeHighlight.front_color`](../reference/tracks.md#wipehighlight) |
+| Stipple wake along the wipe front | [`WipeHighlight(wake=StippleWake())`](../reference/tracks.md#stipplewake) |
+| Dissolve swept ink into particles | [`WipeHighlight(dissolve=StippleDissolve())`](../reference/tracks.md#stippledissolve) |
 
 ## Particles and echoes
 
@@ -112,6 +114,7 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 | Copies at note onset | [`TextDraw / Motion`](../reference/scenes.md#textdraw) |
 | Copies trailing the original motion | [`TextDraw / Motion`](../reference/scenes.md#textdraw) |
 | Follow another object's path with delay | [`Motion / Keyframe`](../reference/motion.md#keyframe) |
+| Particle silhouette stage | [`StippleVignette`](../reference/scenes.md#stipplevignette) / [`StippleMotif`](../reference/scenes.md#stipplemotif) |
 
 ## Cues
 
@@ -162,6 +165,7 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 | Morph between lyrics in one row | [`TransitionPreset(morph=…)`](../reference/motion.md#transitionpreset) |
 | Keep matching glyphs between lyrics | [`TransitionPreset(morph_matching="shape")`](../reference/motion.md#transitionpreset) |
 | Morph the remaining glyphs | [`TransitionPreset(morph_transform_mismatches=True)`](../reference/motion.md#transitionpreset) |
+| Morph lyrics through stipple particles | [`TransitionPreset(morph=…, morph_style="stipple")`](../reference/motion.md#transitionpreset) |
 | Alternating lyric rows | [`Track(rows=2)`](../reference/tracks.md#track) |
 | Reflow a line after replacing a word | [`LyricReplacement(layout="reflow")`](../reference/tracks.md#lyricreplacement) |
 | Custom timed lyric symbol | [`Track.symbols + LyricSymbol`](../reference/tracks.md#track) |

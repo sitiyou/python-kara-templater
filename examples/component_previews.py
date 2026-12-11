@@ -45,6 +45,10 @@ from kara_templater import (
     ShaderMotion,
     ShaderPaint,
     SignalCue,
+    StippleDissolve,
+    StippleMotif,
+    StippleVignette,
+    StippleWake,
     SwitchHighlight,
     TextCue,
     TextDraw,
@@ -446,6 +450,111 @@ def matching_shapes(*, transform_mismatches: bool = False) -> Scene:
         ),
     )
     return Scene(width=WIDTH, height=HEIGHT, end=4.9).add(track)
+
+
+def stipple_wake() -> Scene:
+    """Release matte stipple particles along the moving wipe front."""
+    line = sample_line(
+        ("星|ほし", .48), ("の", .22), ("声|こえ", .60),
+        ("が", .20), ("響|ひび", .58), ("く", .52), start=.55,
+    )
+    palette = (Color.hex("#f6f3ec"), Color.hex("#d97757"), Color.hex("#b5ada2"))
+    track = replace(
+        sample_track(line),
+        font="Noto Serif CJK JP",
+        size=60,
+        color=Color.hex("#cfc6b8"),
+        outline_color=Color.hex("#1c1a18"),
+        highlight=WipeHighlight(
+            color=Color.hex("#f3aa80"),
+            front_color=Color.hex("#d97757"),
+            feather=em(.16),
+            wake=StippleWake(colors=palette, density=1.15, seed=7),
+        ),
+    )
+    return Scene(width=WIDTH, height=HEIGHT, start=.45, end=3.55).add(track)
+
+
+def stipple_dissolve() -> Scene:
+    """Peel swept glyphs into drifting matte stipple particles."""
+    line = sample_line(
+        ("星|ほし", .45), ("の", .22), ("声|こえ", .55),
+        ("が", .20), ("溶|と", .52), ("け", .28), ("る", .42), start=.50,
+    )
+    palette = (Color.hex("#f6f3ec"), Color.hex("#d97757"), Color.hex("#b5ada2"))
+    track = replace(
+        sample_track(line),
+        font="Noto Serif CJK JP",
+        size=56,
+        tail=1.45,
+        color=Color.hex("#cfc6b8"),
+        outline_color=Color.hex("#1c1a18"),
+        highlight=WipeHighlight(
+            color=Color.hex("#f3aa80"),
+            front_color=Color.hex("#d97757"),
+            feather=em(.14),
+            dissolve=StippleDissolve(
+                delay=.40,
+                feather=.14,
+                colors=palette,
+                drift=Vec2(48.0, -70.0),
+                density=1.1,
+                lifetime=1.1,
+                seed=11,
+            ),
+        ),
+    )
+    return Scene(width=WIDTH, height=HEIGHT, start=.40, end=4.35).add(track)
+
+
+def stipple_morph() -> Scene:
+    """Dissolve outgoing lyrics into stipple particles that form the next line."""
+    first = sample_line(("星|ほし", .35), ("の", .18), ("声|こえ", .37), start=.85)
+    second = sample_line(("風|かぜ", .39), ("の", .22), ("音|おと", .37), start=3.05, line_id="second")
+    track = replace(
+        sample_track(first, second),
+        font="Noto Serif CJK JP",
+        size=60,
+        preview=.75,
+        tail=.36,
+        transitions=TransitionPreset(
+            enter="fade",
+            exit="fade",
+            morph=.75,
+            morph_style="stipple",
+            morph_accent=Color.hex("#d97757"),
+        ),
+    )
+    return Scene(width=WIDTH, height=HEIGHT, start=.55, end=4.20).add(track)
+
+
+def stipple_vignette() -> Scene:
+    """Gather matte particles into a breathing silhouette and morph into the next motif."""
+    vignette = StippleVignette(
+        (
+            StippleMotif(
+                VectorPath.star(5, outer_radius=74, inner_radius=31),
+                0.2,
+                1.6,
+                transition=0.65,
+                color=Color.hex("#f6f3ec"),
+                accent=Color.hex("#d97757"),
+            ),
+            StippleMotif(
+                VectorPath.star(4, outer_radius=74, inner_radius=26),
+                1.6,
+                3.2,
+                color=Color.hex("#d97757"),
+                accent=Color.hex("#82a5b8"),
+            ),
+        ),
+        position=Vec2(WIDTH / 2, HEIGHT / 2),
+        dots=240,
+        ambient_dots=48,
+        breath_bpm=108.0,
+        seed=5,
+    )
+    return Scene(width=WIDTH, height=HEIGHT, start=0.2, end=3.2).add(vignette)
 
 
 def lettering_sample(document: Document | None) -> tuple[Scene, Track, float]:
@@ -1398,6 +1507,14 @@ def build(effect: str) -> Scene:
         return contour_highlight()
     if effect == "lyric-fragments":
         return lyric_fragments()
+    if effect == "stipple-wake":
+        return stipple_wake()
+    if effect == "stipple-dissolve":
+        return stipple_dissolve()
+    if effect == "stipple-morph":
+        return stipple_morph()
+    if effect == "stipple-vignette":
+        return stipple_vignette()
     if effect == "same-row-morph":
         return same_row_morph()
     if effect in {"matching-shapes", "matching-shapes-morph"}:

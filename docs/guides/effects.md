@@ -153,7 +153,8 @@ wipes, and ruby timing. Set `include_ruby=False` to keep it on the body text.
 Pass `dissolve=StippleDissolve()` to `WipeHighlight` to peel the swept ink
 into drifting particles. `delay` and `feather` set the pause after the front
 passes and the duration of the peel, in seconds. `lifetime` sets how long the
-released particles remain. Each repeat starts a fresh peel. Give the lyric
+released particles remain. The delay starts as the front crosses each point
+on the glyph. Each repeat starts a fresh peel. Give the lyric
 enough display time for the peel to begin. Set `include_ruby=False` to keep
 the ruby ink. A wipe can have a wake and a dissolve on the same track.
 
@@ -165,9 +166,46 @@ earlier than the current motif's `start`. A zero duration cuts to the next
 shape. The stage fades across the full interval from the first `start` to the
 last `end`.
 
+```python
+from kara_templater import (
+    Color, Icon, Scene, StippleDissolve, StippleMotif, StippleVignette,
+    StippleWake, Track, Vec2, VectorPath, WipeHighlight, em,
+)
+
+palette = (Color.hex("#F6F3EC"), Color.hex("#D97757"), Color.hex("#B5ADA2"))
+lead = Track(
+    source=lyrics,
+    tail=1.2,
+    color=Color.hex("#CFC6B8"),
+    highlight=WipeHighlight(
+        color=Color.hex("#F3AA80"),
+        front_color=palette[1],
+        feather=em(0.14),
+        wake=StippleWake(colors=palette, density=1.0, seed=7),
+        dissolve=StippleDissolve(delay=0.40, feather=0.14, colors=palette, lifetime=1.1),
+    ),
+)
+stage = StippleVignette(
+    (
+        StippleMotif(Icon("star", 160), 0.5, 3.0, transition=0.65, color=palette[0], accent=palette[1]),
+        StippleMotif(VectorPath.circle(75), 3.0, 5.5, color=palette[1], accent=palette[2]),
+    ),
+    position=Vec2(960, 320),
+)
+scene = Scene(width=1920, height=1080).add(stage).add(lead)
+```
+
 All three effects take a closed `VectorPath` as `particle_shape`. The [stipple
 example](../../examples/stipple.py) combines a custom particle shape with a
-wipe wake and an illustrated morph.
+wipe wake, swept-ink dissolve, and an illustrated morph. Preview each effect
+directly with the component script:
+
+```sh
+python -m examples.component_previews stipple-wake build/stipple-wake.hook
+python -m examples.component_previews stipple-dissolve build/stipple-dissolve.hook
+python -m examples.component_previews stipple-morph build/stipple-morph.hook
+python -m examples.component_previews stipple-vignette build/stipple-vignette.hook
+```
 
 ## Sweep the same line on independent clocks
 

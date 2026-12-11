@@ -857,6 +857,17 @@ zh_details = "「星」和注音沿同一行移到句尾，其余字形按阅读
 still = 1.95
 
 [[component]]
+id = "stipple-morph"
+group = "layout"
+api = 'TransitionPreset(morph=…, morph_style="stipple")'
+reference = "motion#transitionpreset"
+title = "Morph lyrics through stipple particles"
+zh = "同槽歌词点彩形变"
+details = "After 星の声 finishes, its body glyphs and ruby dissolve into matte particles and reassemble as 風の音 in the same row."
+zh_details = "「星の声」唱完后，正文与注音化为哑光点彩粒子流，在原排重聚成「風の音」。"
+still = 1.98
+
+[[component]]
 id = "karaoke-rows"
 group = "layout"
 api = "Track(rows=2)"
@@ -958,6 +969,17 @@ details = "A second object trails the leader along the same guide path with a fi
 zh_details = "第二个对象沿同一条参考路径延时跟随主对象运动。"
 
 [[component]]
+id = "stipple-vignette"
+group = "particles"
+api = "StippleVignette / StippleMotif"
+reference = "scenes#stipplevignette"
+title = "Particle silhouette stage"
+zh = "点画意象舞台"
+details = "A stippled star fades in, expands and contracts gently, then reforms as a four-point sparkle."
+zh_details = "星形点阵淡入，轻微伸缩，再重组为四角星。"
+still = 1.05
+
+[[component]]
 id = "object-group"
 group = "layout"
 api = "Group(motion=Motion(...), ...)"
@@ -1042,6 +1064,28 @@ title = "Tinted wipe edge"
 zh = "走字前沿染色"
 details = "Adds a third accent colour right across the feathered boundary between waiting and sung ink."
 zh_details = "在唱前与唱后色的羽化交界处额外叠加第三种前沿染色。"
+
+[[component]]
+id = "stipple-wake"
+group = "sweep"
+api = "WipeHighlight(wake=StippleWake())"
+reference = "tracks#stipplewake"
+title = "Stipple wake along the wipe front"
+zh = "走字前沿点彩尾迹"
+details = "Matte stipple particles lift off filled strokes as the sweep passes, following both body text and ruby."
+zh_details = "走字前沿扫过笔画时扬起哑光点彩砂雾尾迹，正文与注音同步跟随。"
+still = 1.85
+
+[[component]]
+id = "stipple-dissolve"
+group = "sweep"
+api = "WipeHighlight(dissolve=StippleDissolve())"
+reference = "tracks#stippledissolve"
+title = "Dissolve swept ink into particles"
+zh = "扫后字形点彩消散"
+details = "After a brief pause behind the wipe front, swept glyphs peel away into drifting matte particles."
+zh_details = "走字扫过稍作停顿后，已唱字形自动剥落并化成点彩粒子随风散开。"
+still = 2.15
 
 [[component]]
 id = "entry-assemble-in"

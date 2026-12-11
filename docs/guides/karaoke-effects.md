@@ -43,6 +43,8 @@ Keep the outline and size hierarchy consistent across verses. A different sung c
 | Continuous front | `WipeHighlight(color=gold)` |
 | Bounce at pickup | Add `pulse="utopia"` or `"zoom"` |
 | Luminous band | Add `scanline=Scanline(...)` to the wipe |
+| Stipple wake | Add `wake=StippleWake(...)` to the wipe ([details](effects.md#emit-particles-from-a-wipe-or-a-silhouette)) |
+| Dissolve swept ink | Add `dissolve=StippleDissolve(...)` to the wipe ([details](effects.md#emit-particles-from-a-wipe-or-a-silhouette)) |
 
 The scanline lights the glyphs of the current timed unit. It starts at that
 unit's onset, including when the glyph pulses. Ruby follows its own timing.

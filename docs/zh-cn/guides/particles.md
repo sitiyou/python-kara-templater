@@ -16,6 +16,8 @@ scene = Scene(width=song.width, height=song.height).add(lead)
 
 给 `ParticlePreset` 设置 `reserve_lifetime=True`，可为音头触发的每段粒子动画保留行位。
 
+如果需要沿走字前沿扬起哑光点彩尾迹（`StippleWake`）、让扫过的笔画剥落散开（`StippleDissolve`），或在画面中聚合成点画剪影（`StippleVignette`），见[让粒子从走字前沿或轮廓中出现](effects.md#让粒子从走字前沿或轮廓中出现)。
+
 ## 绘制独立粒子
 
 ```python

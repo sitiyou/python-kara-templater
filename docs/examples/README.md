@@ -11,7 +11,7 @@ Choose a template by the effect you want, then run its command from the reposito
 - [prepared_preview.py](../../examples/prepared_preview.py) — Export separate windows from one prepared scene
 - [path_morph.py](../../examples/path_morph.py) — Morph circle, square and star outlines
 - [text_morph.py](../../examples/text_morph.py) — Pair glyphs for a phrase transition
-- [stipple.py](../../examples/stipple.py) — Particle silhouettes and a wake that follows the lyric sweep
+- [stipple.py](../../examples/stipple.py) — Particle silhouettes, a sweep-front stipple wake, and swept-ink dissolve
 
 | Visual goal | Where to start |
 | --- | --- |
