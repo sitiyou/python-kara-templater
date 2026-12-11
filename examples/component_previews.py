@@ -10,6 +10,7 @@ from kara_templater import (
     BarsCue,
     Brush,
     Color,
+    ContourHighlight,
     CueIcon,
     Document,
     DrawGradient,
@@ -55,6 +56,7 @@ from kara_templater import (
     VolumeCue,
     WipeCue,
     WipeHighlight,
+    em,
     four_way_in,
     resolve_font,
 )
@@ -376,6 +378,19 @@ fn shade(ink: vec4<f32>, ctx: KaraPaintContext, width: f32, height: f32) -> vec4
             materials=(MaterialClip("frame_sweep", arguments=(width, height), target="all"),),
         )
     )
+
+
+def contour_highlight() -> Scene:
+    """Let the sung color follow the moving front on each glyph."""
+    line = sample_line(("星|ほし", .52), ("の", .25), ("声|こえ", 1.15), start=.85)
+    track = replace(
+        sample_track(line), size=70, color=Color.hex("#9ca9c0"),
+        highlight=ContourHighlight(
+            CYAN,
+            scanline=Scanline(color=Color.hex("#fff1c8"), width=em(.2), softness=em(.075), strength=.92),
+        ),
+    )
+    return Scene(width=WIDTH, height=HEIGHT, start=.65, end=2.98).add(track)
 
 
 def lyric_fragments() -> Scene:
@@ -1379,6 +1394,8 @@ def build(effect: str) -> Scene:
         return independent_wipes()
     if effect == "circumscribe":
         return circumscribe()
+    if effect == "contour-highlight":
+        return contour_highlight()
     if effect == "lyric-fragments":
         return lyric_fragments()
     if effect == "same-row-morph":

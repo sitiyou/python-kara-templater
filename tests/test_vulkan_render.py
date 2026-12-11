@@ -14,6 +14,7 @@ from kara_templater import (
     Brush,
     ChapterCue,
     Color,
+    ContourHighlight,
     CuePath,
     Document,
     DrawGradient,
@@ -29,6 +30,7 @@ from kara_templater import (
     LyricSymbol,
     LyricUnit,
     MaterialClip,
+    MeasuredGlyph,
     Motion,
     PaintInput,
     PathDraw,
@@ -53,6 +55,7 @@ from kara_templater import (
     WipeCue,
     WipeHighlight,
     compile_hook,
+    em,
     lerp_motion,
 )
 
@@ -477,6 +480,98 @@ def test_nested_group_motion_uses_shared_pivot_and_clock(tmp_path: Path):
     assert channel(8, 336, 220, 1) > 200
     assert channel(8, 300, 180, 0) < 64
     assert channel(12, 352, 220, 1) < 64  # after the group disappears
+
+
+def test_contour_highlight_colors_ink_progressively_and_holds_it(tmp_path: Path):
+    line = LyricSource("line", 0.5, 2, "OO", (
+        LyricUnit(0, 1, (LyricSegment(0.5, 1.5, "oo"),)),
+        LyricUnit(1, 2, (LyricSegment(1.5, 2),)),
+    ))
+    track = Track(
+        (line,), font="DejaVu Sans", size=90, rows=1, anchor="center",
+        color=Color(255, 0, 0), highlight=ContourHighlight(Color(0, 255, 255)),
+        preview=0.45, tail=0.4, border=0,
+    )
+    scene = Scene(width=W, height=H, fps=24, end=2.4).add(track)
+    measured = scene.measure(track, {"line": LyricSpan(line.id)})["line"]
+    left, right = measured.body
+    first_ruby, second_ruby = measured.ruby
+    hook = tmp_path / "contour-highlight.hook"
+    with scene.prepare() as prepared:
+        hook.write_bytes(prepared.export_hook(start=0.25, end=2.4))
+    frames = _render_frames(hook, count=49)
+
+    def sung(frame: int, glyph: MeasuredGlyph) -> set[int]:
+        ink = glyph.ink
+        assert ink is not None
+        pixels = frames[frame]
+        return {
+            i for y in range(round(ink.top), round(ink.bottom))
+            for i in range(3 * (y * W + round(ink.left)), 3 * (y * W + round(ink.right)), 3)
+            if pixels[i+1] > 160 and pixels[i] < 100
+        }
+
+    assert not sung(3, left) and not sung(3, right)
+    early, middle, late, complete = (sung(frame, left) for frame in (12, 18, 24, 31))
+    assert 150 < len(early) < len(middle) < len(late) < len(complete)
+    assert early <= middle <= late <= complete
+    assert not sung(24, right)
+    assert len(sung(36, left)) == len(sung(45, left)) == len(complete)
+    assert 150 < len(sung(36, right)) < len(sung(45, right))
+
+    assert not sung(3, first_ruby) and not sung(12, second_ruby)
+    assert 30 < len(sung(12, first_ruby)) < len(sung(19, first_ruby))
+    assert len(sung(19, first_ruby)) == len(sung(45, first_ruby))
+    assert 30 < len(sung(24, second_ruby)) < len(sung(32, second_ruby))
+    assert len(sung(32, second_ruby)) == len(sung(45, second_ruby))
+
+
+def test_contour_scanline_width_softness_strength_and_reading_routing(tmp_path: Path):
+    line = LyricSource("line", 0.5, 2, "OO", (
+        LyricUnit(0, 1, (LyricSegment(0.5, 1.5, "o"),)),
+        LyricUnit(1, 2, (LyricSegment(1.5, 2),)),
+    ))
+    wide = Scanline(Color(0, 255, 0), width=em(.42), softness=0)
+    settings = (
+        replace(wide, width=8),
+        wide,
+        replace(wide, softness=em(.21)),
+        replace(wide, reading_only=True),
+        replace(wide, color=Color(0, 255, 0, 128), strength=.5),
+    )
+    tracks = tuple(
+        Track((line,), font="DejaVu Sans", size=55, ruby_size=26, rows=1, anchor="center",
+              region=Rect(i % 4 * 160, i // 4 * 180, 160, 180), border=0, ruby_border=0,
+              color=Color(90, 90, 90), highlight=ContourHighlight(Color(20, 20, 190), scanline),
+              preview=.45, tail=.36)
+        for i, scanline in enumerate(settings)
+    )
+    scene = Scene(width=W, height=H, fps=24, end=2.4).add(*tracks)
+    measured = [scene.measure(track, {
+        "first": LyricSpan(line.id).slice(0, 1), "second": LyricSpan(line.id).slice(1, 2),
+    }) for track in tracks]
+    hook = scene.export(tmp_path / "contour-scanline.hook")
+    frames = _render_frames(hook, count=53)
+
+    def greens(frame: int, ink: Rect, minimum: int) -> int:
+        pixels = frames[frame]
+        count = 0
+        for y in range(round(ink.top), round(ink.bottom)):
+            for x in range(round(ink.left), round(ink.right)):
+                i = (y * W + x) * 3
+                r, g, _ = pixels[i:i+3]
+                count += g >= minimum and g - r > 20
+        return count
+
+    boxes = [m["first"].body_ink_bounds() for m in measured]
+    assert 0 < greens(22, boxes[0], 185) < greens(22, boxes[1], 185)
+    assert 0 < greens(22, boxes[2], 185) < greens(22, boxes[1], 185)
+    assert greens(22, boxes[4], 105) > 0 and greens(22, boxes[4], 185) == 0
+    ruby = measured[3]["first"].ruby[0].ink
+    assert ruby is not None and greens(22, ruby, 185) > 0
+    assert greens(22, boxes[3], 105) == 0
+    assert greens(42, measured[3]["second"].body_ink_bounds(), 185) > 0
+    assert greens(51, ruby, 105) == 0
 
 
 def test_path_morph_interpolates_geometry_and_holes_in_a_clipped_window(tmp_path: Path):

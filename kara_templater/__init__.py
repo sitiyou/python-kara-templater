@@ -77,6 +77,7 @@ if TYPE_CHECKING:
     from .scene import Scene as Scene
     from .scene import TextDraw as TextDraw
     from .track import ChannelStyle as ChannelStyle
+    from .track import ContourHighlight as ContourHighlight
     from .track import FragmentClip as FragmentClip
     from .track import Highlight as Highlight
     from .track import LyricEffect as LyricEffect
@@ -170,6 +171,7 @@ _EXPORTS = {
     "LyricSpan": "track",
     "LyricSymbol": "track",
     "LyricEffect": "track",
+    "ContourHighlight": "track",
     "FragmentClip": "track",
     "LyricFragment": "track",
     "LyricReplacement": "track",

@@ -12,6 +12,8 @@
 `pulse` 给字形加起音动效，`Track.stroke_flash` 在起音时闪亮描边。
 具体参数见[高亮参考](../../reference/tracks.md)。
 
+把 `Track.highlight` 设为 `ContourHighlight(color=Color.hex("#78dbea"))`，让走字前沿在演唱时沿字形轮廓行进。字面上的每个位置随离它最近的轮廓点一起换成已唱色。加上 `scanline=Scanline(color=Color.hex("#fff1c8"), width=em(0.2), softness=em(0.075))`，就能在前沿叠加亮带，宽度和柔边沿轮廓测量。注音的扫色和亮带都按注音自己的计时移动。用 `reading_only=True` 时，亮带在有完整注音的单元走注音，其余单元走正文。
+
 `pulse=ScalePulse(peak=1.1, peak_at=0.35)` 会在字形演唱时间的 35% 处平滑放大到
 原尺寸的 110%，并在该段演唱结束时恢复原尺寸。
 

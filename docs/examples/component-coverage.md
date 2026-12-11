@@ -72,6 +72,7 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 | Utopia | [`pulse="utopia"`](../reference/tracks.md#wipehighlight) |
 | Zoom on held note | [`pulse="zoom"`](../reference/tracks.md#wipehighlight) |
 | Two-colour fill and outline | [`Track / WipeHighlight`](../reference/tracks.md#wipehighlight) |
+| Karaoke highlight along glyph outlines | [`ContourHighlight`](../reference/tracks.md#contourhighlight) |
 | Outline flash at note onset | [`Track.stroke_flash`](../reference/tracks.md#track) |
 | Circumscribe a word | [`PathDraw`](../reference/scenes.md#pathdraw) / [`ShaderPaint`](../reference/paint.md#shaderpaint) |
 | Scanline | [`WipeHighlight / Scanline`](../reference/tracks.md#wipehighlight) |

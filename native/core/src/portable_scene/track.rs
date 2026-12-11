@@ -1,6 +1,7 @@
 //! Compile a timed lyric track with template-selected text paint.
 pub(super) mod anchor;
 mod cues;
+mod contour;
 mod effects;
 mod gradient;
 mod local_wipes;
@@ -80,6 +81,7 @@ enum Highlight {
         ruby_outline_color: Option<u32>,
     },
     Wipe(Box<wipe::Wipe>),
+    Contour(contour::Settings),
 }
 #[derive(Deserialize)]
 #[serde(try_from = "InputFields")]
@@ -199,8 +201,18 @@ impl Role {
         onset: Option<f64>,
         draws: &mut Vec<Draw>,
     ) {
+        self.append_in(cell, line, line.display, onset, draws);
+    }
+    fn append_in(
+        &self,
+        cell: &PlacedCell,
+        line: &TrackLine,
+        display: [f64; 2],
+        onset: Option<f64>,
+        draws: &mut Vec<Draw>,
+    ) {
         if let (Some(_), Some(time)) = (self.after, onset) {
-            let [first, stop] = line.display;
+            let [first, stop] = display;
             if first < time {
                 draws.push(self.face_draw(cell, line, [first, time.min(stop)], true));
             }
@@ -214,7 +226,7 @@ impl Role {
                 draws.push(self.face_draw(cell, line, [time.max(first), stop], false));
             }
         } else {
-            draws.push(self.face_draw(cell, line, line.display, true));
+            draws.push(self.face_draw(cell, line, display, true));
         }
     }
     fn face_draw(
@@ -350,6 +362,7 @@ impl Output {
                 w.outline_color,
                 w.ruby_outline_color.or(w.outline_color),
             ),
+            Some(Highlight::Contour(settings)) => (Some(settings.color), Some(settings.color), None, None),
             None => (None, None, None, None),
         };
         let glows = [self.glow, self.after_glow.or(self.glow)];
@@ -497,6 +510,17 @@ impl Output {
             .collect::<Result<Vec<_>, _>>()?;
         let mut draws = Vec::new();
         let mut palettes = super::band::ScanlinePalettes::default();
+        let contour = matches!(self.highlight, Some(Highlight::Contour(_)));
+        let contour_scanline = match &self.highlight {
+            Some(Highlight::Contour(settings)) => settings.scanline.as_ref(),
+            _ => None,
+        };
+        let brushes = |style| -> Result<_, Error> {
+            let brush = contour_scanline.map(|s| s.brush(style, plan.height)).transpose()?;
+            Ok(brush.filter(|b| b.style[2] > 0.))
+        };
+        let [body_band, ruby_band] = [brushes(&plan.style)?, brushes(&plan.ruby_style)?];
+        let mut contour_grids = [contour::Grids::default(), contour::Grids::default()];
         let mut stars = Vec::new();
         for (index, line) in plan.lines.iter_mut().enumerate() {
             let phases = line
@@ -555,6 +579,7 @@ impl Output {
         }
         for (layer, (body, reading)) in layers.iter().enumerate() {
             let rim = !body.base.filled;
+            let contour_face = contour && layer + 1 == layers.len();
             for (index, line) in plan.lines.iter().enumerate() {
                 rewrites.draw(line, body, layer + 1 == layers.len(), &mut draws);
                 let copies = if layer == backing {
@@ -584,11 +609,19 @@ impl Output {
                 let mut readings = line.layout.readings.iter().peekable();
                 for (unit, clock) in line.layout.clocks.iter().enumerate() {
                     let onset = clock.timing.first().map(|span| span[0]);
+                    let release = clock.timing.last().map(|span| span[1]);
+                    let band = body_band.filter(|_| {
+                        contour_face && !contour_scanline.is_some_and(|s| s.reading_only(&line.layout, unit))
+                    });
                     while let Some(cell) = cells.next_if(|c| c.unit == Some(unit)) {
                         if let Some(ink) = copies.get_mut(cell.slot) {
                             draws.append(ink);
                         }
-                        body.append(cell, line, onset, &mut draws);
+                        if let Some((start, stop)) = onset.zip(release).filter(|_| contour_face) {
+                            contour_grids[0].draw((body, cell, line), [start, stop], band, fonts, &mut draws)?;
+                        } else {
+                            body.append(cell, line, if contour { release } else { onset }, &mut draws);
+                        }
                     }
                     while let Some(row) = readings.next_if(|r| r.unit == unit) {
                         let start = if clock.timing.len() > 1 {
@@ -597,7 +630,12 @@ impl Output {
                             onset
                         };
                         for cell in &row.row.cells {
-                            reading.append(cell, line, start, &mut draws);
+                            if let Some(note) = cell.timing.filter(|_| contour_face) {
+                                contour_grids[1].draw((reading, cell, line), note, ruby_band, fonts, &mut draws)?;
+                            } else {
+                                let start = if contour { cell.timing.map(|note| note[1]) } else { start };
+                                reading.append(cell, line, start, &mut draws);
+                            }
                         }
                     }
                 }

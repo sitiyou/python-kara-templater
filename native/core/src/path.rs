@@ -204,19 +204,27 @@ pub(crate) fn bounds(path: &[Contour]) -> [f64; 4] {
 }
 
 pub(super) fn grid(path: &[Contour], pad: f64, force_close: bool) -> Result<Vec<f64>> {
-    Ok(stroke_grid(path, pad, force_close, false)?.0)
+    Ok(stroke_grid(path, pad, GridMode::Stroke { force_close })?.0)
 }
 
 pub(crate) fn writing_grid(path: &[Contour], pad: f64) -> Result<(Vec<f64>, f64)> {
-    stroke_grid(path, pad, false, true)
+    stroke_grid(path, pad, GridMode::Writing)
 }
 
-fn stroke_grid(
-    path: &[Contour],
-    pad: f64,
-    force_close: bool,
-    distances: bool,
-) -> Result<(Vec<f64>, f64)> {
+pub(crate) fn contour_highlight_grid(path: &[Contour], pad: f64) -> Result<(Vec<f64>, f64)> {
+    stroke_grid(path, pad, GridMode::Highlight)
+}
+
+#[derive(PartialEq)]
+enum GridMode {
+    Stroke { force_close: bool },
+    Writing,
+    Highlight,
+}
+
+fn stroke_grid(path: &[Contour], pad: f64, mode: GridMode) -> Result<(Vec<f64>, f64)> {
+    let force_close = matches!(mode, GridMode::Stroke { force_close: true });
+    let distances = !matches!(mode, GridMode::Stroke { .. });
     let [l, t, w, h] = bounds(path);
     let (x, y) = ((l - pad).floor(), (t - pad).floor());
     let (w, h) = ((l + w + pad).ceil() - x, (t + h + pad).ceil() - y);
@@ -245,6 +253,13 @@ fn stroke_grid(
                 data.extend([length, step]);
                 length += step;
             }
+            words += 4 + 2 * usize::from(distances);
+            if words > CAPACITY {
+                return Err("stroke grid exceeds data texture capacity");
+            }
+            if mode == GridMode::Highlight {
+                continue;
+            }
             let range = |a: f64, b: f64, start: f64, n: usize| {
                 let low = ((a.min(b) - pad - start) / 16.).floor();
                 let high = ((a.max(b) + pad - start) / 16.).floor() + 1.;
@@ -252,7 +267,7 @@ fn stroke_grid(
             };
             let rx = range(a.0, b.0, x, cols);
             let ry = range(a.1, b.1, y, rows);
-            words += 4 + 2 * usize::from(distances) + rx.len() * ry.len();
+            words += rx.len() * ry.len();
             if words > CAPACITY {
                 return Err("stroke grid exceeds data texture capacity");
             }
@@ -264,14 +279,52 @@ fn stroke_grid(
         }
     }
     let mut out = vec![x, y, w, h];
-    for i in 0..count {
-        data[4 + i] = data.len() as f64;
-        let bucket = buckets.get(&i).map_or(&[][..], Vec::as_slice);
-        data.push(bucket.len() as f64);
-        data.extend(bucket.iter().map(|&v| v as f64));
+    if mode == GridMode::Highlight {
+        index_ink_tiles(&mut data, count, cols, [x, y])?;
+    } else {
+        for i in 0..count {
+            data[4 + i] = data.len() as f64;
+            let bucket = buckets.get(&i).map_or(&[][..], Vec::as_slice);
+            data.push(bucket.len() as f64);
+            data.extend(bucket.iter().map(|&v| v as f64));
+        }
     }
     out.extend(data);
     Ok((out, length))
+}
+
+fn index_ink_tiles(data: &mut Vec<f64>, tiles: usize, cols: usize, [x, y]: [f64; 2]) -> Result<()> {
+    let first = 4 + tiles;
+    let end = data.len();
+    let segments = (end - first) / 6;
+    if tiles.checked_mul(segments).is_none_or(|work| work > CAPACITY) {
+        return Err("glyph contour tile budget exceeded");
+    }
+    let mut distances = vec![0.; segments];
+    for tile in 0..tiles {
+        let center = [x + 16. * ((tile % cols) as f64 + 0.5), y + 16. * ((tile / cols) as f64 + 0.5)];
+        let mut nearest = f64::INFINITY;
+        for (distance, seg) in distances.iter_mut().zip(data[first..end].chunks_exact(6)) {
+            let [dx, dy] = [center[0] - seg[0], center[1] - seg[1]];
+            let t = ((dx * seg[2] + dy * seg[3]) / (seg[5] * seg[5])).clamp(0., 1.);
+            *distance = (dx - t * seg[2]).powi(2) + (dy - t * seg[3]).powi(2);
+            nearest = nearest.min(*distance);
+        }
+        // Distances vary by at most one tile radius between the center and any
+        // pixel, so segments farther than two radii beyond the nearest can be dropped.
+        let limit = (nearest.sqrt() + 16. * std::f64::consts::SQRT_2).powi(2);
+        let bucket = data.len();
+        data[4 + tile] = bucket as f64;
+        data.push(0.);
+        for (i, _) in distances.iter().enumerate().filter(|&(_, &d)| d <= limit) {
+            if data.len() >= CAPACITY {
+                return Err("stroke grid exceeds data texture capacity");
+            }
+            data.push((first + 6 * i) as f64);
+        }
+        data[bucket] = (data.len() - bucket - 1) as f64;
+    }
+    Ok(())
 }
 
 fn compute(input: &[u8], op: u32, arg: f64, limit: u32) -> Result<Vec<f64>> {

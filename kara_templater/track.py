@@ -22,7 +22,12 @@ Anchor = Literal["top", "center", "bottom"]
 
 @dataclass(frozen=True, slots=True)
 class Scanline:
-    """Glowing scanline sweep attached to a WipeHighlight."""
+    """Luminous band on a WipeHighlight or ContourHighlight.
+
+    Width and softness can use script pixels or relative lengths. The band's
+    width follows the sweep direction or the local contour. Reading-only
+    scanlines use the body on units without a complete reading.
+    """
 
     color: Color = Color(255, 255, 255)
     width: float | LengthExpr | None = None
@@ -143,7 +148,27 @@ class WipeHighlight:
         return out
 
 
-Highlight = SwitchHighlight | WipeHighlight
+@dataclass(frozen=True, slots=True)
+class ContourHighlight:
+    """Color body and ruby glyphs progressively along their outlines.
+
+    The fill takes its timing from the nearest contour point. Sung color remains
+    visible after the sweep. Add a Scanline to light the moving front. Ruby uses
+    its own timing for the fill and the band.
+    """
+
+    color: Color
+    scanline: Scanline | None = None
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize to the native Rust contour highlight wire format."""
+        out: dict[str, object] = {"type": "contour", "color": self.color.to_u32()}
+        if self.scanline is not None:
+            out["scanline"] = self.scanline.to_portable()
+        return out
+
+
+Highlight = SwitchHighlight | WipeHighlight | ContourHighlight
 
 
 @dataclass(frozen=True, slots=True)

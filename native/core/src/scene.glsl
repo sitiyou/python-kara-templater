@@ -131,7 +131,7 @@ mat2 basisOf(vec2 scale,vec2 skew,float angle) {
 }
 mat2 matrixAt(int i) { return mat2(pairAt(i),pairAt(i+2)); }
 MOTION_FUNCTIONS
-MATERIAL_FUNCTIONSvoid applyPaint(int paint,vec2 screen,vec2 local,inout float coverage,float time,inout vec3 ink,inout float alpha,float pen){
+MATERIAL_FUNCTIONSvoid applyPaint(int paint,vec2 screen,vec2 local,mat2 basis,inout float coverage,float time,inout vec3 ink,inout float alpha,float pen){
     int data=refAt(paint+1),component=refAt(paint+3);
     float paintBorder=item(paint+4);
     if(pen<0.) pen=paintBorder;

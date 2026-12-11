@@ -13,6 +13,15 @@ the strength of its tint. `Scanline.color` alpha multiplies `Scanline.strength`.
 Use `pulse` to animate the glyph at note onset or `Track.stroke_flash` to flash
 its outline. See the [highlight parameters](../reference/tracks.md).
 
+Set `Track.highlight` to `ContourHighlight(color=Color.hex("#78dbea"))` to
+follow the glyph outlines during each sung interval. The fill takes on
+the sung color as the front passes, using the nearest point on the contour.
+Add `scanline=Scanline(color=Color.hex("#fff1c8"), width=em(0.2), softness=em(0.075))`
+for a luminous band centered on the front. Width and softness measure along
+the contour. Ruby follows its own timing for both the fill and the band.
+With `reading_only=True`, the band lights the reading for units with a complete
+reading and the body for units without one.
+
 Use `pulse=ScalePulse(peak=1.1, peak_at=0.35)` to grow smoothly to 110% of
 the glyph size at 35% of its sung interval and return to its original size
 by the end of that interval.

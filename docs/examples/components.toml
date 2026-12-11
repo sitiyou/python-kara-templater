@@ -620,6 +620,17 @@ details = "Sweeps both the fill and primary outline to separate sung colours."
 zh_details = "走字时同时切换填充色与主描边色，形成双色层次。"
 
 [[component]]
+id = "contour-highlight"
+group = "highlight"
+api = "ContourHighlight"
+reference = "tracks#contourhighlight"
+title = "Karaoke highlight along glyph outlines"
+zh = "字形轮廓走字"
+details = "A soft scanline follows the contours and leaves sung color behind. Ruby colors in on its own timing."
+zh_details = "柔边扫色线沿字形轮廓前进。正文和注音按各自的计时扫色，扫过的部分保留已唱色。"
+still = 2.12
+
+[[component]]
 id = "stroke-flash"
 group = "highlight"
 api = "Track.stroke_flash"

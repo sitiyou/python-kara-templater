@@ -361,6 +361,25 @@ WipeHighlight(
 
 - `WipeHighlight.to_portable(self) -> 'dict[str, object]'` — Serialize to the native Rust portable_scene wipe wire format.
 
+## `ContourHighlight`
+
+Color body and ruby glyphs progressively along their outlines.
+
+The fill takes its timing from the nearest contour point. Sung color remains
+visible after the sweep. Add a Scanline to light the moving front. Ruby uses
+its own timing for the fill and the band.
+
+```python
+ContourHighlight(
+    color: Color,
+    scanline: Scanline | None = None,
+)
+```
+
+### Methods
+
+- `ContourHighlight.to_portable(self) -> 'dict[str, object]'` — Serialize to the native Rust contour highlight wire format.
+
 ## `ScalePulse`
 
 Scale a lyric glyph around its center within its sung interval.
@@ -396,12 +415,16 @@ SwitchHighlight(
 ## `Highlight`
 
 ```python
-Highlight = SwitchHighlight | WipeHighlight
+Highlight = SwitchHighlight | WipeHighlight | ContourHighlight
 ```
 
 ## `Scanline`
 
-Glowing scanline sweep attached to a WipeHighlight.
+Luminous band on a WipeHighlight or ContourHighlight.
+
+Width and softness can use script pixels or relative lengths. The band's
+width follows the sweep direction or the local contour. Reading-only
+scanlines use the body on units without a complete reading.
 
 ```python
 Scanline(

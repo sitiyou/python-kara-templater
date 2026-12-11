@@ -8,7 +8,7 @@ use crate::parameters::Parameter;
 use crate::scanline::paint::{InkGeometry, Mode, Paint};
 use crate::{
     material::Clip,
-    ruby_layout::source::{PlacedCell, Style},
+    ruby_layout::source::{EventLayout, PlacedCell, Style},
     scanline::row::{Glyph, Input, Unit},
 };
 use serde::Deserialize;
@@ -23,6 +23,40 @@ pub(super) struct Settings {
     strength: f64,
     #[serde(default)]
     reading_only: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Brush {
+    pub color: u32,
+    pub style: [f64; 3],
+}
+
+impl Settings {
+    pub(super) fn brush(&self, style: &Style, height: u32) -> Result<Brush, Error> {
+        let ratio = f64::from(height) / 1080.;
+        let resolve = |field: &Option<Parameter>, default| -> Result<f64, Error> {
+            field.as_ref().map_or(Ok(default), |v| {
+                v.pixels(style.size, height).map_err(Error::Message)
+            })
+        };
+        let width = resolve(&self.width, (16. * ratio).round_ties_even().max(1.))?;
+        let softness = resolve(&self.softness, (8. * ratio).round_ties_even())?;
+        if width <= 0. || softness < 0. || !(0. ..=1.).contains(&self.strength) {
+            return Err("invalid scanline width, softness or strength".into());
+        }
+        Ok(Brush {
+            color: self.color,
+            style: [width, softness, self.strength * crate::records::color_opacity(self.color)],
+        })
+    }
+
+    pub(super) fn reading_only(&self, layout: &EventLayout, unit: usize) -> bool {
+        self.reading_only
+            && layout.segments(unit).iter().all(|(_, r)| r.is_some())
+            && layout.readings.iter().any(|r| {
+                r.unit == unit && !r.row.text.trim_matches(crate::ass::whitespace).is_empty()
+            })
+    }
 }
 
 struct GlyphBand {
@@ -203,23 +237,12 @@ pub(super) fn prepare(
     feathers: [f64; 2],
     bindings: &local_wipes::Bindings,
 ) -> Result<Bands, Error> {
-    let ratio = f64::from(plan.height) / 1080.;
     let color_opacity = crate::records::color_opacity(settings.color);
-    let strength = settings.strength * color_opacity;
-    let brush = |style: &Style| -> Result<[f64; 3], Error> {
-        let resolve = |field: &Option<Parameter>, default| -> Result<f64, Error> {
-            field.as_ref().map_or(Ok(default), |v| {
-                v.pixels(style.size, plan.height).map_err(Error::Message)
-            })
-        };
-        let width = resolve(&settings.width, (16. * ratio).round_ties_even().max(1.))?;
-        let softness = resolve(&settings.softness, (8. * ratio).round_ties_even())?;
-        if width <= 0. || softness < 0. || !(0. ..=1.).contains(&settings.strength) {
-            return Err("invalid scanline width, softness or strength".into());
-        }
-        Ok([width, softness, strength])
-    };
-    let brushes = [brush(&plan.style)?, brush(&plan.ruby_style)?];
+    let brushes = [
+        settings.brush(&plan.style, plan.height)?.style,
+        settings.brush(&plan.ruby_style, plan.height)?.style,
+    ];
+    let strength = brushes[0][2];
     let rim_widths = rims.map(|r| r.map_or(0., |r| r.width));
     let pens = [(&plan.style, false), (&plan.ruby_style, true)].map(|(style, reading)| {
         let softness = brushes[usize::from(reading)][1];
@@ -258,7 +281,6 @@ pub(super) fn prepare(
     let mut body = layout.body.cells.iter().enumerate().peekable();
     for (u, clock) in layout.clocks.iter().enumerate() {
         let range = layout.range(u);
-        let segments = layout.segments(u);
         let parts = wipe.parts(clock);
         while let Some((i, c)) = body.next_if(|(_, c)| c.unit == Some(u)) {
             let axis = Axis::new(wipe, c, &plan.style);
@@ -280,11 +302,7 @@ pub(super) fn prepare(
             spatial.push((c, &plan.style, axis));
         }
         units.push(Unit {
-            reading_only: settings.reading_only
-                && segments.iter().all(|(_, r)| r.is_some())
-                && layout.readings.iter().any(|r| {
-                    r.unit == u && !r.row.text.trim_matches(crate::ass::whitespace).is_empty()
-                }),
+            reading_only: settings.reading_only(layout, u),
         });
     }
     for reading in &layout.readings {

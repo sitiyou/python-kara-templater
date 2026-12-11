@@ -28,6 +28,8 @@ Use the [quickstart](../../docs/getting-started.md) for the CLI and a minimal Py
 
 For a phrase-specific material, motion or shatter, select the original text with `LyricSpan.text` and attach a `LyricEffect`. Read glyph bounds and release times with `Scene.measure`. Use `LyricAnchor` on a sibling group to follow a glyph and `LyricReplacement` to replace text temporarily. Use a `PhaseMotion` cycle in `TransitionPreset.enter_by_line` to vary entrances. See [local effects and clocks](../../docs/guides/effects.md).
 
+Use `ContourHighlight` as `Track.highlight` to color body and ruby glyphs along their outlines. Ruby follows its own timing. Add `scanline=Scanline(...)` to style the band along the contour.
+
 ## Verify on representative lyrics
 
 Use a passage with a held vowel, a quick row change and ruby when present. Include overlapping voices for multi-voice songs. Check layout, timing and font coverage in preview and verify the exported Hook against the intended footage at the target frame rate (`libplacebo=custom_shader_path=...`).

@@ -28,7 +28,7 @@ const SLOTS: [&str; 9] = [
 const APPLY_PAINT: &str = "
             int paint=refAt(p+8);
             if(paint>=0) {
-                applyPaint(paint,screen,local,coverage,time,ink,opacity,pen);
+                applyPaint(paint,screen,local,basis,coverage,time,ink,opacity,pen);
             }
         ";
 const APPLY_MATERIALS: &str = "
