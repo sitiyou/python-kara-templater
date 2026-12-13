@@ -1757,6 +1757,20 @@ def build(effect: str) -> Scene:
                 ),
             )
         )
+    if effect == "entry-radial-flare":
+        scene.start, scene.end = 0.15, 1.85
+        ink = Color.hex("#4b210a")
+        flare = scene.radial_flare(radius=185)
+        return scene.add(replace(
+            base,
+            font="Noto Serif CJK JP",
+            color=ink,
+            outline_color=ink,
+            border=1.1,
+            glow=Glow(WHITE, border=7, blur=5, opacity=1),
+            highlight=None,
+            effects=(LyricEffect(LyricSpan(), material=flare, clock="display"),),
+        ))
     if effect.startswith(("entry-", "exit-")):
         side, name = effect.split("-", 1)
         if side == "entry":

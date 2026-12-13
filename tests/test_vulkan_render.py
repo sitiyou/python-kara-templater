@@ -25,6 +25,7 @@ from kara_templater import (
     Icon,
     Keyframe,
     LyricCue,
+    LyricEffect,
     LyricSegment,
     LyricSource,
     LyricSpan,
@@ -142,6 +143,37 @@ pytestmark = pytest.mark.skipif(
     not _vulkan_libplacebo_available(),
     reason="FFmpeg with Vulkan libplacebo filter is unavailable",
 )
+
+
+def test_radial_flare_reveals_the_whole_line_then_restores_the_wipe(tmp_path: Path):
+    line = LyricSource("row", 1, 2, "MMMM", (
+        LyricUnit(0, 2, (LyricSegment(1, 1.5, "mm"),)),
+        LyricUnit(2, 4, (LyricSegment(1.5, 2, "mm"),)),
+    ))
+    track = Track(
+        (line,), font="DejaVu Sans", rows=1, anchor="center", preview=1,
+        size=70, color=Color(66, 30, 12), border=2,
+        glow=Glow(Color(255, 255, 255), border=4, blur=3),
+        highlight=WipeHighlight(color=Color(0, 160, 255)),
+    )
+    scene = Scene(width=W, height=H, fps=24)
+    flare = scene.radial_flare(duration=1, center=Vec2(220, 180), radius=190)
+    effect = LyricEffect(LyricSpan(), material=flare, clock="display")
+    scene.add(replace(track, effects=(effect,))).export(tmp_path / "flare.hook")
+    Scene(width=W, height=H, fps=24).add(track).export(tmp_path / "plain.hook")
+    frames = _render_frames(tmp_path / "flare.hook")
+    plain = _render_frames(tmp_path / "plain.hook")
+
+    # The dark background dithers by a few levels. Even the halo must start hidden.
+    assert max(frames[0]) < 32
+    assert sum(v > 220 for v in frames[1][::3]) > 500
+    gold = sum(r > 210 and g > 115 and b < 90 for r, g, b in zip(
+        frames[11][::3], frames[11][1::3], frames[11][2::3], strict=True
+    ))
+    assert gold > 100
+    assert _diff_pixels(frames[11], frames[15]) > 500
+    assert frames[24:] == plain[24:]
+    assert _diff_pixels(frames[24], frames[-1]) > 500
 
 
 def test_stipple_morph_keeps_backing_layers_and_uses_accent_alpha(tmp_path: Path):

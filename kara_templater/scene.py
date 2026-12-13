@@ -27,13 +27,22 @@ from .compiler import (
 from .fonts import FontSource
 from .motion import Motion, ShaderMotion
 from .output.hook.resources import write_packed_resources
-from .paint import Brush, DrawGradient, MaterialClip, PaintInput, ShaderPaint
+from .paint import (
+    _RADIAL_FLARE,
+    Brush,
+    DrawGradient,
+    MaterialClip,
+    PaintInput,
+    ShaderPaint,
+)
 from .path import VectorPath
 from .track import LyricSpan, Track
 from .types import Color, CueIcon, EasingName, Rect, Vec2, encode_curve
 
 _ZERO = Vec2()
 _ONE = Vec2(1.0, 1.0)
+_GOLD = Color(255, 181, 18)
+_WHITE = Color(255, 255, 255)
 
 
 def _affine_matrix(
@@ -445,8 +454,43 @@ class Scene:
 
     def register_material(self, paint: ShaderPaint) -> Self:
         """Register a custom WGSL ShaderPaint program by name."""
+        previous = self._materials.get(paint.name)
+        if previous and previous != paint and _RADIAL_FLARE in (previous, paint):
+            raise ValueError(f"conflicting material: {paint.name}")
         self._materials[paint.name] = paint
         return self
+
+    def radial_flare(
+        self,
+        *,
+        center: Vec2 | None = None,
+        radius: float | None = None,
+        duration: float = 1.5,
+        color: Color = _GOLD,
+        flash: Color = _WHITE,
+    ) -> MaterialClip:
+        """Return a radial flash and shifting highlights that settle back to the original paint.
+
+        The center defaults to the canvas center and the radius to a third of its width.
+        Both use screen pixels. Apply the clip on the display clock for a lyric entrance.
+        """
+        if center is None:
+            center = Vec2(self.width / 2, self.height / 2)
+        if radius is None:
+            radius = self.width / 3
+        if not math.isfinite(radius) or radius <= 0:
+            raise ValueError("radial flare radius must be positive and finite")
+        if not math.isfinite(duration) or duration <= 0:
+            raise ValueError("radial flare duration must be positive and finite")
+        if color.a != 255 or flash.a != 255:
+            raise ValueError("radial flare colors must be opaque")
+        self.register_material(_RADIAL_FLARE)
+        return MaterialClip(
+            _RADIAL_FLARE.name,
+            duration=duration,
+            target="all",
+            arguments=((center.x, center.y), radius, color, flash),
+        )
 
     def register_motion(self, motion: ShaderMotion) -> Self:
         """Register a custom WGSL ShaderMotion program by name."""

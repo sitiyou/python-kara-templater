@@ -30,6 +30,28 @@ sung = Glow(color=pink, border=3, blur=6)
 
 将它们分别传给轨道的 `secondary_outline`、`glow` 和 `after_glow`。唱前唱后辉光采用相同的正模糊半径和边宽时，光晕颜色可以在走字前沿连续过渡。检查文字填充的同时，也要看字面外侧的光晕。
 
+## 让金光从一点散开
+
+白光先铺开，金色亮斑在笔画内流动，最后还原字色。假设 `song` 是带时间轴的歌词文档，用 `clock="display"` 在每行出现时启动动画，让正文、注音和光晕同步显现。
+
+```python
+from kara_templater import Color, Glow, LyricEffect, LyricSpan, Scene, Track, Vec2
+
+scene = Scene(width=1280, height=720)
+flare = scene.radial_flare(center=Vec2(640, 360), radius=400, duration=1.2)
+ink = Color.hex("#4b210a")
+scene.add(Track(
+    song, rows=1, anchor="center", preview=1.2,
+    color=ink, outline_color=ink, border=1,
+    glow=Glow(Color.hex("#ffffff"), border=7, blur=5, opacity=1),
+    effects=(LyricEffect(LyricSpan(), clock="display", material=flare),),
+))
+```
+
+用画布像素指定光源位置 `center`，把 `radius` 设为光源到最远笔画的距离。超出半径后，显现延迟不再增加。默认从画布中心开始，半径为画布宽度的三分之一，持续 1.5 秒。用不透明的 `flash` 和 `color` 分别设置起始闪光和流动亮斑的颜色。
+
+要在开唱前收光，把 `duration` 设在实际可用的预显时间内。制作标题或图形时，把 `materials=(flare,)` 传给 `TextDraw` 或 `PathDraw`。让多个绘制项同时开始，就能让同一束光穿过整组文字和图形。
+
 ## 编写 WGSL 材质
 
 ```python

@@ -23,6 +23,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 字距收拢 | [`enter="tracking_in"`](../../reference/motion.md#transitionpreset) |
 | 拉伸入场 | [`enter="stretch_in"`](../../reference/motion.md#transitionpreset) |
 | 辉光入场 | [`enter="glow_in"`](../../reference/motion.md#transitionpreset) |
+| 流金显字 | [`scene.radial_flare()`](../../reference/scenes.md#scene) |
 | 逐字描线 | [`enter="write"`](../../reference/motion.md#transitionpreset) |
 | Utopia | [`enter="utopia"`](../../reference/motion.md#transitionpreset) |
 | 逐字淡入 | [`enter="char_fade"`](../../reference/motion.md#transitionpreset) |

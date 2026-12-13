@@ -31,6 +31,28 @@ sung = Glow(color=pink, border=3, blur=6)
 
 Pass these to `secondary_outline`, `glow` and `after_glow` on the lyric track. Matching positive blur and matching border allow the two glow colours to blend at the moving front. Watch the halo outside the letter as well as the fill.
 
+## Reveal a line with a radial flare
+
+A flash spreads across the lettering. Gold highlights move inside the strokes and fade back to the original ink. For a timed document named `song`, start the effect when each row appears. The body, readings and halo share that clock.
+
+```python
+from kara_templater import Color, Glow, LyricEffect, LyricSpan, Scene, Track, Vec2
+
+scene = Scene(width=1280, height=720)
+flare = scene.radial_flare(center=Vec2(640, 360), radius=400, duration=1.2)
+ink = Color.hex("#4b210a")
+scene.add(Track(
+    song, rows=1, anchor="center", preview=1.2,
+    color=ink, outline_color=ink, border=1,
+    glow=Glow(Color.hex("#ffffff"), border=7, blur=5, opacity=1),
+    effects=(LyricEffect(LyricSpan(), clock="display", material=flare),),
+))
+```
+
+Place `center` in screen pixels and set `radius` to the distance from the center to the farthest stroke. Beyond this radius the delay stops increasing. The defaults use the canvas center, one third of its width and 1.5 seconds. Set `flash` and `color` to opaque colours for the opening flash and moving highlights.
+
+Keep `duration` within the available lead-in to finish before the wipe starts. For titles or shapes, reuse the same clip in `TextDraw` or `PathDraw` with `materials=(flare,)`. Give the draws the same start time for one continuous flare.
+
 ## Write a WGSL material
 
 ```python

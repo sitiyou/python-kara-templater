@@ -23,6 +23,7 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 | Close letter spacing | [`enter="tracking_in"`](../reference/motion.md#transitionpreset) |
 | Stretch in | [`enter="stretch_in"`](../reference/motion.md#transitionpreset) |
 | Glow in | [`enter="glow_in"`](../reference/motion.md#transitionpreset) |
+| Radial flare | [`scene.radial_flare()`](../reference/scenes.md#scene) |
 | Write | [`enter="write"`](../reference/motion.md#transitionpreset) |
 | Utopia | [`enter="utopia"`](../reference/motion.md#transitionpreset) |
 | Staggered fade-in | [`enter="char_fade"`](../reference/motion.md#transitionpreset) |

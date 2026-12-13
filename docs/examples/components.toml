@@ -77,6 +77,17 @@ zh = "辉光入场"
 still = 0.33
 
 [[component]]
+id = "entry-radial-flare"
+group = "entry"
+api = "scene.radial_flare()"
+reference = "scenes#scene"
+title = "Radial flare"
+zh = "流金显字"
+details = "A flash spreads from one point. Gold glints move inside the strokes, then fade back to the original ink."
+zh_details = "白光从一点散开，金色亮斑沿笔画流动，随后渐渐露出原本的字色。"
+still = 0.68
+
+[[component]]
 id = "entry-utopia"
 group = "entry"
 api = "enter=\"utopia\""

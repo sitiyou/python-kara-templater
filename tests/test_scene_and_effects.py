@@ -447,6 +447,36 @@ def test_text_and_path_draw_gradients_compile_and_differ_from_solid():
     assert b"//!HOOK MAIN" in grad_path
 
 
+def test_radial_flare_shares_one_program_across_draws():
+    scene = Scene(width=600, height=240)
+    gold = scene.radial_flare()
+    blue = scene.radial_flare(center=Vec2(160, 80), radius=120, duration=0.8,
+                              color=Color(0, 120, 255), flash=Color(160, 230, 255))
+    assert gold.arguments[:2] == ((300, 120), 200)
+    assert blue.arguments == ((160, 80), 120, Color(0, 120, 255), Color(160, 230, 255))
+    assert gold.program == blue.program
+    assert gold.target == blue.target == "all"
+    scene.add(
+        TextDraw("A", 0, 2, position=Vec2(300, 120), materials=(gold,)),
+        PathDraw(VectorPath.rectangle(50, 20), 0, 2, position=Vec2(160, 80), materials=(blue,)),
+    )
+    assert b"//!HOOK MAIN" in scene.compile_hook()
+    with pytest.raises(ValueError, match="conflicting material"):
+        scene.register_material(ShaderPaint(gold.program, ""))
+
+
+def test_radial_flare_rejects_invalid_parameters():
+    scene = Scene()
+    for bad in (0, -1, math.nan, math.inf):
+        with pytest.raises(ValueError, match="radius"):
+            scene.radial_flare(radius=bad)
+        with pytest.raises(ValueError, match="duration"):
+            scene.radial_flare(duration=bad)
+    with pytest.raises(ValueError, match="opaque"):
+        scene.radial_flare(flash=Color(255, 255, 255, 100))
+    assert "materials" not in scene.to_portable()
+
+
 def test_wgsl_shader_paint_with_arguments_paint_input_and_end_duration(tmp_path: Path):
     wgsl = """
 fn shade(base: vec4<f32>, ctx: KaraPaintContext, tint: vec3<f32>, boost: f32) -> vec4<f32> {

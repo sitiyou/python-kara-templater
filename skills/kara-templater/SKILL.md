@@ -32,6 +32,8 @@ Use the [quickstart](../../docs/getting-started.md) for the CLI and a minimal Py
 | Fast multi-window preview & `PreparedScene` | [Scenes reference](../../docs/reference/scenes.md) and [prepared preview example](../../examples/prepared_preview.py) |
 | Desktop fonts | [Fonts reference](../../docs/reference/fonts.md) |
 
+For a [radial flare](../../docs/guides/materials.md#reveal-a-line-with-a-radial-flare), pass `scene.radial_flare(...)` to a `LyricEffect` with `clock="display"`. Place the center over the lettering and keep the duration within the available lead-in. Use the same clip on simultaneous title draws to carry the light across rows.
+
 For a continuous lighting effect across a line, use a shared time origin and sample the light in `ctx.screen` coordinates. Use `ctx.local` for details tied to each glyph. Check a held note beside a fast run to catch a pattern that restarts at every letter. See [WGSL coordinates](../../docs/guides/wgsl-and-extensions.md#shade-a-draw-with-wgsl).
 
 For a phrase-specific material, motion or shatter, select the original text with `LyricSpan.text` and attach a `LyricEffect`. Read glyph bounds and release times with `Scene.measure`. Use `LyricAnchor` on a sibling group to follow a glyph and `LyricReplacement` to replace text temporarily. Use a `PhaseMotion` cycle in `TransitionPreset.enter_by_line` to vary entrances. See [local effects and clocks](../../docs/guides/effects.md).

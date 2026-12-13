@@ -282,3 +282,42 @@ class MaterialClip:
         if self.wipe_mix is not None:
             out["wipeMix"] = self.wipe_mix
         return out
+
+
+_RADIAL_FLARE = ShaderPaint(
+    "kara_radial_flare",
+    """
+fn shade(ink: vec4<f32>, ctx: KaraPaintContext, center: vec2<f32>, radius: f32,
+         tint: vec3<f32>, flash: vec3<f32>) -> vec4<f32> {
+    // One moving field spans the entire block, including gaps between glyphs.
+    let t = ctx.progress;
+    let q = (ctx.screen - center) / radius;
+    let p = q * 12.0;
+    let waves = sin(p.x + sin(1.4*p.y + 5.0*t) + 5.0*t) * cos(1.4*p.y - 9.0*t)
+              + 0.42 * sin(2.3*p.x - 2.0*p.y - 14.0*t);
+    let grain = sin(dot(p, vec2<f32>(4.7, 3.2)) + 9.0*t);
+    let radial = length(q);
+    let arrival = 0.039 * clamp(radial + 0.035*waves, 0.0, 1.0);
+    let reveal = smoothstep(arrival, arrival + 0.008, t);
+    let r = clamp(radial + 0.095*waves + 0.042*grain, 0.0, 1.0);
+    let burst = 1.0 - smoothstep(0.009 + 0.143*r, 0.029 + 0.174*r, t);
+
+    // The flash covers every layer. Keep a dark rim while the fill catches light.
+    var rgb = ink.rgb;
+    if ctx.component == 0 {
+        let rise = 0.12 + 0.21*r + 0.048*waves;
+        let fall = min(0.92, 0.84 + 0.035*r + 0.067*waves);
+        let pulse = smoothstep(rise - 0.06, rise + 0.09, t)
+                  * (1.0 - smoothstep(fall - 0.105, fall + 0.08, t));
+        let peak = 0.94 + 0.23 * smoothstep(0.31, 0.57, t);
+        let light = (peak + 0.55*waves + 0.31*grain) * pulse
+                  * smoothstep(0.34, 0.99, ctx.coverage);
+        let warmth = 0.24 * (1.0 - smoothstep(0.58, 0.91, t));
+        rgb = min(vec3<f32>(1.0), rgb + warmth*tint*tint);
+        rgb = mix(rgb, tint, smoothstep(0.0, 0.80, light));
+        rgb = mix(rgb, flash, smoothstep(0.74, 1.12, light));
+    }
+    return vec4<f32>(mix(rgb, flash, burst), ink.a * reveal);
+}
+""",
+)
