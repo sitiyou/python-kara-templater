@@ -94,6 +94,8 @@ const revised = core.exportDraws(scene, faces);
 
 用 `entry: "write"` 逐字描线再填色，用 `exit: "unwrite"` 从末字开始收回。横排和竖排均可使用。用 `entryDuration` 和 `exitDuration` 设置时长，单位为秒。
 
+给横排扫色轨的退场设置 `exitTiming: {lag: 1, at: "complete", delay: 0, tailStep: 0.18}`，可在后一字填充扫完时触发当前字的退场。`exitDuration` 是每个字的秒数。见[扫后退场](../guides/effects.md#扫完一个字就让它退场)。
+
 在 `entry.cycle` 中逐项提供动作。例中四个滑动偏移按正文 em 计，依次应用到歌词单元及其注音。
 
 ```json

@@ -114,6 +114,8 @@ Ruby follows its body text by default. Use `enter_unit="character"` or
 `exit_unit="character"` to stagger ruby separately. The trace follows the contours
 stored in the font or lyric symbol, so its path depends on that outline.
 
+Use [PostSweep](effects.md#start-each-exit-on-a-sweep-crossing) to time each exit to the wipe. For example, `exit="unwrite", exit_timing=PostSweep(lag=1)` erases in sweep order and keeps one extra glyph visible.
+
 ## Timing decorations and particles
 
 Use `Track.particles` to add seeded stars or petals at note onsets. Choose `size` relative to the glyph and use `ParticlePreset.max_particles` to cap the count per line. See [particles and echoes](particles.md).

@@ -1088,8 +1088,140 @@ zh_details = "走字前沿扫过笔画时扬起哑光点彩砂雾尾迹，正文
 still = 1.85
 
 [[component]]
+id = "post-unwrite-now"
+group = "post"
+api = "exit='unwrite', exit_timing=PostSweep()"
+reference = "motion#postsweep"
+title = "Erase on completion"
+zh = "扫完即擦"
+details = "The fill fades as soon as the sweep finishes. The remaining outline erases in reverse."
+zh_details = "本字扫完就褪去填充，剩下的轮廓逆向擦除。"
+still = 1.6
+
+[[component]]
+id = "post-unwrite"
+group = "post"
+api = "exit='unwrite', exit_timing=PostSweep(lag=1)"
+reference = "motion#postsweep"
+title = "Erase one glyph later"
+zh = "留一字再擦"
+details = "Keep the previous glyph intact through the next note, then erase its outline."
+zh_details = "下一字扫完才开始擦除前一字。留意长音前的字停留了多久。"
+still = 1.52
+
+[[component]]
+id = "post-utopia"
+group = "post"
+api = "exit='utopia', exit_timing=PostSweep(lag=1)"
+reference = "motion#postsweep"
+title = "Utopia flip and drop"
+zh = "翻转飘落"
+details = "The glyph and its ruby turn edge-on as they drop to the left."
+zh_details = "正文与注音一起向左下方翻转，逐渐收窄、淡出。"
+still = 1.52
+
+[[component]]
+id = "post-fade"
+group = "post"
+api = "exit='fade', exit_timing=PostSweep(lag=1)"
+reference = "motion#postsweep"
+title = "Fade in place"
+zh = "原位淡出"
+details = "Fade each glyph without moving the line or its readings."
+zh_details = "让已唱的字在原位淡出，注音同步变淡。"
+still = 1.52
+
+[[component]]
+id = "post-rise"
+group = "post"
+api = "exit='rise', exit_timing=PostSweep(lag=1)"
+reference = "motion#postsweep"
+title = "Rise and fade"
+zh = "上浮淡出"
+details = "Lift the sung glyph a short distance as it fades."
+zh_details = "已唱的字带着注音向上轻飘，逐渐淡出。"
+still = 1.52
+
+[[component]]
+id = "post-spin-flip"
+group = "post"
+api = "exit='spin_flip', exit_timing=PostSweep(lag=1)"
+reference = "motion#postsweep"
+title = "Spin and flip"
+zh = "旋转翻转"
+details = "Flip each glyph around its centre while the next one stays upright."
+zh_details = "每个字绕自身中心翻转，正在唱的字保持直立。"
+still = 1.52
+
+[[component]]
+id = "post-char-drip"
+group = "post"
+api = "exit='char_drip', exit_timing=PostSweep(lag=1)"
+reference = "motion#postsweep"
+title = "Tilt away"
+zh = "逐字倾斜"
+details = "Shear each glyph vertically around its right edge."
+zh_details = "字形右边缘位置固定，左侧向下倾斜。"
+still = 1.52
+
+[[component]]
+id = "post-stretch-out"
+group = "post"
+api = "exit='stretch_out', exit_timing=PostSweep(lag=1)"
+reference = "motion#postsweep"
+title = "Stretch with echoes"
+zh = "拉伸残影"
+details = "Five fading contour bands follow the widening glyph."
+zh_details = "字形横向拉宽，五层轮廓残影随之淡出。"
+still = 1.52
+
+[[component]]
+id = "post-glow-out"
+group = "post"
+api = "exit='glow_out', exit_timing=PostSweep(lag=1)"
+reference = "motion#postsweep"
+title = "Glow and fade"
+zh = "辉光淡出"
+details = "Light spreads to either side of the departing glyph."
+zh_details = "辉光从退场字形的左右两侧向外展开。"
+still = 1.52
+
+[[component]]
+id = "post-dissolve-out"
+group = "post"
+api = "exit='dissolve_out', exit_timing=PostSweep(lag=1)"
+reference = "motion#postsweep"
+title = "Burst into particles"
+zh = "整字粒子消散"
+details = "The entire glyph breaks apart at once, including the last strokes to change colour."
+zh_details = "同一字的笔画同时散开，和逐点剥落的点彩消散对比。"
+still = 1.52
+
+[[component]]
+id = "post-petal"
+group = "post"
+api = "exit='petal', exit_timing=PostSweep(lag=1)"
+reference = "motion#postsweep"
+title = "Release petals"
+zh = "花瓣飘散"
+details = "Petals appear at the departing glyph and drift away."
+zh_details = "花瓣从正在退场的字上飘出，随风散开。"
+still = 1.52
+
+[[component]]
+id = "post-sparkle"
+group = "post"
+api = "exit='sparkle', exit_timing=PostSweep(lag=1)"
+reference = "motion#postsweep"
+title = "Sparkle on release"
+zh = "逐字星光"
+details = "A separate cluster of stars flashes at each departing glyph."
+zh_details = "每个字离开时，原位各自闪出一簇星光。"
+still = 1.52
+
+[[component]]
 id = "stipple-dissolve"
-group = "sweep"
+group = "post"
 api = "WipeHighlight(dissolve=StippleDissolve())"
 reference = "tracks#stippledissolve"
 title = "Dissolve swept ink into particles"

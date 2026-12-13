@@ -95,6 +95,8 @@ Use `layout.track.transitions` to schedule entrances and exits against each line
 
 Use `entry: "write"` and `exit: "unwrite"` to trace and fill each glyph on entry, then erase from the last glyph on exit. These two phases also support vertical lyrics. Set their lengths with `entryDuration` and `exitDuration` in seconds.
 
+On a horizontal wipe track, set `exitTiming: {lag: 1, at: "complete", delay: 0, tailStep: 0.18}` to trigger each exit when the next glyph finishes its fill sweep. Set `exitDuration` in seconds per glyph. See [post-sweep timing](../guides/effects.md#start-each-exit-on-a-sweep-crossing).
+
 Set `entry.cycle` to a list of operations. These four slide offsets use body ems and cycle across lyric units with their readings.
 
 ```json

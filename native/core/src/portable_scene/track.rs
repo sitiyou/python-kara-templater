@@ -9,6 +9,7 @@ pub(super) mod morph;
 pub(super) mod measurement;
 mod ornaments;
 mod paint;
+mod post_sweep;
 mod pulse;
 mod replacement;
 mod scanline;
@@ -547,7 +548,7 @@ impl Output {
                     index,
                     line.display,
                     phases,
-                    true,
+                    Some(&line.transitions.post),
                 )?);
                 line.particles.sort_by_key(|p| (p.slot, p.timed));
             }
@@ -858,7 +859,7 @@ impl Input {
             *start = start.min(first);
             *end = end.max(last);
         }
-        let plan = self
+        let mut plan = self
             .track
             .prepare(lyric_source, &body, &reading, paths, |id, layout, t| {
                 let [a, b] = wipe.map_or(t, |w| w.reserve(layout, t));
@@ -868,9 +869,10 @@ impl Input {
             })
             .map_err(Error::Message)?;
         let feathers = wipe.map_or(Ok([0.; 2]), |w| w.feathers(&plan))?;
+        self.output.wipe_bindings = local_wipes::Bindings::prepare(&plan, &self.output.wipes)?;
+        post_sweep::bind(&mut plan, wipe, &self.output.wipe_bindings)?;
         self.output.bindings = effects::Bindings::prepare(&plan, &self.output)?;
         self.output.channel_colors = paint::channel_colors(&plan, &self.output.channel_styles)?;
-        self.output.wipe_bindings = local_wipes::Bindings::prepare(&plan, &self.output.wipes)?;
         Ok(Prepared {
             id: None,
             layout_role: Default::default(),

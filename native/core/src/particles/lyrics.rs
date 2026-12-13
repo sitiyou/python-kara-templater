@@ -63,7 +63,7 @@ impl Preset {
         line: usize,
         display: [f64; 2],
         phases: schedule::Phases,
-        transitions: bool,
+        transition_clocks: Option<&[Option<[f64; 2]>]>,
     ) -> Result<Vec<Flight>, &'static str> {
         if self.size <= 0. || self.colors.as_ref().is_some_and(Vec::is_empty) {
             return Err("invalid lyric particle size or palette");
@@ -101,8 +101,10 @@ impl Preset {
             max_particles: self.max_particles,
         };
         let mut flights = Vec::new();
+        let transitions = transition_clocks.is_some();
+        let post = transition_clocks.unwrap_or_default();
         for schedule::Burst(i, kind, birth, duration, count, phase, offset) in
-            settings.schedule(&glyphs)?
+            settings.schedule(&glyphs, post)?
         {
             let entering = phase == "entry";
             let exiting = phase == "exit";
@@ -110,14 +112,15 @@ impl Preset {
                 continue;
             }
             let cell = &layout.body.cells[i];
-            let [x, y, w, h] = if kind == "sparkle" {
+            let line_burst = kind == "sparkle" && (!exiting || post.is_empty());
+            let [x, y, w, h] = if line_burst {
                 layout.body.bounds
             } else {
                 cell.bounds
             };
             let [cx, cy] = cell.local_center(style);
             let [sx, sy] = cell.scale(style);
-            let position = if kind == "sparkle" {
+            let position = if line_burst {
                 [x + w / 2., y + h / 2.]
             } else {
                 [cell.position[0] + cx * sx, cell.position[1] + cy * sy]
@@ -131,7 +134,7 @@ impl Preset {
             let mut add = |variant, plan| {
                 flights.push(Flight {
                     birth,
-                    slot: if kind == "sparkle" { usize::MAX } else { i },
+                    slot: if line_burst { usize::MAX } else { i },
                     timed: !transitions,
                     position,
                     color: colors.get(variant).copied(),

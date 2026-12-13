@@ -64,6 +64,9 @@ ShaderMotion(
 
 Lyric entrances and exits, with optional same-row morph duration in seconds.
 
+Set `exit_timing=PostSweep(lag=1)` to start each exit when the next glyph
+finishes its wipe. Then `exit_duration` is the duration per glyph in seconds.
+
 With the default `exit_unit="preset"`, horizontal body glyphs using `exit="utopia"`
 begin rotating and shrinking when their lyric unit finishes, even within a line.
 The same timing applies to `exit_by_line` overrides. Use `exit="fade"` to fade out
@@ -99,12 +102,35 @@ TransitionPreset(
     morph_style: Literal['path', 'stipple'] = 'path',
     morph_accent: Color | None = None,
     morph_particle_shape: kara_templater.VectorPath | None = None,
+    exit_timing: PostSweep | None = None,
 )
 ```
 
 ### Methods
 
 - `TransitionPreset.to_portable(self) -> 'dict[str, object]'` — Serialize to the native Rust transitions::preset::Preset wire format.
+
+## `PostSweep`
+
+Trigger an exit on the last fill sweep of each horizontal body glyph.
+
+Count lag in visible glyphs in sweep order. Pick the reference crossing's
+enter, center or complete time, then add delay in seconds. At the end of
+the line, space missing crossings by tail_step seconds. Shared readings
+leave with the last departing glyph of their unit.
+
+```python
+PostSweep(
+    lag: int = 0,
+    at: Literal['enter', 'center', 'complete'] = 'complete',
+    delay: float = 0.0,
+    tail_step: float = 0.18,
+)
+```
+
+### Methods
+
+- `PostSweep.to_portable(self) -> 'dict[str, object]'`
 
 ## `PhaseMotion`
 

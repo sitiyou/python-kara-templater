@@ -189,6 +189,11 @@ pub(crate) struct TrackLine {
 }
 impl TrackLine {
     pub(crate) fn underpaint(&self, cell: &source::PlacedCell) -> Option<f64> {
+        if self.schedule.post_sweep.is_some()
+            && matches!(self.schedule.phases.exit.0, "char_fade" | "spin_flip")
+        {
+            return self.transitions.post[cell.slot].map(|[start, _]| start);
+        }
         self.transitions.releases.get(cell.slot).copied()
     }
 }
@@ -646,7 +651,14 @@ impl Track {
             if let Some([a, b]) = schedule.required {
                 required = [required[0].min(a), required[1].max(b)];
             }
+            // Local fill wipes can finish after the original singing interval.
+            let post_end = if schedule.post_sweep.is_some() {
+                required[1] + schedule.exit
+            } else {
+                end
+            };
             if preserve {
+                required[1] = required[1].max(post_end);
                 required[0] = required[0].min((start - schedule.enter).max(0.));
                 required[1] = required[1].max(end + release + schedule.exit);
             }
@@ -661,7 +673,7 @@ impl Track {
                         i,
                         [preview, tail],
                         schedule.phases,
-                        false,
+                        None,
                     )
                 })
                 .transpose()?
@@ -669,6 +681,7 @@ impl Track {
             let mut requested_end = if self.transitions.is_some() {
                 tail.max(end + schedule.exit + if self.tail.is_none() { 0.2 } else { 0. })
                     .max(schedule.authored[1])
+                    .max(post_end)
             } else {
                 tail.max(end + release)
             };
@@ -775,14 +788,19 @@ impl Track {
                     e.cue_plan.preview_from(display[0]);
                     let Region(x, y, width, height) = placement.region;
                     TrackLine {
-                        transitions: schedule.playback(
-                            &e.measured,
-                            [&layout.style, &ruby_style],
-                            h,
-                            e.timing,
-                            display,
-                            placement.row.unwrap_or(0),
-                        ),
+                        // Post-sweep clocks need the independent wipe bindings from the full track.
+                        transitions: if schedule.post_sweep.is_some() {
+                            PlaybackSet::default()
+                        } else {
+                            schedule.playback(
+                                &e.measured,
+                                [&layout.style, &ruby_style],
+                                h,
+                                e.timing,
+                                display,
+                                placement.row.unwrap_or(0),
+                            )
+                        },
                         particles,
                         schedule,
                         occupancy: window,

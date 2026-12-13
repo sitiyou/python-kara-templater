@@ -137,7 +137,11 @@ pub(crate) struct Burst<'a>(
 // None is a nontext target. Some(false) keeps entrance/exit bursts for a blank glyph.
 pub(crate) type Glyph = (Option<bool>, f64, Vec<[f64; 2]>);
 impl Settings {
-    pub fn schedule<'a>(&'a self, glyphs: &[Glyph]) -> Result<Vec<Burst<'a>>> {
+    pub fn schedule<'a>(
+        &'a self,
+        glyphs: &[Glyph],
+        post: &[Option<[f64; 2]>],
+    ) -> Result<Vec<Burst<'a>>> {
         let [start, stop] = self.display;
         if stop < start
             || self.max_particles == 0
@@ -168,21 +172,27 @@ impl Settings {
         for (i, (visible, delay, notes)) in glyphs.iter().enumerate() {
             let Some(visible) = visible else { continue };
             for (enter, (kind, total)) in [(true, &self.entry), (false, &self.exit)] {
+                let per_glyph = !enter && !post.is_empty();
                 if *total <= 0.
                     || !TRANSITIONS.contains(&kind.as_str())
-                    || kind == "sparkle" && i != 0
+                    || kind == "sparkle" && i != 0 && !per_glyph
                 {
                     continue;
                 }
-                let [birth, duration] = transition(
-                    kind,
-                    *total,
-                    enter,
-                    self.display,
-                    last,
-                    self.stagger,
-                    [i, glyphs.len()],
-                );
+                let [birth, duration] = if per_glyph {
+                    let Some(clock) = post[i] else { continue };
+                    clock
+                } else {
+                    transition(
+                        kind,
+                        *total,
+                        enter,
+                        self.display,
+                        last,
+                        self.stagger,
+                        [i, glyphs.len()],
+                    )
+                };
                 let count = match kind.as_str() {
                     "sparkle" => 14,
                     "assemble_in" | "dissolve_out" => 7,

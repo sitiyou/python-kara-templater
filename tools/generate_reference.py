@@ -104,6 +104,7 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
             "Keyframe",
             "ShaderMotion",
             "TransitionPreset",
+            "PostSweep",
             "PhaseMotion",
             "Slide",
             "four_way_in",

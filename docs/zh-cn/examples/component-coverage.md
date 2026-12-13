@@ -1,6 +1,6 @@
 # 组件预览与画廊搭配
 
-打开组件预览查看单项效果，从画廊里可运行的组合出发定制自己的卡拉 OK 模板。下表列出全部 11 类组件的设置入口与 API 参考。
+打开组件预览查看单项效果，从画廊里可运行的组合出发定制自己的卡拉 OK 模板。下表列出全部 12 类组件的设置入口与 API 参考。
 
 ## 对比单个组件
 
@@ -98,6 +98,23 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 渐变扫描线 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |
 | 走字前沿染色 | [`WipeHighlight.front_color`](../../reference/tracks.md#wipehighlight) |
 | 走字前沿点彩尾迹 | [`WipeHighlight(wake=StippleWake())`](../../reference/tracks.md#stipplewake) |
+
+## 扫后效果
+
+| 卡片 | 设置或类型 |
+| --- | --- |
+| 扫完即擦 | [`exit="unwrite", exit_timing=PostSweep()`](../../reference/motion.md#postsweep) |
+| 留一字再擦 | [`exit="unwrite", exit_timing=PostSweep(lag=1)`](../../reference/motion.md#postsweep) |
+| 翻转飘落 | [`exit="utopia", exit_timing=PostSweep(lag=1)`](../../reference/motion.md#postsweep) |
+| 原位淡出 | [`exit="fade", exit_timing=PostSweep(lag=1)`](../../reference/motion.md#postsweep) |
+| 上浮淡出 | [`exit="rise", exit_timing=PostSweep(lag=1)`](../../reference/motion.md#postsweep) |
+| 旋转翻转 | [`exit="spin_flip", exit_timing=PostSweep(lag=1)`](../../reference/motion.md#postsweep) |
+| 逐字倾斜 | [`exit="char_drip", exit_timing=PostSweep(lag=1)`](../../reference/motion.md#postsweep) |
+| 拉伸残影 | [`exit="stretch_out", exit_timing=PostSweep(lag=1)`](../../reference/motion.md#postsweep) |
+| 辉光淡出 | [`exit="glow_out", exit_timing=PostSweep(lag=1)`](../../reference/motion.md#postsweep) |
+| 整字粒子消散 | [`exit="dissolve_out", exit_timing=PostSweep(lag=1)`](../../reference/motion.md#postsweep) |
+| 花瓣飘散 | [`exit="petal", exit_timing=PostSweep(lag=1)`](../../reference/motion.md#postsweep) |
+| 逐字星光 | [`exit="sparkle", exit_timing=PostSweep(lag=1)`](../../reference/motion.md#postsweep) |
 | 扫后字形点彩消散 | [`WipeHighlight(dissolve=StippleDissolve())`](../../reference/tracks.md#stippledissolve) |
 
 ## 粒子与残影

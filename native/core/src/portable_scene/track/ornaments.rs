@@ -92,14 +92,21 @@ pub(super) fn row(
             if cell.text.trim_matches(crate::ass::whitespace).is_empty() {
                 break;
             }
-            let [start, duration] = kind.clock(
-                line.display,
-                enter,
-                total,
-                phases.stagger,
-                index,
-                cells.len(),
-            );
+            let [start, duration] = if !enter && line.schedule.post_sweep.is_some() {
+                let Some(clock) = line.transitions.post[cell.slot] else {
+                    continue;
+                };
+                clock
+            } else {
+                kind.clock(
+                    line.display,
+                    enter,
+                    total,
+                    phases.stagger,
+                    index,
+                    cells.len(),
+                )
+            };
             let display = [
                 start.max(line.display[0]),
                 (start + duration).min(line.display[1]),

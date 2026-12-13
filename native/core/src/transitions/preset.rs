@@ -87,6 +87,7 @@ pub(crate) struct Preset {
     entry_duration: f64,
     #[serde(default = "seconds")]
     exit_duration: f64,
+    exit_timing: Option<PostSweep>,
     #[serde(default = "stagger")]
     stagger: f64,
     #[serde(default)]
@@ -106,6 +107,34 @@ enum Unit {
     Character,
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum CrossingPoint {
+    Enter,
+    Center,
+    Complete,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PostSweep {
+    pub lag: usize,
+    pub at: CrossingPoint,
+    pub delay: f64,
+    pub tail_step: f64,
+}
+
+impl PostSweep {
+    pub fn tail_offset(self, ordinal: usize) -> f64 {
+        let fraction = match self.at {
+            CrossingPoint::Enter => 0.,
+            CrossingPoint::Center => 0.5,
+            CrossingPoint::Complete => 1.,
+        };
+        (ordinal as f64 + fraction) * self.tail_step
+    }
+}
+
 pub(crate) struct Playback {
     pub effect: &'static str,
     pub start: f64,
@@ -119,6 +148,8 @@ pub(crate) struct Playback {
 pub(crate) struct PlaybackSet {
     pub line: Vec<Playback>,
     pub releases: Vec<f64>,
+    // Fitted [start, duration] per body and reading slot. Empty for a row-timed exit.
+    pub post: Vec<Option<[f64; 2]>>,
     pub scale_border: bool,
     pub pulse_resume: Option<f64>,
     pub pulse_end: Option<f64>,
@@ -163,6 +194,7 @@ pub(crate) struct Schedule {
     underpaint: Option<super::ornament::Underpaint>,
     writing_individual: [bool; 2],
     pub phases: Phases,
+    pub post_sweep: Option<PostSweep>,
 }
 impl Preset {
     pub fn has_particles(&self) -> bool {
@@ -250,6 +282,20 @@ impl Preset {
             kind(if edges[0] { phases[0].name() } else { "none" }, true)?,
             kind(if edges[1] { phases[1].name() } else { "none" }, false)?,
         ];
+        let post_sweep = self.exit_timing.filter(|_| edges[1]);
+        if let Some(post) = post_sweep {
+            if vertical || self.exit_unit == Unit::Character {
+                return Err("PostSweep requires horizontal lyrics and exit_unit=preset");
+            }
+            if matches!(exit, "none" | "scatter_out" | "converge_out") {
+                return Err("PostSweep requires a named per-glyph exit");
+            }
+            if self.exit_duration <= 0. || post.delay < 0. || post.tail_step < 0. {
+                return Err(
+                    "PostSweep needs a positive exit duration and nonnegative delay and tail step",
+                );
+            }
+        }
         let mut patterns = [None, None];
         let [mut entrance, mut departure, release] = durations(&Clock {
             entry: entry.into(),
@@ -259,6 +305,9 @@ impl Preset {
             zoom,
             timing: Some(timing),
         })?;
+        if post_sweep.is_some() {
+            departure = self.exit_duration;
+        }
         for (side, seconds) in [&mut entrance, &mut departure].into_iter().enumerate() {
             if edges[side] {
                 patterns[side] = phases[side].pattern(layout.em)?;
@@ -275,16 +324,31 @@ impl Preset {
             .into_iter()
             .enumerate()
         {
-            if *kind == "fade" && *unit == Unit::Preset {
+            if *kind == "fade" && *unit == Unit::Preset && (side == 0 || post_sweep.is_none()) {
                 patterns[side] = Some(Pattern::fade());
                 *kind = "none";
             }
         }
+        let tail = post_sweep.map_or(departure, |post| {
+            let count = layout.body.cells.iter().filter(|c| c.has_ink()).count();
+            let extra = post
+                .lag
+                .min(count)
+                .checked_sub(1)
+                .map_or(0., |i| post.tail_offset(i));
+            departure + post.delay + extra
+        });
+        if !tail.is_finite() {
+            return Err("invalid post-sweep exit window");
+        }
         let authored = [
             display[0].min((timing[0] - entrance).max(0.)),
-            display[1].max(timing[1] + release + departure),
+            display[1].max(timing[1] + release + tail),
         ];
-        let departures = exit == "utopia" && self.exit_unit == Unit::Preset && departure > 0.;
+        let departures = post_sweep.is_none()
+            && exit == "utopia"
+            && self.exit_unit == Unit::Preset
+            && departure > 0.;
         let mut glyphs = Vec::new();
         let mut hosts = vec![None; layout.clocks.len()];
         for cell in &layout.body.cells {
@@ -316,14 +380,19 @@ impl Preset {
                     .map(|_| (true, host, Some(row.unit), None, false)),
             );
         }
+        let row_exit = if post_sweep.is_some() { "none" } else { exit };
         let underpaint = super::ornament::Underpaint::new(
-            (exit, departure),
+            (row_exit, departure),
             self.exit_unit == Unit::Character,
             glyphs.iter().map(|g| (g.0, g.1)),
         )?;
         let rules = Request {
             entry: (entry.into(), entrance, self.entry_unit == Unit::Character),
-            exit: (exit.into(), departure, self.exit_unit == Unit::Character),
+            exit: (
+                row_exit.into(),
+                departure,
+                self.exit_unit == Unit::Character,
+            ),
             first: timing[0],
             display: authored,
             stagger: self.stagger,
@@ -339,7 +408,10 @@ impl Preset {
             } else {
                 0.
             },
-            exit: if patterns[1].is_some() || exit == "unwrite" {
+            post_sweep,
+            exit: if post_sweep.is_some() {
+                tail
+            } else if patterns[1].is_some() || exit == "unwrite" {
                 departure
             } else {
                 0.
@@ -392,11 +464,39 @@ impl Schedule {
         }
     }
 
+    pub fn bind_post_exits(&mut self, starts: Vec<Option<f64>>, body_len: usize) {
+        let (kind, duration) = self.phases.exit;
+        for (slot, start) in starts.into_iter().enumerate() {
+            if let Some(at) = start {
+                self.rules.push((
+                    Binding(
+                        slot as i64,
+                        false,
+                        false,
+                        Anchor::Time(at),
+                        duration,
+                        0.,
+                        None,
+                        false,
+                        slot >= body_len,
+                        Some("display"),
+                    ),
+                    kind,
+                ));
+            }
+        }
+    }
+
     pub fn fitted_phases(&self, timing: [f64; 2], display: [f64; 2]) -> Phases {
+        self.scaled_phases(self.fit(timing, display))
+    }
+
+    fn scaled_phases(&self, [enter, exit]: [f64; 2]) -> Phases {
         let mut phases = self.phases;
-        let [enter, exit] = self.fit(timing, display);
         phases.entry.1 *= enter;
-        phases.exit.1 *= exit;
+        if self.post_sweep.is_none() {
+            phases.exit.1 *= exit;
+        }
         phases
     }
 
@@ -425,7 +525,10 @@ impl Schedule {
         display: [f64; 2],
         row: usize,
     ) -> PlaybackSet {
-        if self.rules.is_empty() && self.patterns.iter().all(Option::is_none) {
+        if self.post_sweep.is_none()
+            && self.rules.is_empty()
+            && self.patterns.iter().all(Option::is_none)
+        {
             return PlaybackSet::default();
         }
         let mut cells: Vec<(&PlacedCell, &Style, Option<f64>)> =
@@ -459,9 +562,17 @@ impl Schedule {
         }
         let [enter, exit] = self.fit(timing, display);
         let adaptive = self.fit_policy.adaptive();
-        let entry_phase = (self.phases.entry.0, self.phases.entry.1 * enter);
-        let exit_phase = (self.phases.exit.0, self.phases.exit.1 * exit);
+        let Phases {
+            entry: entry_phase,
+            exit: exit_phase,
+            ..
+        } = self.scaled_phases([enter, exit]);
         let mut out = PlaybackSet {
+            post: if self.post_sweep.is_some() {
+                vec![None; cells.len()]
+            } else {
+                Vec::new()
+            },
             scale_border: super::ornament::scales_border(entry_phase, exit_phase),
             releases: self
                 .underpaint
@@ -507,6 +618,12 @@ impl Schedule {
             };
             let [start, duration] = fitted.absolute(display);
             let target = usize::try_from(*target).ok();
+            if let Some(slot) = target.filter(|_| !entering && self.post_sweep.is_some()) {
+                out.post[slot] = Some([start, duration]);
+                if *kind == "unwrite" {
+                    continue;
+                }
+            }
             let body_len = layout.body.cells.len();
             let (em, ordinal, count) = host.or(target).map_or((layout.em, 0, 1), |i| {
                 let (ordinal, count) = if i < body_len {

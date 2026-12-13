@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     from .motion import Keyframe as Keyframe
     from .motion import Motion as Motion
     from .motion import PhaseMotion as PhaseMotion
+    from .motion import PostSweep as PostSweep
     from .motion import ShaderMotion as ShaderMotion
     from .motion import Slide as Slide
     from .motion import TransitionKind as TransitionKind
@@ -199,6 +200,7 @@ _EXPORTS = {
     "TextDraw": "scene",
     "Track": "track",
     "PhaseMotion": "motion",
+    "PostSweep": "motion",
     "Slide": "motion",
     "four_way_in": "motion",
     "TransitionKind": "motion",

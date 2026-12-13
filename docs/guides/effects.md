@@ -195,6 +195,36 @@ Run `python -m examples.timed_dissolve` to export both versions. In `build/timed
 
 The row handoff stays fixed. A bound motion, material or dissolve with an explicit end keeps its target on screen through that time. Other glyphs follow their own schedules. The author controls overlap. Use `TransitionPreset(exit="none")` when the binding handles the exit. A separate whole-line fade can hide the glyph early. Group and export windows still clip the result.
 
+## Start each exit on a sweep crossing
+
+Use `PostSweep()` to start each exit as the fill finishes sweeping that glyph. This example keeps one more glyph visible. In “夜空に”, 夜 starts to erase when 空 finishes its wipe. The contour takes 0.6 seconds to disappear.
+
+```python
+from kara_templater import Color, PostSweep, Track, TransitionPreset, WipeHighlight
+
+track = Track(
+    lyrics,
+    highlight=WipeHighlight(color=Color.hex("#ffcf83")),
+    transitions=TransitionPreset(
+        exit="unwrite", exit_timing=PostSweep(lag=1), exit_duration=0.6,
+    ),
+)
+```
+
+| Start the exit | Setting |
+| --- | --- |
+| 120 ms after this glyph finishes | `PostSweep(delay=0.12)` |
+| At the centre of the next glyph | `PostSweep(lag=1, at="center")` |
+| When the third glyph starts, erase the first | `PostSweep(lag=2, at="enter", tail_step=0.2)` |
+
+`lag` counts visible body glyphs in sweep order, skipping spaces. Only the last pass counts for repeated notes. Independent fill wipes use their own front. When wipes overlap, a lagged exit waits at least until its own glyph finishes. Shared ruby follows the last departing glyph of its unit.
+
+For missing crossings at the end, take the later of the line release and the last fill completion. Give each remaining glyph a successive interval of `tail_step` seconds (default 0.18). Pick its start, middle or end with `at="enter"`, `"center"` or `"complete"` (default), then add `delay`. In the last example the final pair leave at release and 0.2 seconds later.
+
+`exit_duration` sets the length per glyph, including for `utopia`. The sweep supplies the spacing. By default a tight row handoff shortens exits that would overrun it. Try `fade`, `rise`, `spin_flip`, `stretch_out`, `glow_out` or `petal` on the same clock. See [post-sweep effects](../examples/component-coverage.md#post-sweep-effects).
+
+Use a horizontal `WipeHighlight` track with the default `exit_unit="preset"`. The row effects `scatter_out`, `converge_out` and custom `PhaseMotion` do not support this clock. For a continuous peel across each stroke, use [StippleDissolve](#emit-particles-from-a-wipe-or-a-silhouette).
+
 ## Layout and transitions
 
 Use `ruby_font`, `ruby_size`, `ruby_border`, `ruby_bold`, and `ruby_italic`

@@ -112,6 +112,8 @@ Python 的 `Track` 省略 `transitions` 时会在显示边界直接切换。传�
 用 `enter_unit="character"` 或 `exit_unit="character"` 可以让注音独立错峰。
 描线的顺序由当前字体或歌词符号的轮廓决定。
 
+用 [PostSweep](effects.md#扫完一个字就让它退场) 让每个字跟随扫色退场。例如 `exit="unwrite", exit_timing=PostSweep(lag=1)` 会按走字顺序逐字擦除，并多保留一个字。
+
 ## 计时装饰与粒子
 
 使用 `Track.particles` 在起音处添加星光或花瓣。按字形大小设置 `size`，用 `ParticlePreset.max_particles` 限制每行粒子数。[粒子与残影](particles.md)

@@ -125,6 +125,11 @@ pub(crate) struct PlacedCell {
     pub(crate) em: f64,
 }
 impl PlacedCell {
+    pub(crate) fn has_ink(&self) -> bool {
+        self.guide.is_some()
+            || (self.ink.is_some() && !self.text.trim_matches(crate::ass::whitespace).is_empty())
+    }
+
     pub(crate) fn glyph_local_center(&self, style: &Style) -> [f64; 2] {
         let [x, y, w, h] = self.bounds;
         let dx = x + w / 2. - self.position[0];

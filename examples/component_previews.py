@@ -37,6 +37,7 @@ from kara_templater import (
     ParticlePreset,
     PathDraw,
     PathMorph,
+    PostSweep,
     Rect,
     ScalePulse,
     Scanline,
@@ -1757,6 +1758,24 @@ def build(effect: str) -> Scene:
                 ),
             )
         )
+    if effect.startswith("post-"):
+        name = effect.removeprefix("post-")
+        immediate = name == "unwrite-now"
+        kind = cast(TransitionKind, "unwrite" if immediate else name.replace("-", "_"))
+        line = sample_line(
+            ("夜|よ", .38), ("空|ぞら", .21), ("に", .17), ("響|ひび", .80),
+            ("く", .18), ("光|ひかり", .34), ("の", .23), ("中|なか", .62),
+            start=.55,
+        )
+        scene.start, scene.end = .45, line.end + (.60 if immediate else .78)
+        return scene.add(replace(
+            sample_track(line), size=54, ruby_size=21, bold=True, tail=0,
+            highlight=WipeHighlight(color=GOLD, feather=3),
+            transitions=TransitionPreset(
+                enter="none", exit=kind, exit_duration=.60,
+                exit_timing=PostSweep(lag=0 if immediate else 1),
+            ),
+        ))
     if effect == "entry-radial-flare":
         scene.start, scene.end = 0.15, 1.85
         ink = Color.hex("#4b210a")

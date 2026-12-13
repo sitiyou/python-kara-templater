@@ -188,6 +188,36 @@ binding = GlyphBinding(
 
 交接时刻保持不变。绑定的动作、材质或消散有明确结束时刻时，目标字形会保留到那个时刻，其他字形各按自己的时间绘制。重叠多久由你决定。用绑定接管退场时，建议设置 `TransitionPreset(exit="none")`，避免整行淡出提前隐藏字形。组和导出窗口仍会裁剪画面。
 
+## 扫完一个字就让它退场
+
+用 `PostSweep()` 在填充扫完每个字时启动退场。下例多留一个字。唱到「夜空に」时，等「空」扫完，「夜」才开始沿轮廓擦除，整个动作持续 0.6 秒。
+
+```python
+from kara_templater import Color, PostSweep, Track, TransitionPreset, WipeHighlight
+
+track = Track(
+    lyrics,
+    highlight=WipeHighlight(color=Color.hex("#ffcf83")),
+    transitions=TransitionPreset(
+        exit="unwrite", exit_timing=PostSweep(lag=1), exit_duration=0.6,
+    ),
+)
+```
+
+| 触发时机 | 设置 |
+| --- | --- |
+| 本字扫完再等 120 毫秒 | `PostSweep(delay=0.12)` |
+| 扫到后一字中心 | `PostSweep(lag=1, at="center")` |
+| 开始扫第三字时让第一字退场 | `PostSweep(lag=2, at="enter", tail_step=0.2)` |
+
+`lag` 按扫色先后统计可见正文字形，跳过空白。重扫只计最后一轮，独立填充扫色也按实际前沿计时。多个扫色区间重叠时，等待后续字的动作最早在本字扫完时开始。共享注音跟随所属正文中最晚退场的字。
+
+句尾缺少后续字时，从整句收音和最后一次填充扫完两者中较晚的时刻开始，按 `tail_step` 秒为每个末字留一段时间，默认 0.18 秒。`at="enter"`、`"center"`、`"complete"`（默认）分别取这段时间的起点、中点和终点，再加 `delay`。上表最后一例中，末两字分别在收音时和 0.2 秒后开始退场。
+
+`exit_duration` 控制每个字的动作时长，包括 `utopia`。字与字之间的间隔由走字决定。同行交接空间不足时，默认会缩短越过交接点的动作。换成 `fade`、`rise`、`spin_flip`、`stretch_out`、`glow_out` 或 `petal` 可以保留同一节奏。见[扫后效果](../examples/component-coverage.md#扫后效果)。
+
+使用横排 `WipeHighlight` 和默认的 `exit_unit="preset"`。整行的 `scatter_out`、`converge_out` 和自定义 `PhaseMotion` 不支持此计时。需要按笔画逐点剥落时，用 [StippleDissolve](#让粒子从走字前沿或轮廓中出现)。
+
 ## 排版与入退场
 
 用 `ruby_font`、`ruby_size`、`ruby_border`、`ruby_bold` 和

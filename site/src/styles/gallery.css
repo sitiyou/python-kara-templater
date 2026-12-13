@@ -381,13 +381,9 @@ kara-gallery {
   margin-block: 2rem;
 }
 
-.sl-markdown-content .component-section > h2,
+.sl-markdown-content .component-section-head > h2,
 .component-grid article {
   scroll-margin-top: calc(var(--component-toolbar-height, 4rem) + 0.5rem);
-}
-
-.sl-markdown-content .component-section > h2 {
-  margin-bottom: 0.95rem;
 }
 
 .component-grid .gallery-caption {

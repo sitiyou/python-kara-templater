@@ -138,7 +138,7 @@ pub(super) struct Crossing {
     range: [usize; 2],
     round: usize,
     window: [f64; 2],
-    times: [f64; 3],
+    pub(super) times: [f64; 3],
 }
 
 fn round_size(parts: &[[f64; 4]], repeated: bool) -> usize {

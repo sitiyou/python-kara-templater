@@ -17,11 +17,6 @@ enum Geometry<'a> {
 
 type Outlines<'a> = HashMap<Geometry<'a>, Ink>;
 
-fn has_ink(cell: &PlacedCell) -> bool {
-    cell.guide.is_some()
-        || (cell.ink.is_some() && !cell.text.trim_matches(crate::ass::whitespace).is_empty())
-}
-
 fn phase(
     display: [f64; 2],
     total: f64,
@@ -62,13 +57,13 @@ impl Writing {
             }
             let stagger = line.schedule.phases.stagger;
             let layout = &line.layout;
-            let body_cells = || layout.body.cells.iter().filter(|c| has_ink(c));
+            let body_cells = || layout.body.cells.iter().filter(|c| c.has_ink());
             let ruby_cells = || {
                 layout.readings.iter().flat_map(|r| {
                     r.row
                         .cells
                         .iter()
-                        .filter(|c| has_ink(c))
+                        .filter(|c| c.has_ink())
                         .map(|cell| (r.unit, cell))
                 })
             };
@@ -94,6 +89,16 @@ impl Writing {
                         .into_iter()
                         .enumerate()
                         .filter_map(|(side, (total, individual))| {
+                            if total == 0. {
+                                return None;
+                            }
+                            if side == 1 && line.schedule.post_sweep.is_some() {
+                                let [start, duration] = line.transitions.post[cell.slot]?;
+                                return Some(Phase {
+                                    window: [start, start + duration],
+                                    entering: false,
+                                });
+                            }
                             if reading && (individual || host.is_none()) {
                                 phase(line.display, total, stagger, index, counts[1], side == 0)
                             } else {

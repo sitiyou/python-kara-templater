@@ -44,6 +44,24 @@ const {category} = Astro.props;
 	[data-icon="exit"] { --ink: #ff9e92; }
 	[data-icon="highlight"] { --ink: #ffe08c; }
 	[data-icon="sweep"] { --ink: #76e6ff; }
+	[data-icon="post"] { --ink: #81dfd1; }
+	[data-icon="post"] i {
+		width: 0.62rem;
+		height: 1.35rem;
+		border: 2px solid currentColor;
+		border-radius: 0.15rem;
+	}
+	[data-icon="post"] i:first-child {
+		transform: translate(-0.92rem, 0.32rem) rotate(-35deg) scale(0.53);
+		opacity: 0.45;
+	}
+	[data-icon="post"] i:nth-child(2) {
+		transform: translateY(0.12rem) rotate(-12deg) scale(0.83);
+	}
+	[data-icon="post"] i:last-child {
+		transform: translateX(0.92rem);
+		background: currentColor;
+	}
 	[data-icon="motion"] { --ink: #c7b3ff; }
 	[data-icon="decoration"] { --ink: #ffc392; }
 	[data-icon="cues"] { --ink: #d2e890; }
@@ -239,6 +257,7 @@ const {category} = Astro.props;
 	:global(:root[data-theme="light"]) [data-icon="entry"] { --ink: #0f8a58; }
 	:global(:root[data-theme="light"]) [data-icon="exit"] { --ink: #c94136; }
 	:global(:root[data-theme="light"]) [data-icon="highlight"] { --ink: #a86400; }
+	:global(:root[data-theme="light"]) [data-icon="post"] { --ink: #06766b; }
 	:global(:root[data-theme="light"]) [data-icon="sweep"] { --ink: #0274a6; }
 	:global(:root[data-theme="light"]) [data-icon="motion"] { --ink: #6b47c9; }
 	:global(:root[data-theme="light"]) [data-icon="decoration"] { --ink: #bd5a14; }

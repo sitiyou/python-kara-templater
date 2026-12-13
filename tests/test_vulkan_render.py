@@ -38,6 +38,7 @@ from kara_templater import (
     PaintInput,
     PathDraw,
     PathMorph,
+    PostSweep,
     Rect,
     ScalePulse,
     Scanline,
@@ -1619,3 +1620,72 @@ def test_bound_exits_survive_handoff_and_dust_uses_pose_at_release(tmp_path: Pat
     assert len(particles) > 50
     assert abs(sum(particles) / len(particles) - sum(released) / len(released)) < 6
     assert all(310 < x < 330 for x in columns(frames[28]))
+
+
+@pytest.mark.parametrize("kind", ["unwrite", "fade"])
+def test_post_sweep_uses_last_reverse_crossing_and_shared_ruby(tmp_path: Path, kind):
+    line = LyricSource("pair", .1, 2., "HH", (
+        LyricUnit(0, 2, (LyricSegment(.1, .6, "XX"), LyricSegment(1., 2., "XX")), repeat=True),
+    ))
+    track = Track(
+        (line,), font="DejaVu Sans", rows=1, size=86, ruby_size=30,
+        anchor="center", preview=0, tail=.6, border=0, ruby_border=0,
+        highlight=WipeHighlight(Color(255, 255, 255), reverse=True, pacing="notes"),
+        transitions=TransitionPreset(
+            enter="none", exit=kind, exit_duration=.25, exit_timing=PostSweep(delay=.08),
+        ),
+    )
+    scene = Scene(width=W, height=H, fps=24, end=2.6).add(track)
+    cells = scene.measure(track, {"pair": LyricSpan()}, sweep="fill")["pair"]
+    assert len(cells.body[1].sweeps) == 2
+    assert cells.body[1].sweeps[-1].complete == pytest.approx(1.5, abs=.02)
+    hook = tmp_path / "post.hook"
+    scene.export(hook)
+    frames = _render_frames(hook, count=60)
+
+    def visible(index):
+        result = []
+        for cell in (*cells.body, *cells.ruby):
+            assert cell.ink
+            x, y, w, h = cell.ink.to_list()
+            result.append(any(
+                frames[index][3 * (yy * W + xx)] > 80
+                for yy in range(round(y), round(y + h))
+                for xx in range(round(x), round(x + w))
+            ))
+        return result
+
+    assert cells.ruby
+    assert all(visible(20))  # Rest between two sweeps
+    assert all(visible(37))  # Inside the delay
+    assert visible(46) == [True, False] + [True] * len(cells.ruby)
+    assert not any(visible(58))
+
+
+def test_post_sweep_lag_skips_spaces_and_staggers_tail(tmp_path: Path):
+    line = LyricSource("test", .2, 1.7, "H HHH", (
+        LyricUnit(0, 2, (LyricSegment(.2, .4),)),
+        LyricUnit(2, 3, (LyricSegment(.4, .7),)),
+        LyricUnit(3, 4, (LyricSegment(.7, 1.2),)),
+        LyricUnit(4, 5, (LyricSegment(1.2, 1.7),)),
+    ))
+    track = Track(
+        (line,), font="DejaVu Sans", rows=1, size=80, anchor="center", tail=0,
+        highlight=WipeHighlight(Color(255, 255, 255)), border=0,
+        transitions=TransitionPreset(
+            enter="none", exit="fade", exit_duration=.15,
+            exit_timing=PostSweep(lag=2, at="enter", delay=.05, tail_step=.3),
+        ),
+    )
+    scene = Scene(width=W, height=H, fps=24, end=2.4).add(track)
+    cells = scene.measure(track, {"line": LyricSpan()})["line"].body
+    hook = tmp_path / "lag.hook"
+    scene.export(hook)
+    frames = _render_frames(hook, count=56)
+    # Check each glyph's centre stroke before and after its own fade.
+    points = [cell.ink.center for cell in cells if cell.ink]
+    assert len(points) == 4
+    for point, start in zip(points, (.75, 1.25, 1.75, 2.05), strict=True):
+        offset = 3 * (round(point.y) * W + round(point.x))
+        assert frames[round((start - .04) * 24)][offset] > 180
+        assert frames[round((start + .2) * 24)][offset] < 40

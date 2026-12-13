@@ -20,6 +20,7 @@ from kara_templater import (
     LyricWipe,
     MaterialClip,
     Motion,
+    PostSweep,
     Scene,
     ShaderPaint,
     SweepBinding,
@@ -660,3 +661,50 @@ def test_handoff_example_delays_last_pair_without_reserving_the_row():
     assert [row[3] for row in pair] == pytest.approx([3.4, 3.7])
     assert [row[5] for row in pair] == pytest.approx([0.3, 0.3])
     assert compile_hook(wire)
+
+
+def test_post_sweep_portable_and_invalid_clocks():
+    assert "exitTiming" not in TransitionPreset().to_portable()
+    post = PostSweep(lag=2, at="enter", delay=.04, tail_step=.15)
+    preset = TransitionPreset(exit="unwrite", exit_duration=.43, exit_timing=post)
+    assert preset.to_portable()["exitTiming"] == {
+        "lag": 2, "at": "enter", "delay": .04, "tailStep": .15,
+    }
+    with pytest.raises(ValueError, match="lag"):
+        PostSweep(lag=-1)
+    with pytest.raises(ValueError, match="delay"):
+        PostSweep(delay=float("nan"))
+    with pytest.raises(ValueError, match="tail_step"):
+        PostSweep(tail_step=-.1)
+    track = Track((word(),), font="DejaVu Sans", transitions=preset)
+    with pytest.raises(ValueError, match="WipeHighlight"):
+        Scene().add(track).layout()
+    track = replace(track, highlight=WipeHighlight(Color.hex("f90")))
+    for invalid in (
+        replace(track, vertical=True),
+        replace(track, transitions=replace(preset, exit="converge_out")),
+        replace(track, transitions=replace(preset, exit_unit="character")),
+        replace(track, transitions=replace(preset, exit_duration=0)),
+    ):
+        with pytest.raises(ValueError, match="PostSweep"):
+            Scene().add(invalid).layout()
+
+
+def test_post_sweep_independent_fill_and_tail_reserve():
+    span = LyricSpan("word")
+    track = Track(
+        (word(),), font="DejaVu Sans", tail=0,
+        highlight=WipeHighlight(Color.hex("f90"), edge_duration=0),
+        wipes=(LyricWipe(span, 6., 7., Color.hex("ccc")),),
+        transitions=TransitionPreset(
+            exit="utopia", exit_timing=PostSweep(lag=2, at="enter", delay=.05, tail_step=.2),
+            exit_duration=.42,
+        ),
+    )
+    scene = Scene(end=8).add(track)
+    hit = scene.measure(track, {"all": span}, sweep="fill")["all"]
+    assert hit.display.end == pytest.approx(7 + .2 + .05 + .42)
+    assert hit.body[-1].sweeps[-1].complete == pytest.approx(7)
+    with scene.prepare() as prepared:
+        assert prepared.export_hook() == compile_hook(scene.to_portable())
+        assert prepared.export_hook(start=6.8, end=7.8)

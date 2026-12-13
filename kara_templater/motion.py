@@ -237,8 +237,39 @@ def four_way_in() -> PhaseMotion:
 
 
 @dataclass(frozen=True, slots=True)
+class PostSweep:
+    """Trigger an exit on the last fill sweep of each horizontal body glyph.
+
+    Count lag in visible glyphs in sweep order. Pick the reference crossing's
+    enter, center or complete time, then add delay in seconds. At the end of
+    the line, space missing crossings by tail_step seconds. Shared readings
+    leave with the last departing glyph of their unit.
+    """
+
+    lag: int = 0
+    at: Literal["enter", "center", "complete"] = "complete"
+    delay: float = 0.0
+    tail_step: float = 0.18
+
+    def __post_init__(self) -> None:
+        if type(self.lag) is not int or self.lag < 0:
+            raise ValueError("PostSweep lag must be a nonnegative integer")
+        if self.at not in ("enter", "center", "complete"):
+            raise ValueError("PostSweep at must be enter, center or complete")
+        for name, value in (("delay", self.delay), ("tail_step", self.tail_step)):
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(f"PostSweep {name} must be finite and nonnegative")
+
+    def to_portable(self) -> dict[str, object]:
+        return {"lag": self.lag, "at": self.at, "delay": self.delay, "tailStep": self.tail_step}
+
+
+@dataclass(frozen=True, slots=True)
 class TransitionPreset:
     """Lyric entrances and exits, with optional same-row morph duration in seconds.
+
+    Set `exit_timing=PostSweep(lag=1)` to start each exit when the next glyph
+    finishes its wipe. Then `exit_duration` is the duration per glyph in seconds.
 
     With the default `exit_unit="preset"`, horizontal body glyphs using `exit="utopia"`
     begin rotating and shrinking when their lyric unit finishes, even within a line.
@@ -274,6 +305,7 @@ class TransitionPreset:
     morph_style: Literal["path", "stipple"] = "path"
     morph_accent: Color | None = None
     morph_particle_shape: kara_templater.VectorPath | None = None
+    exit_timing: PostSweep | None = None
 
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust transitions::preset::Preset wire format."""
@@ -315,6 +347,7 @@ class TransitionPreset:
             "exit": encode(self.exit),
             "entryDuration": self.enter_duration,
             "exitDuration": self.exit_duration,
+            **({"exitTiming": self.exit_timing.to_portable()} if self.exit_timing is not None else {}),
             "stagger": self.stagger,
             "entryUnit": self.enter_unit,
             "exitUnit": self.exit_unit,

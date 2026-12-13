@@ -1,6 +1,6 @@
 # Component previews and gallery combinations
 
-Open a component preview to see a specific effect. Use the gallery's runnable combinations as starting points for karaoke templates. The tables below list all 11 categories and their Python entry points.
+Open a component preview to see a specific effect. Use the gallery's runnable combinations as starting points for karaoke templates. The tables below list all 12 categories and their Python entry points.
 
 ## Compare one component
 
@@ -98,6 +98,23 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 | Gradient scanline | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |
 | Tinted wipe edge | [`WipeHighlight.front_color`](../reference/tracks.md#wipehighlight) |
 | Stipple wake along the wipe front | [`WipeHighlight(wake=StippleWake())`](../reference/tracks.md#stipplewake) |
+
+## Post-sweep effects
+
+| Card | Setting or type |
+| --- | --- |
+| Erase on completion | [`exit="unwrite", exit_timing=PostSweep()`](../reference/motion.md#postsweep) |
+| Erase one glyph later | [`exit="unwrite", exit_timing=PostSweep(lag=1)`](../reference/motion.md#postsweep) |
+| Utopia flip and drop | [`exit="utopia", exit_timing=PostSweep(lag=1)`](../reference/motion.md#postsweep) |
+| Fade in place | [`exit="fade", exit_timing=PostSweep(lag=1)`](../reference/motion.md#postsweep) |
+| Rise and fade | [`exit="rise", exit_timing=PostSweep(lag=1)`](../reference/motion.md#postsweep) |
+| Spin and flip | [`exit="spin_flip", exit_timing=PostSweep(lag=1)`](../reference/motion.md#postsweep) |
+| Tilt away | [`exit="char_drip", exit_timing=PostSweep(lag=1)`](../reference/motion.md#postsweep) |
+| Stretch with echoes | [`exit="stretch_out", exit_timing=PostSweep(lag=1)`](../reference/motion.md#postsweep) |
+| Glow and fade | [`exit="glow_out", exit_timing=PostSweep(lag=1)`](../reference/motion.md#postsweep) |
+| Burst into particles | [`exit="dissolve_out", exit_timing=PostSweep(lag=1)`](../reference/motion.md#postsweep) |
+| Release petals | [`exit="petal", exit_timing=PostSweep(lag=1)`](../reference/motion.md#postsweep) |
+| Sparkle on release | [`exit="sparkle", exit_timing=PostSweep(lag=1)`](../reference/motion.md#postsweep) |
 | Dissolve swept ink into particles | [`WipeHighlight(dissolve=StippleDissolve())`](../reference/tracks.md#stippledissolve) |
 
 ## Particles and echoes
