@@ -411,6 +411,17 @@ title = "Gradient across lyric glyphs"
 zh = "歌词字形渐变"
 
 [[component]]
+id = "dry-ink"
+group = "paint"
+api = "scene.dry_ink()"
+reference = "scenes#scene"
+title = "Dry ink"
+zh = "枯墨"
+details = "Fine streaks break up the strokes. Watch the same gaps in the lettering as the pink and ivory wipe passes."
+zh_details = "笔画里留有细长的断墨和零星缺口。粉白渐变扫过时，留意字上固定的纹理。"
+still = 2.94
+
+[[component]]
 id = "glow"
 group = "paint"
 api = "Glow"

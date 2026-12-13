@@ -447,6 +447,29 @@ def test_text_and_path_draw_gradients_compile_and_differ_from_solid():
     assert b"//!HOOK MAIN" in grad_path
 
 
+def test_dry_ink_reuses_the_shader_and_rejects_invalid_parameters():
+    scene = Scene()
+    for bad in (0, -1, math.nan, math.inf):
+        with pytest.raises(ValueError, match="scale"):
+            scene.dry_ink(scale=bad)
+    for bad in (-0.1, 1.1, math.nan):
+        with pytest.raises(ValueError, match="strength"):
+            scene.dry_ink(strength=bad)
+    with pytest.raises(ValueError, match="seed"):
+        scene.dry_ink(seed=True)
+    assert "materials" not in scene.to_portable()
+
+    ink = scene.dry_ink()
+    light = scene.dry_ink(scale=1.5, strength=0.4, seed=3)
+    assert light == scene.dry_ink(scale=1.5, strength=0.4, seed=3)
+    assert light.program == ink.program
+    assert light.target == ink.target == "fill"
+    assert light.arguments[:2] == (1.5, 0.4)
+    assert light.arguments[2] != ink.arguments[2]
+    with pytest.raises(ValueError, match="conflicting material"):
+        scene.register_material(ShaderPaint(ink.program, ""))
+
+
 def test_radial_flare_shares_one_program_across_draws():
     scene = Scene(width=600, height=240)
     gold = scene.radial_flare()

@@ -28,6 +28,7 @@ from .fonts import FontSource
 from .motion import Motion, ShaderMotion
 from .output.hook.resources import write_packed_resources
 from .paint import (
+    _DRY_INK,
     _RADIAL_FLARE,
     Brush,
     DrawGradient,
@@ -455,10 +456,31 @@ class Scene:
     def register_material(self, paint: ShaderPaint) -> Self:
         """Register a custom WGSL ShaderPaint program by name."""
         previous = self._materials.get(paint.name)
-        if previous and previous != paint and _RADIAL_FLARE in (previous, paint):
+        if previous and previous != paint and any(
+            preset in (previous, paint) for preset in (_RADIAL_FLARE, _DRY_INK)
+        ):
             raise ValueError(f"conflicting material: {paint.name}")
         self._materials[paint.name] = paint
         return self
+
+    def dry_ink(
+        self, *, scale: float = 1.0, strength: float = 1.0, seed: int = 0,
+    ) -> MaterialClip:
+        """Cut fine streaks and irregular flecks out of the fill, preserving its colour.
+
+        Scale sets the grain size in local coordinates. Strength controls how much
+        ink is removed, from 0 to 1. Change the seed for a different fixed pattern.
+        """
+        if not math.isfinite(scale) or scale <= 0:
+            raise ValueError("dry ink scale must be positive and finite")
+        if not 0 <= strength <= 1:
+            raise ValueError("dry ink strength must be between 0 and 1")
+        if type(seed) is not int:
+            raise ValueError("dry ink seed must be an integer")
+        self.register_material(_DRY_INK)
+        # Keep both translations small enough for subpixel detail in the shader.
+        offset = ((seed * 137) % 4093, (seed * 293) % 4091)
+        return MaterialClip(_DRY_INK.name, arguments=(scale, strength, offset))
 
     def radial_flare(
         self,

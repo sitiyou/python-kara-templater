@@ -30,6 +30,26 @@ sung = Glow(color=pink, border=3, blur=6)
 
 将它们分别传给轨道的 `secondary_outline`、`glow` 和 `after_glow`。唱前唱后辉光采用相同的正模糊半径和边宽时，光晕颜色可以在走字前沿连续过渡。检查文字填充的同时，也要看字面外侧的光晕。
 
+## 给笔画加上枯墨纹理
+
+`scene.dry_ink()` 在填充里留下断续的细痕和不规则缺口。假设 `song` 是带时间轴的歌词文档，下面用粗明朝体搭配粉白渐变。用 `clock="display"` 让纹理从歌词出现时就贴在字上。扫色经过时，缺口位置保持不变。
+
+```python
+from kara_templater import Color, Gradient, LyricEffect, LyricSpan, Scene, Track, WipeHighlight
+
+scene = Scene(width=1280, height=720)
+ink = scene.dry_ink(scale=1.2, strength=0.9, seed=3)
+pink, ivory = Color.hex("#ffc4d4"), Color.hex("#fff3ed")
+scene.add(Track(
+    song, font="Noto Serif CJK JP", bold=True, size=110, border=0, blur=0.85,
+    color=Color.hex("#928aa2"), highlight=WipeHighlight(color=pink, feather=5),
+    after_gradient=Gradient(((0, pink), (1, ivory))),
+    effects=(LyricEffect(LyricSpan(), material=ink, clock="display", target="body"),),
+))
+```
+
+调大 `scale` 会放大纹理。用 `strength` 控制缺口的透明程度，0 保留原样，1 最明显。换一个整数 `seed` 可以改变缺口分布。小号注音容易断笔，示例用 `target="body"` 只给正文加纹理。独立文字和路径也可以用 `materials=(ink,)`。
+
 ## 让金光从一点散开
 
 白光先铺开，金色亮斑在笔画内流动，最后还原字色。假设 `song` 是带时间轴的歌词文档，用 `clock="display"` 在每行出现时启动动画，让正文、注音和光晕同步显现。

@@ -146,6 +146,35 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+def test_dry_ink_preserves_the_fill_and_moves_with_the_draw(tmp_path: Path):
+    scene = Scene(width=W, height=H, fps=24)
+    panel = VectorPath.rectangle(144, 100)
+    for index, clip in enumerate((
+        scene.dry_ink(strength=0), scene.dry_ink(), scene.dry_ink(seed=2), scene.dry_ink(),
+    )):
+        scene.add(PathDraw(
+            panel, 0, 1, position=Vec2(80 + 160 * index, 180),
+            brush=Brush(Color(245, 135, 110)), materials=(clip,),
+        ))
+    scene.export(tmp_path / "ink.hook")
+    frames = _render_frames(tmp_path / "ink.hook", count=3)
+
+    def holes(frame: bytes, column: int) -> set[int]:
+        return {
+            W * y + x for y in range(132, 228) for x in range(10, 150)
+            if frame[3 * (W * y + x + column * 160)] < 160
+        }
+
+    assert not holes(frames[0], 0)
+    gaps = holes(frames[0], 1)
+    assert 100 < len(gaps) < 1500
+    assert len(gaps ^ holes(frames[0], 2)) > 100
+    assert len(gaps ^ holes(frames[0], 3)) < 10
+    assert len(gaps ^ holes(frames[2], 1)) < 10
+    # Intact ink retains the authored colour.
+    assert max(frames[0][1::3]) < 150
+
+
 def test_radial_flare_reveals_the_whole_line_then_restores_the_wipe(tmp_path: Path):
     line = LyricSource("row", 1, 2, "MMMM", (
         LyricUnit(0, 2, (LyricSegment(1, 1.5, "mm"),)),

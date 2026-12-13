@@ -31,6 +31,26 @@ sung = Glow(color=pink, border=3, blur=6)
 
 Pass these to `secondary_outline`, `glow` and `after_glow` on the lyric track. Matching positive blur and matching border allow the two glow colours to blend at the moving front. Watch the halo outside the letter as well as the fill.
 
+## Give the strokes a dry ink texture
+
+`scene.dry_ink()` cuts short streaks and irregular gaps into the fill. For a timed document named `song`, pair bold Mincho lettering with a pink and ivory gradient. Set `clock="display"` to show the texture from the moment the line appears. The gaps stay in place through the wipe.
+
+```python
+from kara_templater import Color, Gradient, LyricEffect, LyricSpan, Scene, Track, WipeHighlight
+
+scene = Scene(width=1280, height=720)
+ink = scene.dry_ink(scale=1.2, strength=0.9, seed=3)
+pink, ivory = Color.hex("#ffc4d4"), Color.hex("#fff3ed")
+scene.add(Track(
+    song, font="Noto Serif CJK JP", bold=True, size=110, border=0, blur=0.85,
+    color=Color.hex("#928aa2"), highlight=WipeHighlight(color=pink, feather=5),
+    after_gradient=Gradient(((0, pink), (1, ivory))),
+    effects=(LyricEffect(LyricSpan(), material=ink, clock="display", target="body"),),
+))
+```
+
+Increase `scale` to enlarge the grain. Set `strength` from 0 for untouched ink to 1 for the deepest gaps. Change the integer `seed` to shift the pattern. The example uses `target="body"` to keep small readings intact. For standalone text and paths, use `materials=(ink,)`.
+
 ## Reveal a line with a radial flare
 
 A flash spreads across the lettering. Gold highlights move inside the strokes and fade back to the original ink. For a timed document named `song`, start the effect when each row appears. The body, readings and halo share that clock.

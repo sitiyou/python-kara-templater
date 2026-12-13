@@ -1776,6 +1776,16 @@ def build(effect: str) -> Scene:
                 exit_timing=PostSweep(lag=0 if immediate else 1),
             ),
         ))
+    if effect == "dry-ink":
+        pink = Color.hex("#ffc4d4")
+        ivory = Color.hex("#fff3ed")
+        return scene.add(replace(
+            base, font="Noto Serif CJK JP", size=110, border=0, blur=0.85,
+            color=Color.hex("#928aa2"),
+            after_gradient=Gradient(((0, pink), (1, ivory))),
+            highlight=WipeHighlight(color=pink, feather=5),
+            effects=(LyricEffect(LyricSpan(), material=scene.dry_ink(), clock="display"),),
+        ))
     if effect == "entry-radial-flare":
         scene.start, scene.end = 0.15, 1.85
         ink = Color.hex("#4b210a")

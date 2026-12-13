@@ -167,6 +167,7 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 | Card | Setting or type |
 | --- | --- |
 | Gradient across lyric glyphs | [`Gradient`](../reference/paint.md#gradient) |
+| Dry ink | [`scene.dry_ink()`](../reference/scenes.md#scene) |
 | Soft highlight halo | [`Glow`](../reference/paint.md#glow) |
 | Secondary outline | [`SecondaryOutline`](../reference/paint.md#secondaryoutline) |
 | Adjustable colour band | [`PaintInput`](../reference/paint.md#paintinput) |

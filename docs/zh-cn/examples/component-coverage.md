@@ -167,6 +167,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 卡片 | 设置或类型 |
 | --- | --- |
 | 歌词字形渐变 | [`Gradient`](../../reference/paint.md#gradient) |
+| 枯墨 | [`scene.dry_ink()`](../../reference/scenes.md#scene) |
 | 高亮柔光 | [`Glow`](../../reference/paint.md#glow) |
 | 外层描边 | [`SecondaryOutline`](../../reference/paint.md#secondaryoutline) |
 | 可调色带 | [`PaintInput`](../../reference/paint.md#paintinput) |

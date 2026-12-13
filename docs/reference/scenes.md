@@ -20,6 +20,7 @@ Scene(
 
 - `Scene.add(self, *items: 'SceneItem') -> 'Self'` — Append tracks, text draws, path draws, path morphs, and groups in painter order.
 - `Scene.compile_hook(self, *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = (), max_bytes: 'int | None' = None) -> 'bytes'` — Compile this Scene into standalone libplacebo Hook bytes.
+- `Scene.dry_ink(self, *, scale: 'float' = 1.0, strength: 'float' = 1.0, seed: 'int' = 0) -> 'MaterialClip'` — Cut fine streaks and irregular flecks out of the fill, preserving its colour.
 - `Scene.export(self, path: 'str | Path', *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = (), max_bytes: 'int | None' = None) -> 'Path'` — Compile and write this Scene to a `.hook` file.
 - `Scene.export_portable(self, *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = (), max_bytes: 'int | None' = None) -> 'tuple[dict[str, object], list[FontSource]]'` — Serialize this Scene and resolve all desktop fonts into portable `FontSource`s.
 - `Scene.export_resources(self, directory: 'str | Path', *, fonts: 'Sequence[FontSource | bytes | tuple[bytes, int]]' = ()) -> 'Path'` — Export shader, textures, and metadata to a new directory for preview/debugging.

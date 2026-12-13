@@ -321,3 +321,41 @@ fn shade(ink: vec4<f32>, ctx: KaraPaintContext, center: vec2<f32>, radius: f32,
 }
 """,
 )
+
+
+_DRY_INK = ShaderPaint(
+    "kara_dry_ink",
+    """
+fn grain(cell: vec2<f32>) -> f32 {
+    let key = bitcast<vec2<u32>>(vec2<i32>(cell));
+    var h = key.x * 0x9e3779b9u + key.y * 0x85ebca6bu;
+    h = (h ^ (h >> 16u)) * 0x7feb352du;
+    h = (h ^ (h >> 15u)) * 0x846ca68bu;
+    return f32(h ^ (h >> 16u)) * (1.0 / 4294967296.0);
+}
+
+fn paper(p: vec2<f32>) -> f32 {
+    let cell = floor(p);
+    let f = smoothstep(vec2<f32>(0.0), vec2<f32>(1.0), fract(p));
+    let a = mix(grain(cell), grain(cell + vec2<f32>(1.0, 0.0)), f.x);
+    let b = mix(grain(cell + vec2<f32>(0.0, 1.0)), grain(cell + vec2<f32>(1.0)), f.x);
+    return mix(a, b, f.y);
+}
+
+fn shade(ink: vec4<f32>, ctx: KaraPaintContext, scale: f32, strength: f32,
+         offset: vec2<f32>) -> vec4<f32> {
+    let p = ctx.local / scale + offset;
+    let tooth = paper(p * 0.48);
+    let flecks = paper(p * 0.28 + vec2<f32>(4.1, 9.7));
+    // Long gaps follow a slightly wandering fibre. Fine grain breaks them into dashes.
+    let fibre = vec2<f32>(p.x, p.y - p.x * 0.21 + 1.2 * flecks);
+    let streak = paper(fibre / vec2<f32>(9.3, 2.1));
+    let gaps = smoothstep(0.802, 1.043, streak + 0.245 * (tooth - 0.5));
+    let chips = smoothstep(0.914, 1.068, flecks + 0.215 * (tooth - 0.5));
+    let edge = (1.0 - smoothstep(0.55, 1.0, ctx.coverage))
+             * smoothstep(0.27, 0.77, tooth * 0.60 + flecks * 0.40);
+    let wear = max(edge, max(gaps, chips));
+    return vec4<f32>(ink.rgb, ink.a * (1.0 - strength * wear));
+}
+""",
+)
