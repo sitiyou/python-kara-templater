@@ -5,9 +5,15 @@ description: Design or revise karaoke templates with kara-templater, including t
 
 # Design a karaoke template
 
-Read the lyric phrasing and mood, listen for rhythmic accents and section changes, and inspect the footage's composition, palette, and cuts. Pick a coherent visual direction for this song and carry it through the type, placement, highlight colour, and motion. Let a salient lyric, musical accent, or visual transition motivate a change of treatment. Check that the timing guide and readings remain easy to follow against the footage.
+Read the lyrics, listen to a whole phrase and inspect the footage. Compare two lettering treatments on the same ordinary line at playback size. Choose the shape, spacing and material that express the voice.
+
+Let the lettering shape the motion or respond to it. If replacing the glyphs with anchor points leaves the entire animation intact, revisit the interaction. Keep the lyric sweep aligned to the notes.
 
 Use the default two-row layout for horizontal lyrics unless the user requests a change. Inherit library defaults and pass optional arguments only for deliberate design choices. Preserve the supplied lyric text, readings and timing.
+
+When layering lyric tracks for relief, compare fitted glyph origins and sweep times before adding the deliberate offset. Match the space reserved for borders, share the wipe and motion, and check small readings for double edges. If only the body needs depth, draw the readings once. Check a dense glyph during its wipe and at the peak of the motion.
+
+For fluid motion, carry speed through intermediate keyframes and let the gesture settle with the phrase. When a drawing answers a lyric accent, check both at the same song time. A standalone draw takes scene seconds. Use `Motion.from_relative_keyframes(draw_start, *frames)` for offsets from its entrance. Lyric effects follow their selected clock.
 
 Use canvas pixels per em for text sizes. Compare the rendered ink when pairing typefaces. When multiple tracks share a region, inspect `scene.layout().conflicts` and verify the handoffs in playback.
 
@@ -26,6 +32,8 @@ Use the [quickstart](../../docs/getting-started.md) for the CLI and a minimal Py
 | Fast multi-window preview & `PreparedScene` | [Scenes reference](../../docs/reference/scenes.md) and [prepared preview example](../../examples/prepared_preview.py) |
 | Desktop fonts | [Fonts reference](../../docs/reference/fonts.md) |
 
+For a continuous lighting effect across a line, use a shared time origin and sample the light in `ctx.screen` coordinates. Use `ctx.local` for details tied to each glyph. Check a held note beside a fast run to catch a pattern that restarts at every letter. See [WGSL coordinates](../../docs/guides/wgsl-and-extensions.md#shade-a-draw-with-wgsl).
+
 For a phrase-specific material, motion or shatter, select the original text with `LyricSpan.text` and attach a `LyricEffect`. Read glyph bounds and release times with `Scene.measure`. Use `LyricAnchor` on a sibling group to follow a glyph and `LyricReplacement` to replace text temporarily. Use a `PhaseMotion` cycle in `TransitionPreset.enter_by_line` to vary entrances. See [local effects and clocks](../../docs/guides/effects.md).
 
 Use `ContourHighlight` as `Track.highlight` to color body and ruby glyphs along their outlines. Ruby follows its own timing. Add `scanline=Scanline(...)` to style the band along the contour.
@@ -36,5 +44,9 @@ Use `TransitionPreset(morph=0.65, morph_style="stipple")` for a particle handoff
 
 Use a passage with a held vowel, a quick row change and ruby when present. Include overlapping voices for multi-voice songs. Check layout, timing and font coverage in preview and verify the exported Hook against the intended footage at the target frame rate (`libplacebo=custom_shader_path=...`).
 
-Inspect the first highlight, a mid-word sweep, a row handoff and the release. Check the longest line and densest reading before exporting the whole song.
+Inspect the first highlight, a mid-word sweep, a row handoff and the release. When a custom exit replaces a row transition, check which layers still own an exit. Follow a character with ruby until both the last fragment and the reading have cleared. Check the longest line and densest reading before exporting the whole song.
+
+Check meaning and function separately. What association would be lost by changing the shape, even if the timing stayed clear? At playback size, does the cue guide the eye or convey the intended accent? A simple timing mark can earn its place through legibility alone. Cut decoration that contributes neither meaning nor guidance.
+
+Watch the same passage with and without extra layers, from the lead-in through the next phrase. Judge how the lettering and motion together shape the musical contrast and guide the eye across cuts. Resolve collisions with existing captions as locally as possible. Check the combined area, contrast and duration of layers that persist across cuts.
 
