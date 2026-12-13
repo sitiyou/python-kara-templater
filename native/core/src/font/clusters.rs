@@ -78,7 +78,7 @@ fn translation(
             return Err("shaping changes glyph origins across character boundaries");
         }
         first.get_or_insert(delta);
-        if painted.is_none() && fonts.faces[a.face].face.glyph_bounding_box(a.id).is_some() {
+        if painted.is_none() && super::design::has_outline(fonts.faces[a.face], a.id, |_| true) {
             painted = Some(delta);
         }
     }

@@ -7,6 +7,37 @@ use fontdone::{
 
 const INVALID: &str = "invalid glyph design outline";
 
+// A CFF charstring can emit its complete outline before a trailing endchar
+// makes ttf-parser reject the bounding box. Cubics below still renders those
+// closed contours. Observe them in the same pass as the bounds query.
+#[derive(Default)]
+struct ContourProbe(bool);
+
+impl OutlineBuilder for ContourProbe {
+    fn move_to(&mut self, _: f32, _: f32) {}
+    fn line_to(&mut self, _: f32, _: f32) {}
+    fn quad_to(&mut self, _: f32, _: f32, _: f32, _: f32) {}
+    fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {}
+    fn close(&mut self) {
+        self.0 = true;
+    }
+}
+
+pub(super) fn has_outline(
+    font: &Font,
+    id: GlyphId,
+    accept_bounds: impl FnOnce(rustybuzz::ttf_parser::Rect) -> bool,
+) -> bool {
+    if font.face.tables().glyf.is_some() {
+        return font.face.glyph_bounding_box(id).is_some_and(accept_bounds);
+    }
+    let mut probe = ContourProbe::default();
+    match font.face.outline_glyph(id, &mut probe) {
+        Some(bounds) => accept_bounds(bounds),
+        None => probe.0,
+    }
+}
+
 /// CFF charstrings supply cubic segments without implied on-curve points.
 #[derive(Default)]
 struct Cubics {

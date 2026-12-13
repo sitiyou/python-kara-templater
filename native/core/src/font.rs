@@ -373,9 +373,9 @@ fn layout(
                     }
                 }
                 if border > 0. && !ink {
-                    ink = face
-                        .glyph_bounding_box(id)
-                        .is_some_and(|b| b.x_min != b.x_max || b.y_min != b.y_max);
+                    ink = design::has_outline(font, id, |b| {
+                        b.x_min != b.x_max || b.y_min != b.y_max
+                    });
                 }
                 let advance =
                     subpixel(f64::from(pos.x_advance) * sx / font.units_per_em + spacing * sx / size);

@@ -16,6 +16,7 @@ from kara_templater import (
     Group,
     LyricSegment,
     LyricSource,
+    LyricSpan,
     LyricUnit,
     Scene,
     TextDraw,
@@ -101,6 +102,54 @@ def test_em_geometry_is_independent_of_windows_metrics_and_face_units():
         assert scene.layout(fonts=[primary, changed]) == expected
         assert scene.compile_hook(fonts=[primary, changed]) == hook
         assert VectorPath.from_text("H", changed, size=50) == path
+
+
+def test_cff_palt_keeps_pen_offsets_when_a_closed_outline_has_no_bbox():
+    from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.misc.psCharStrings import T2CharString
+
+    font = FontBuilder(1000, isTTF=False)
+    glyphs = [".notdef", "space", "ko", "no"]
+    font.setupGlyphOrder(glyphs)
+    font.setupCharacterMap({32: "space", ord("こ"): "ko", ord("の"): "no"})
+    font.setupHorizontalMetrics(dict.fromkeys(glyphs, (1000, 250)))
+    font.setupHorizontalHeader(ascent=850, descent=-150)
+    font.setupNameTable({"familyName": "Kara Test CFF", "styleName": "Regular"})
+    font.setupOS2()
+    font.setupPost()
+
+    # The second endchar makes ttf-parser reject the bounding box after
+    # delivering the same closed outline as the ordinary charstring.
+    square = [250, 0, "rmoveto", 500, 0, 0, 500, -500, 0, "rlineto", "endchar"]
+    font.setupCFF(
+        "KaraTestCFF",
+        {},
+        {
+            ".notdef": T2CharString(program=["endchar"]),
+            "space": T2CharString(program=["endchar"]),
+            "ko": T2CharString(program=[*square, "endchar"]),
+            "no": T2CharString(program=square),
+        },
+        {},
+    )
+    addOpenTypeFeaturesFromString(
+        font.font,
+        "feature palt { pos ko <-220 0 -440 0>; pos no <-120 0 -240 0>; "
+        "pos space <-100 0 -200 0>; } palt;",
+    )
+    data = io.BytesIO()
+    font.save(data)
+    line = LyricSource("line", 0, 1, "この こ", (LyricUnit(0, 4, (LyricSegment(0, 1),)),))
+    track = Track((line,), size=100, fonts=(0,), palt=True, border=0)
+    cells = Scene().add(track).measure(
+        track, {"all": LyricSpan(line="line")}, fonts=[FontSource(data.getvalue())]
+    )["all"].body
+    assert [cell.origin.x - cell.bounds.x for cell in cells] == [-22, -12, 0, -22]
+    assert cells[2].ink is None
+    for cell in (cells[0], cells[1], cells[3]):
+        assert cell.ink is not None
+        assert cell.ink.x == cell.origin.x + 25
 
 
 def test_multiscript_bidi_and_cjk_fallback_compile():
