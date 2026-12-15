@@ -16,8 +16,26 @@ uv run --no-sync python -m pytest -ra
 uv run --no-sync python -m tools.check_docs
 ```
 
-Vulkan 渲染测试实际播放 Hook。如果 FFmpeg 的 Vulkan/libplacebo 滤镜不可用，
-测试会报告跳过。
+## 按需选择或并行运行 Python 测试
+
+开发时可以先跑非渲染测试，再按名称选择相关的播放测试。例如，修改点描效果时，
+可以运行下面两条命令。
+
+```sh
+uv run --no-sync python -m pytest --ignore=tests/test_vulkan_render.py -q
+uv run --no-sync python -m pytest tests/test_vulkan_render.py -k stipple -q
+```
+
+要并行运行完整的 Python 测试集，可以使用可选插件 pytest-xdist。
+如果多个 FFmpeg 进程同时运行时显卡或内存负载过高，调小 `-n` 后的进程数。
+
+```sh
+uv run --no-sync --with pytest-xdist python -m pytest -n 4 --dist worksteal -ra
+```
+
+Vulkan 测试实际播放 Hook。如果 FFmpeg 的 Vulkan/libplacebo 滤镜不可用，
+测试会报告跳过。添加测试时，向 `_render_frames` 传入需要检查的帧号，从 0 开始计数。
+滤镜会逐帧播放到最后一个指定帧，保持 Hook 的时序，只把选中的帧传回 CPU 比较像素。
 
 ## 维护文档
 

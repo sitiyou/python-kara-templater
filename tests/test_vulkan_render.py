@@ -2,8 +2,8 @@
 
 import shutil
 import subprocess
+from collections.abc import Iterable
 from dataclasses import replace
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, cast
 
@@ -72,10 +72,10 @@ W, H = 640, 360
 FRAME_BYTES = W * H * 3
 
 
-@lru_cache(maxsize=1)
-def _vulkan_libplacebo_available() -> bool:
+@pytest.fixture(scope="module", autouse=True)
+def _require_vulkan_libplacebo() -> None:
     if shutil.which("ffmpeg") is None:
-        return False
+        pytest.skip("FFmpeg is unavailable")
     proc = subprocess.run(
         [
             "ffmpeg",
@@ -100,17 +100,25 @@ def _vulkan_libplacebo_available() -> bool:
         capture_output=True,
         check=False,
     )
-    return proc.returncode == 0
+    if proc.returncode:
+        pytest.skip("FFmpeg with Vulkan libplacebo filter is unavailable")
 
 
-def _render_frames(hook: Path | None, *, fps: int = 24, count: int = 36) -> list[bytes]:
+def _render_frames(
+    hook: Path | None, indices: Iterable[int], *, fps: int = 24
+) -> dict[int, bytes]:
+    """Play through the last requested frame and return RGB by zero-based index."""
+    requested = sorted(set(indices))
     vf = "format=rgba,hwupload"
     if hook is not None:
         vf += f",libplacebo=custom_shader_path={hook}"
     else:
         vf += ",libplacebo"
-    vf += ",hwdownload,format=rgba,format=rgb24"
-    dur = max(0.2, (count + 2) / fps)
+    # The Hook clock uses the frame counter. Select after playback so it sees
+    # every frame, but only transfer the pixels the assertions need to the CPU.
+    select = "+".join(f"eq(n,{i})" for i in requested)
+    vf += f",select='{select}',hwdownload,format=rgba,format=rgb24"
+    dur = max(0.2, (requested[-1] + 3) / fps)
     raw = subprocess.check_output(
         [
             "ffmpeg",
@@ -127,23 +135,27 @@ def _render_frames(hook: Path | None, *, fps: int = 24, count: int = 36) -> list
             "-vf",
             vf,
             "-frames:v",
-            str(count),
+            str(len(requested)),
+            "-fps_mode",
+            "passthrough",
             "-f",
             "rawvideo",
             "pipe:1",
         ]
     )
-    return [raw[i * FRAME_BYTES : (i + 1) * FRAME_BYTES] for i in range(count)]
+    assert len(raw) == len(requested) * FRAME_BYTES
+    return {
+        index: raw[i * FRAME_BYTES : (i + 1) * FRAME_BYTES]
+        for i, index in enumerate(requested)
+    }
+
+
+def _render_frame(hook: Path | None, index: int = 0, *, fps: int = 24) -> bytes:
+    return _render_frames(hook, (index,), fps=fps)[index]
 
 
 def _diff_pixels(a: bytes, b: bytes) -> int:
     return sum(1 for i in range(0, len(a), 3) if a[i : i + 3] != b[i : i + 3])
-
-
-pytestmark = pytest.mark.skipif(
-    not _vulkan_libplacebo_available(),
-    reason="FFmpeg with Vulkan libplacebo filter is unavailable",
-)
 
 
 def test_dry_ink_preserves_the_fill_and_moves_with_the_draw(tmp_path: Path):
@@ -157,7 +169,7 @@ def test_dry_ink_preserves_the_fill_and_moves_with_the_draw(tmp_path: Path):
             brush=Brush(Color(245, 135, 110)), materials=(clip,),
         ))
     scene.export(tmp_path / "ink.hook")
-    frames = _render_frames(tmp_path / "ink.hook", count=3)
+    frames = _render_frames(tmp_path / "ink.hook", (0, 2))
 
     def holes(frame: bytes, column: int) -> set[int]:
         return {
@@ -191,8 +203,8 @@ def test_radial_flare_reveals_the_whole_line_then_restores_the_wipe(tmp_path: Pa
     effect = LyricEffect(LyricSpan(), material=flare, clock="display")
     scene.add(replace(track, effects=(effect,))).export(tmp_path / "flare.hook")
     Scene(width=W, height=H, fps=24).add(track).export(tmp_path / "plain.hook")
-    frames = _render_frames(tmp_path / "flare.hook")
-    plain = _render_frames(tmp_path / "plain.hook")
+    frames = _render_frames(tmp_path / "flare.hook", (0, 1, 11, 15, *range(24, 36)))
+    plain = _render_frames(tmp_path / "plain.hook", range(24, 36))
 
     # The dark background dithers by a few levels. Even the halo must start hidden.
     assert max(frames[0]) < 32
@@ -202,8 +214,8 @@ def test_radial_flare_reveals_the_whole_line_then_restores_the_wipe(tmp_path: Pa
     ))
     assert gold > 100
     assert _diff_pixels(frames[11], frames[15]) > 500
-    assert frames[24:] == plain[24:]
-    assert _diff_pixels(frames[24], frames[-1]) > 500
+    assert all(frames[i] == plain[i] for i in range(24, 36))
+    assert _diff_pixels(frames[24], frames[35]) > 500
 
 
 def test_stipple_morph_keeps_backing_layers_and_uses_accent_alpha(tmp_path: Path):
@@ -231,7 +243,7 @@ def test_stipple_morph_keeps_backing_layers_and_uses_accent_alpha(tmp_path: Path
         transitions=TransitionPreset(enter="none", exit="none"),
     )
 
-    def render(alpha: int, shape: VectorPath | None = None) -> list[bytes]:
+    def render(alpha: int, shape: VectorPath | None = None) -> dict[int, bytes]:
         hook = tmp_path / f"stipple-{alpha}-{shape is not None}.hook"
         Scene(width=W, height=H, fps=24).add(track).morph_lines(
             "from",
@@ -240,7 +252,7 @@ def test_stipple_morph_keeps_backing_layers_and_uses_accent_alpha(tmp_path: Path
             accent=Color(255, 65, 20, alpha),
             particle_shape=shape,
         ).export(hook)
-        return _render_frames(hook, count=38)
+        return _render_frames(hook, (11, 12, 24, 35, 36))
 
     transparent = render(0)
     opaque = render(255)
@@ -295,7 +307,7 @@ def test_stipple_wake_crosses_the_whole_glyph_on_each_repeated_note(tmp_path: Pa
     )
     hook = tmp_path / "wake.hook"
     Scene(width=W, height=H, fps=24, end=2).add(track).export(hook)
-    frames = _render_frames(hook, count=47)
+    frames = _render_frames(hook, (10, 17, 25, 34, 41))
 
     def red_x(frame: bytes) -> list[int]:
         return [i % W for i, (r, g, b) in enumerate(zip(frame[::3], frame[1::3], frame[2::3], strict=True))
@@ -326,7 +338,7 @@ def test_stipple_wake_uses_only_the_local_fill_front(tmp_path: Path):
     )
     hook = tmp_path / "local-wake.hook"
     Scene(width=W, height=H, fps=24, end=2.1).add(track).export(hook)
-    frames = _render_frames(hook, count=48)
+    frames = _render_frames(hook, (12, 24, 42))
 
     def warm_ink(index: int) -> int:
         frame = frames[index]
@@ -357,7 +369,7 @@ def test_stipple_dissolve_follows_each_repeat_and_waits_for_the_front(tmp_path: 
     )
     hook = tmp_path / "dissolve-repeats.hook"
     Scene(width=W, height=H, fps=24, end=2.4).add(track).export(hook)
-    frames = _render_frames(hook, count=55)
+    frames = _render_frames(hook, (8, 15, 29, 39, 54))
 
     def dust(index: int) -> int:
         frame = frames[index]
@@ -387,10 +399,10 @@ def test_stipple_dissolve_peels_the_blended_glow_and_leaves_particles(tmp_path: 
     )
     altered = replace(plain, highlight=WipeHighlight(white, feather=4, dissolve=dissolve))
 
-    def render(track: Track, name: str) -> list[bytes]:
+    def render(track: Track, name: str) -> dict[int, bytes]:
         hook = tmp_path / f"{name}.hook"
         Scene(width=W, height=H, fps=24, end=1.7).add(track).export(hook)
-        return _render_frames(hook, count=36)
+        return _render_frames(hook, (9, 29))
 
     original = render(plain, "plain-glow")
     peeled = render(altered, "peeled-glow")
@@ -424,7 +436,7 @@ def test_stipple_vignette_moves_between_silhouettes_and_finishes_on_time(tmp_pat
     )
     hook = tmp_path / "vignette.hook"
     Scene(width=W, height=H, fps=24, end=2.5).add(vignette).export(hook)
-    frames = _render_frames(hook, count=59)
+    frames = _render_frames(hook, (12, 31, 40, 55))
 
     def particle_x(index: int) -> list[int]:
         return [i % W for i, r in enumerate(frames[index][::3]) if r > 100]
@@ -450,7 +462,7 @@ def test_extruded_text_and_paths_render_both_face_and_side(tmp_path: Path):
         TextDraw("O", 0, 2, position=Vec2(140, 180), font="DejaVu Sans", size=100, brush=brush),
         PathDraw(VectorPath.rectangle(100, 80), 0, 2, position=Vec2(370, 120), brush=brush),
     ).export(hook)
-    frame = _render_frames(hook, count=1)[0]
+    frame = _render_frame(hook)
     for first, stop in ((0, W // 2), (W // 2, W)):
         face_pixels = 0
         side_pixels = 0
@@ -478,7 +490,7 @@ def test_count_ins_render_the_body_secondary_outline_on_all_five_presets(tmp_pat
     )
     hook = tmp_path / "count-ins.hook"
     Scene(width=W, height=H).add(track).export(hook)
-    frame = _render_frames(hook, count=1)[0]
+    frame = _render_frame(hook)
     for i, kind in enumerate(presets):
         left = 30 + i * 110
         green_pixels = 0
@@ -505,7 +517,7 @@ def test_custom_wipe_cue_renders_both_paints_on_the_registered_shape(tmp_path: P
     scene.register_path("stamp", VectorPath.polygon(((0, 0), (1, 0), (0, 1))))
     hook = tmp_path / "custom-wipe.hook"
     scene.export(hook)
-    frame = _render_frames(hook, count=1)[0]
+    frame = _render_frame(hook)
 
     def rgb(x, y):
         i = (y * W + x) * 3
@@ -533,8 +545,7 @@ def test_step_wipe_keeps_completed_symbols_visible_through_the_next_step(tmp_pat
     scene.register_path("stripe", VectorPath.polygon(((0, 0), (1, 0), (1, 1), (0, 1))))
     hook = tmp_path / "step-wipe.hook"
     scene.export(hook)
-    frames = _render_frames(hook, count=44)
-    preview, active, cleared = frames[0], frames[24], frames[43]
+    preview, active, cleared = _render_frames(hook, (0, 24, 43)).values()
 
     def rgb(frame, x):
         i = (60 * W + x) * 3
@@ -566,7 +577,7 @@ def test_chapter_and_inline_cues_render_in_sequence_with_a_faded_lyric_entrance(
     )
     hook = tmp_path / "two-cues.hook"
     Scene(width=W, height=H, fps=24).add(track).export(hook)
-    frames = _render_frames(hook, count=55)
+    frames = _render_frames(hook, (round(t * 24) for t in (1, 1.875, 2.125)))
 
     def inks(t):
         frame = frames[round(t * 24)]
@@ -586,7 +597,7 @@ def test_chapter_and_inline_cues_render_in_sequence_with_a_faded_lyric_entrance(
 
 
 def test_default_scene_fps_renders_and_animates_in_vulkan(tmp_path: Path):
-    ref = _render_frames(None, fps=60, count=1)[0]
+    ref = _render_frame(None, fps=60)
     doc = Document.load(EXAMPLES / "karaoke.ass")
     hook = tmp_path / "default_track.hook"
     # Default Scene() uses fps=60.0 so FFmpeg libplacebo renders without extra options.
@@ -609,7 +620,7 @@ def test_default_scene_fps_renders_and_animates_in_vulkan(tmp_path: Path):
         )
     ).export(hook)
 
-    frames = _render_frames(hook, fps=60, count=90)
+    frames = _render_frames(hook, (20, 45, 75), fps=60)
     assert _diff_pixels(frames[45], ref) > 1000
     assert _diff_pixels(frames[20], frames[75]) > 1000
 
@@ -630,7 +641,8 @@ def test_write_and_unwrite_trace_body_and_ruby_in_reverse_order(tmp_path: Path, 
     scene = Scene(width=W, height=H, fps=24, end=3.5).add(track)
     hook = tmp_path / "writing.hook"
     scene.export(hook)
-    frames = _render_frames(hook, count=84)
+    times = (0, 0.375, 0.5, 2.125, 3.125, 3.375)
+    frames = _render_frames(hook, (round(t * 24) for t in times))
     line = scene.measure(track, {"line": LyricSpan(source.id)})["line"]
     cells = (*line.body, *line.ruby)
     assert [cell.text for cell in cells] == ["O", "O", "o", "o"]
@@ -659,7 +671,7 @@ def test_write_and_unwrite_trace_body_and_ruby_in_reverse_order(tmp_path: Path, 
 
 
 def test_wgsl_shader_motion_and_paint_actually_render_and_move_in_vulkan(tmp_path: Path):
-    ref = _render_frames(None, fps=24, count=1)[0]
+    ref = _render_frame(None)
 
     motion_wgsl = """
 fn offset(p: f32, dist: f32) -> vec2<f32> {
@@ -697,7 +709,7 @@ fn shade(base: vec4<f32>, ctx: KaraPaintContext, tint: vec3<f32>) -> vec4<f32> {
     )
     sc_a.export(hook_a)
 
-    frames = _render_frames(hook_a, fps=24, count=36)
+    frames = _render_frames(hook_a, (2, 34))
     # Visible at both early and late frames AND moved significantly across screen (proving tile envelope + GPU WGSL).
     assert _diff_pixels(frames[2], ref) > 500
     assert _diff_pixels(frames[34], ref) > 500
@@ -716,7 +728,7 @@ fn shade(base: vec4<f32>, ctx: KaraPaintContext, tint: vec3<f32>) -> vec4<f32> {
             motion=lerp_motion(0.0, 2.0, from_pos=(120.0, 180.0), to_pos=(460.0, 180.0), easing="ease_in_out"),
         )
     ).export(hook_b)
-    lframes = _render_frames(hook_b, fps=24, count=36)
+    lframes = _render_frames(hook_b, (2, 34))
     assert _diff_pixels(lframes[2], ref) > 500
     assert _diff_pixels(lframes[2], lframes[34]) > 1000
 
@@ -736,7 +748,7 @@ def test_wgsl_offset_preserves_the_full_width_of_text(tmp_path: Path):
     scene.add(replace(text, motion=Motion.shader("rise"))).export(moving)
     # Compare the leftmost and rightmost visible ink at zero offset.
     def ink_extent(hook: Path) -> tuple[int, int]:
-        frame = _render_frames(hook, count=1)[0]
+        frame = _render_frame(hook)
         columns = [i % W for i, red in enumerate(frame[::3]) if red > 180]
         return min(columns), max(columns)
 
@@ -764,7 +776,7 @@ def test_nested_group_motion_uses_shared_pivot_and_clock(tmp_path: Path):
     scene.export(hook)
     with scene.prepare() as prepared:
         assert prepared.export_hook() == hook.read_bytes()
-    frames = _render_frames(hook, fps=8, count=13)
+    frames = _render_frames(hook, (3, 4, 8, 12), fps=8)
 
     def channel(frame: int, x: int, y: int, rgb: int) -> int:
         return frames[frame][(y * W + x) * 3 + rgb]
@@ -797,7 +809,7 @@ def test_contour_highlight_colors_ink_progressively_and_holds_it(tmp_path: Path)
     hook = tmp_path / "contour-highlight.hook"
     with scene.prepare() as prepared:
         hook.write_bytes(prepared.export_hook(start=0.25, end=2.4))
-    frames = _render_frames(hook, count=49)
+    frames = _render_frames(hook, (3, 12, 18, 19, 24, 31, 32, 36, 45))
 
     def sung(frame: int, glyph: MeasuredGlyph) -> set[int]:
         ink = glyph.ink
@@ -849,7 +861,7 @@ def test_contour_scanline_width_softness_strength_and_reading_routing(tmp_path: 
         "first": LyricSpan(line.id).slice(0, 1), "second": LyricSpan(line.id).slice(1, 2),
     }) for track in tracks]
     hook = scene.export(tmp_path / "contour-scanline.hook")
-    frames = _render_frames(hook, count=53)
+    frames = _render_frames(hook, (22, 42, 51))
 
     def greens(frame: int, ink: Rect, minimum: int) -> int:
         pixels = frames[frame]
@@ -883,7 +895,7 @@ def test_path_morph_interpolates_geometry_and_holes_in_a_clipped_window(tmp_path
     hook = tmp_path / "transform.hook"
     with scene.prepare() as prepared:
         hook.write_bytes(prepared.export_hook(start=1.5, end=2))
-    frames = _render_frames(hook, fps=24, count=12)
+    frames = _render_frames(hook, (0, 6, 11))
 
     def red(frame: bytes, x: int, y: int) -> int:
         return frame[(y * W + x) * 3]
@@ -897,7 +909,7 @@ def test_path_morph_interpolates_geometry_and_holes_in_a_clipped_window(tmp_path
     # corner. Connecting those anchors makes the halfway silhouette narrower.
     assert red(frames[0], 306, 180) < 64
     assert red(frames[6], 366, 180) > 220
-    assert frames[-1][((180 + 42) * W + 390 + 42) * 3] > 220  # square corner
+    assert frames[11][((180 + 42) * W + 390 + 42) * 3] > 220  # square corner
 
 
 @pytest.mark.parametrize("automatic", [False, True])
@@ -923,9 +935,9 @@ def test_row_morph_keeps_body_and_ruby_outline_in_the_display_gap(tmp_path: Path
     split_y = round(rows[0].origin.y)
     hook = tmp_path / "row-morph.hook"
     scene.export(hook)
-    frames = _render_frames(hook, fps=24, count=round(stop * 24) + 3)
-    for t in (first - 0.05, first + 0.05, (first + stop) / 2, stop - 0.05, stop + 0.05):
-        frame = frames[round(t * 24)]
+    times = (first - 0.05, first + 0.05, (first + stop) / 2, stop - 0.05, stop + 0.05)
+    frames = _render_frames(hook, (round(t * 24) for t in times))
+    for frame in frames.values():
         for strip in (frame[:3 * W * split_y], frame[3 * W * split_y:]):
             assert sum(g > 100 and g > r + 40 and g > b + 40
                        for r, g, b in zip(strip[::3], strip[1::3], strip[2::3], strict=True)) > 40
@@ -977,7 +989,7 @@ def test_shape_matching_moves_the_common_glyph_and_handles_mismatches(
     assert b.x - a.x > 80
 
     hook = scene.export(tmp_path / "matching.hook")
-    frame = _render_frames(hook, count=middle_frame + 1)[middle_frame]
+    frame = _render_frame(hook, middle_frame)
 
     def red(x: float, y: float) -> int:
         return frame[(round(y) * W + round(x)) * 3]
@@ -1014,7 +1026,7 @@ def test_independent_fill_and_outline_wipes_use_separate_times(tmp_path: Path):
     assert lines[0].display[1] == pytest.approx(1.15 + 0.02)
     hook = tmp_path / "duet.hook"
     scene.export(hook)
-    frames = _render_frames(hook, count=32)
+    frames = _render_frames(hook, (11, 17, 27))
 
     def counts(frame: bytes) -> tuple[int, int]:
         rgb = zip(frame[::3], frame[1::3], frame[2::3], strict=True)
@@ -1053,7 +1065,7 @@ def test_independent_wipes_drive_backing_and_one_scanline_without_retiming_the_p
     )
     hook = tmp_path / "local-layers.hook"
     Scene(width=W, height=H, fps=24).add(track).export(hook)
-    frames = _render_frames(hook, count=46)
+    frames = _render_frames(hook, (round(t * 24) for t in (.45, .75, 1, 1.65)))
 
     def inks(t):
         frame = frames[round(t * 24)]
@@ -1091,7 +1103,7 @@ def test_sung_accent_selects_independent_body_and_ruby_ranges(tmp_path: Path):
     scene = Scene(width=W, height=H, end=1.3, fps=24).add(track)
     hook = tmp_path / "accent.hook"
     scene.export(hook)
-    frames = _render_frames(hook, count=27)
+    frames = _render_frames(hook, (3, 24))
     def colored_pixels(frame, cell):
         assert cell.ink is not None
         x, y, w, h = cell.ink.to_list()
@@ -1151,18 +1163,18 @@ def test_phrase_material_and_fragment_motion_preserve_unselected_ink(tmp_path: P
         for side in (-1.0, 1.0)
     )
 
-    def render(name, *effects):
+    def render(name, indices, *effects):
         scene = Scene(width=W, height=H, fps=8).add(replace(track, effects=effects))
         scene.register_material(tint)
         scene.register_material(mask)
         path = tmp_path / (name + ".hook")
         scene.export(path)
-        return _render_frames(path, fps=8, count=11)
+        return _render_frames(path, indices, fps=8)
 
-    plain = render("plain")
-    colored = render("colored", LyricEffect(span, material=MaterialClip("tint")))
+    plain = render("plain", (2, 6, 7))
+    colored = render("colored", (2, 6, 7), LyricEffect(span, material=MaterialClip("tint")))
     shards = render(
-        "pieces", LyricEffect(span, material=MaterialClip("tint"), fragments=pieces)
+        "pieces", range(11), LyricEffect(span, material=MaterialClip("tint"), fragments=pieces)
     )
     clipped_pieces = tuple(
         replace(piece, mask=None, clip=FragmentClip(
@@ -1172,7 +1184,7 @@ def test_phrase_material_and_fragment_motion_preserve_unselected_ink(tmp_path: P
         for piece, side in zip(pieces, (-1, 1), strict=True)
     )
     assert shards == render(
-        "geometric-pieces", LyricEffect(span, material=MaterialClip("tint"), fragments=clipped_pieces)
+        "geometric-pieces", range(11), LyricEffect(span, material=MaterialClip("tint"), fragments=clipped_pieces)
     )
     assert plain[2] == colored[2] == shards[2]
     assert _diff_pixels(plain[6], colored[6]) > 100
@@ -1208,7 +1220,7 @@ def test_lyric_material_follows_wipe_even_with_the_same_waiting_and_sung_color(t
     def render(name, effects):
         scene = Scene(width=W, height=H, fps=8).add(replace(track, effects=effects))
         scene.register_material(tint)
-        return _render_frames(scene.export(tmp_path / f"{name}.hook"), fps=8, count=22)
+        return _render_frames(scene.export(tmp_path / f"{name}.hook"), (1, 8, 21), fps=8)
 
     plain = render("plain", ())
     full = render("full", (LyricEffect(span, material=MaterialClip("tint"), clock="span"),))
@@ -1248,7 +1260,7 @@ def test_feathered_wipe_blends_alpha_for_body_readings_and_outline(tmp_path: Pat
     span = scene.measure(track, {"line": LyricSpan("lead")})["line"]
     [body], [ruby] = span.body, span.ruby
     assert body.ink is not None and ruby.ink is not None
-    frames = _render_frames(scene.export(tmp_path / "rgba-wipe.hook"), fps=12, count=23)
+    frames = _render_frames(scene.export(tmp_path / "rgba-wipe.hook"), range(23), fps=12)
 
     def sample(frame: bytes, x: float, y: float) -> tuple[int, ...]:
         offset = (round(y) * W + round(x)) * 3
@@ -1260,7 +1272,7 @@ def test_feathered_wipe_blends_alpha_for_body_readings_and_outline(tmp_path: Pat
         box = glyph.ink
         assert box is not None
         x, y = box.x + box.width / 2, box.y + box.height / 2
-        brightness = [sample(frame, x, y) for frame in frames]
+        brightness = [sample(frame, x, y) for frame in frames.values()]
         solid = brightness[-1 if bright_at_end else 2]
         clear_pixel = brightness[2 if bright_at_end else -1]
         assert min(solid) > 245 and max(clear_pixel) < 36
@@ -1270,7 +1282,7 @@ def test_feathered_wipe_blends_alpha_for_body_readings_and_outline(tmp_path: Pat
 
     # A translucent outline must also fade into the sung state.
     box = body.ink
-    outline = [sample(frame, box.x + 3, box.y + box.height + 2) for frame in frames]
+    outline = [sample(frame, box.x + 3, box.y + box.height + 2) for frame in frames.values()]
     assert min(outline[2]) > 200 and max(outline[-1]) < 36
     assert any(55 < green < 225 for _, green, _ in outline[6:20])
 
@@ -1290,7 +1302,7 @@ def test_gradient_stops_and_custom_material_respect_composite_opacity(tmp_path: 
                        materials=(MaterialClip("opaque"),))
     scene = Scene(width=W, height=H).add(ramp, Group((painted,), opacity=.5))
     scene.register_material(shade)
-    frame, = _render_frames(scene.export(tmp_path / "rgba-paint.hook"), count=1)
+    frame = _render_frame(scene.export(tmp_path / "rgba-paint.hook"))
 
     def pixel(x: int) -> tuple[int, ...]:
         i = (180 * W + x) * 3
@@ -1328,13 +1340,13 @@ def test_wipe_material_preserves_white_scanline_overlay(tmp_path: Path):
         )
         scene = Scene(width=W, height=H, fps=12).add(track)
         scene.register_material(tint)
-        return _render_frames(scene.export(tmp_path / f"{name}.hook"), fps=12, count=21)
+        return _render_frames(scene.export(tmp_path / f"{name}.hook"), range(7, 21), fps=12)
 
     full = render("full", None)
     swept = render("swept", 0.49)
     assert any(
         blue > 120 and painted + 50 < blue
-        for a, b in zip(swept[7:], full[7:], strict=True)
+        for a, b in zip(swept.values(), full.values(), strict=True)
         for blue, painted in zip(a[2::3], b[2::3], strict=True)
     )
 
@@ -1370,7 +1382,7 @@ def test_phrase_ruby_uses_its_segment_clock_and_compiles_the_same_in_a_window(
         hook = tmp_path / f"{clock}-{start}.hook"
         with scene.prepare() as prepared:
             hook.write_bytes(prepared.export_hook(start=start, end=2))
-        return _render_frames(hook, fps=8, count=9)
+        return _render_frames(hook, (0, 2) if start else (6, 8), fps=8)
 
     units = render("syllable")
     span = render("span")
@@ -1411,14 +1423,14 @@ def test_temporary_replacement_moves_only_the_suffix_and_restores_its_clock(
         transitions=TransitionPreset(enter="none", exit="none"),
     )
 
-    def render(label, *edits):
+    def render(label, indices, *edits):
         scene = Scene(width=W, height=H, end=2.4, fps=10)
         scene.add(replace(track, replacements=edits))
         path = tmp_path / (label + ".hook")
         portable = cast(dict[str, Any], scene.to_portable())
         portable["draws"][0]["track"]["layout"]["scaleX"] = scale_x
         path.write_bytes(compile_hook(portable))
-        return _render_frames(path, fps=10, count=22)
+        return _render_frames(path, indices, fps=10)
 
     def red_bounds(frame):
         xs = [
@@ -1428,13 +1440,14 @@ def test_temporary_replacement_moves_only_the_suffix_and_restores_its_clock(
         ]
         return (min(xs), max(xs))
 
-    original = render("original")
+    checkpoints = (8, 15, 17, 21)
+    original = render("original", (*checkpoints, 14))
     for word_text, direction in (("WWW", 1), ("i", -1)):
         edit = LyricReplacement(
             word, word_text, at="release", offset=0.55, duration=0.62
         )
-        slot = render("slot-" + word_text, edit)
-        reflow = render("reflow-" + word_text, replace(edit, layout="reflow"))
+        slot = render("slot-" + word_text, checkpoints, edit)
+        reflow = render("reflow-" + word_text, (*checkpoints, 18), replace(edit, layout="reflow"))
         for frame in (8, 21):
             assert original[frame] == slot[frame] == reflow[frame]
         for frame in (15, 17):
@@ -1446,7 +1459,10 @@ def test_temporary_replacement_moves_only_the_suffix_and_restores_its_clock(
                 (b - a) * direction > 5 for a, b in zip(before, after, strict=True)
             )
         if direction > 0:
-            moving = render("smooth-reflow", replace(edit, layout="reflow", reflow_duration=.35))
+            moving = render(
+                "smooth-reflow", (8, 14, 16, 18, 21),
+                replace(edit, layout="reflow", reflow_duration=.35),
+            )
             assert moving[8] == original[8]
             assert moving[21] == original[21]
             before = red_bounds(original[14])[0]
@@ -1486,7 +1502,7 @@ def test_lyric_anchor_follows_bound_motion_or_detaches_at_birth(tmp_path: Path):
         scene = Scene(width=W, height=H, end=2, fps=10).add(group, track)
         path = tmp_path / ("follow.hook" if detach is None else "detach.hook")
         scene.export(path)
-        frames = _render_frames(path, fps=10, count=17)
+        frames = _render_frames(path, (10, 15), fps=10)
 
         def center(frame):
             xs = [
@@ -1524,7 +1540,7 @@ def test_named_lyric_anchor_survives_sibling_reordering(tmp_path: Path):
     for index, tracks in enumerate(((main, echo), (echo, main))):
         scene = Scene(width=W, height=H, end=2, fps=10).add(Group((marker, *tracks)))
         hook = scene.export(tmp_path / f"named-anchor-{index}.hook")
-        frame = _render_frames(hook, fps=10, count=11)[10]
+        frame = _render_frame(hook, 10, fps=10)
         xs = [i % W for i in range(W * H) if frame[3 * i] > 180 and frame[3 * i + 1] < 60]
         assert len(xs) > 10
         glyph_x = scene.measure("echo", {"target": span})["target"].body[0].bounds.center.x
@@ -1554,7 +1570,7 @@ def test_render_cross_group_handoffs_follow_fixed_or_authored_placement(tmp_path
     motion = Motion((Keyframe(0), Keyframe(1, y=-90))) if moving else None
     nested = Group((incoming,), position=Vec2(-100, 0))
     scene = Scene(width=W, height=H, fps=10, end=4).add(Group((outgoing,)), Group((nested,), motion=motion))
-    frames = _render_frames(scene.export(tmp_path / "group-handoff.hook"), fps=10, count=31)
+    frames = _render_frames(scene.export(tmp_path / "group-handoff.hook"), (25, 28), fps=10)
 
     def colors(frame: bytes) -> tuple[int, int]:
         pixels = zip(frame[::3], frame[1::3], frame[2::3], strict=True)
@@ -1587,7 +1603,7 @@ def test_scheduled_dissolve_keeps_shared_reading_until_last_cell(tmp_path: Path)
     )
     hook = tmp_path / "shared-reading.hook"
     Scene(width=W, height=H, fps=24, end=1.9).add(track).export(hook)
-    frames = _render_frames(hook, count=32)
+    frames = _render_frames(hook, (7, 16, 29))
 
     def counts(index: int):
         frame = frames[index]
@@ -1634,7 +1650,7 @@ def test_bound_exits_survive_handoff_and_dust_uses_pose_at_release(tmp_path: Pat
     assert [row.display for row in scene.layout().tracks[0].lines] == [(0.2, 0.7), (0.8, 1.55)]
     hook = tmp_path / "overlap.hook"
     scene.export(hook)
-    frames = _render_frames(hook, fps=20, count=30)
+    frames = _render_frames(hook, (17, 20, 25, 28), fps=20)
 
     def columns(frame, dust=False):
         pixels = zip(frame[::3], frame[1::3], frame[2::3], strict=True)
@@ -1670,7 +1686,7 @@ def test_post_sweep_uses_last_reverse_crossing_and_shared_ruby(tmp_path: Path, k
     assert cells.body[1].sweeps[-1].complete == pytest.approx(1.5, abs=.02)
     hook = tmp_path / "post.hook"
     scene.export(hook)
-    frames = _render_frames(hook, count=60)
+    frames = _render_frames(hook, (20, 37, 46, 58))
 
     def visible(index):
         result = []
@@ -1710,11 +1726,13 @@ def test_post_sweep_lag_skips_spaces_and_staggers_tail(tmp_path: Path):
     cells = scene.measure(track, {"line": LyricSpan()})["line"].body
     hook = tmp_path / "lag.hook"
     scene.export(hook)
-    frames = _render_frames(hook, count=56)
+    starts = (.75, 1.25, 1.75, 2.05)
+    indices = (round((start + delta) * 24) for start in starts for delta in (-.04, .2))
+    frames = _render_frames(hook, indices)
     # Check each glyph's centre stroke before and after its own fade.
     points = [cell.ink.center for cell in cells if cell.ink]
     assert len(points) == 4
-    for point, start in zip(points, (.75, 1.25, 1.75, 2.05), strict=True):
+    for point, start in zip(points, starts, strict=True):
         offset = 3 * (round(point.y) * W + round(point.x))
         assert frames[round((start - .04) * 24)][offset] > 180
         assert frames[round((start + .2) * 24)][offset] < 40

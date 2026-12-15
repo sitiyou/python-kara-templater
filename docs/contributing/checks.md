@@ -16,8 +16,28 @@ uv run --no-sync python -m pytest -ra
 uv run --no-sync python -m tools.check_docs
 ```
 
-The Vulkan render tests exercise real Hook playback and report a skip if
-FFmpeg with a working Vulkan/libplacebo filter is unavailable.
+## Run focused or parallel Python checks
+
+During development, run the non-render tests and select the relevant playback
+tests by name. For example, when changing stipple effects, run both commands.
+
+```sh
+uv run --no-sync python -m pytest --ignore=tests/test_vulkan_render.py -q
+uv run --no-sync python -m pytest tests/test_vulkan_render.py -k stipple -q
+```
+
+To run the full Python suite in parallel, use the optional pytest-xdist plugin.
+Reduce the worker count if concurrent FFmpeg processes strain your GPU or memory.
+
+```sh
+uv run --no-sync --with pytest-xdist python -m pytest -n 4 --dist worksteal -ra
+```
+
+The Vulkan tests play real Hooks and report a skip if FFmpeg with a working
+Vulkan/libplacebo filter is unavailable. When adding a test, pass the zero-based
+frame indices you need to `_render_frames`. The filter plays every frame through
+the last requested index to preserve the Hook clock. Only selected frames move
+back to the CPU for pixel comparisons.
 
 ## Maintain the documentation
 
