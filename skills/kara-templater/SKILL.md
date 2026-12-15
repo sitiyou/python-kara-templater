@@ -13,7 +13,7 @@ Use the default two-row layout for horizontal lyrics unless the user requests a 
 
 When layering lyric tracks for relief, compare fitted glyph origins and sweep times before adding the deliberate offset. Match the space reserved for borders, share the wipe and motion, and check small readings for double edges. If only the body needs depth, draw the readings once. Check a dense glyph during its wipe and at the peak of the motion.
 
-For fluid motion, carry speed through intermediate keyframes and let the gesture settle with the phrase. When a drawing answers a lyric accent, check both at the same song time. A standalone draw takes scene seconds. Use `Motion.from_relative_keyframes(draw_start, *frames)` for offsets from its entrance. Lyric effects follow their selected clock.
+For fluid motion, carry speed through intermediate keyframes and let the gesture settle with the phrase. When lettering and a backing share a transform, check the pivot of each draw. Apply the same transform to the measured glyph origins relative to the shared pivot. Inspect a half-folded or half-turned frame with ruby, where drift is easiest to see. When a drawing answers a lyric accent, check both at the same song time. A standalone draw takes scene seconds. Use `Motion.from_relative_keyframes(draw_start, *frames)` for offsets from its entrance. Lyric effects follow their selected clock.
 
 Use canvas pixels per em for text sizes. Compare the rendered ink when pairing typefaces. When multiple tracks share a region, inspect `scene.layout().conflicts` and verify the handoffs in playback.
 
@@ -48,7 +48,7 @@ Use `TransitionPreset(morph=0.65, morph_style="stipple")` for a particle handoff
 
 Use a passage with a held vowel, a quick row change and ruby when present. Include overlapping voices for multi-voice songs. Check layout, timing and font coverage in preview and verify the exported Hook against the intended footage at the target frame rate (`libplacebo=custom_shader_path=...`).
 
-Inspect the first highlight, a mid-word sweep, a row handoff and the release. When a custom exit replaces a row transition, check which layers still own an exit. Follow a character with ruby until both the last fragment and the reading have cleared. Check the longest line and densest reading before exporting the whole song.
+Inspect the first highlight, a mid-word sweep and the release. At a section change, compare three consecutive lines in each voice. Check that their display order follows the singing order. A free row can show the third line before the second even when the layout reports no collisions. When a custom exit replaces a row transition, check which layers still own an exit. Follow a character with ruby until both the last fragment and the reading have cleared. Check the longest line and densest reading before exporting the whole song.
 
 Check meaning and function separately. What association would be lost by changing the shape, even if the timing stayed clear? At playback size, does the cue guide the eye or convey the intended accent? A simple timing mark can earn its place through legibility alone. Cut decoration that contributes neither meaning nor guidance.
 
