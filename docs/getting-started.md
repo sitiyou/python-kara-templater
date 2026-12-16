@@ -20,10 +20,7 @@ The examples use [karaoke.ass](../examples/karaoke.ass) in the checkout. With an
 python -m kara_templater examples/karaoke.ass build/out.hook
 ```
 
-Use `--help` to see the preset options, or pass `--effect examples/basic_wipe.py`
-to use a Python template. Effect scripts expose `build(document) -> Scene`.
-Use `--resources` with an output directory to export unpacked renderer
-resources.
+Use `--help` for preset options or `--effect` to load the Python template below. Use `--resources` with an output directory to export unpacked renderer resources.
 
 The equivalent building blocks in Python are `Document`, `Track`, and `Scene`:
 
@@ -58,6 +55,8 @@ def build(document: Document) -> Scene:
 python -m kara_templater examples/multi_reading.ass build/lead.hook --effect lead.py
 ```
 
+Check the words and timing with this minimal wipe. Use the [visual index](examples/README.md) to pick a comparison. Try [a band and dust on the same phrase](tutorials/lyric-highlights.md) or explore [post-sweep exits and line handoffs](guides/effects.md).
+
 ## Preview in your browser
 
 Open the effect gallery from the site header and choose Scanline and glow. Pause on the final syllable and try changing the band width. To load your own scene, follow [Compile in a browser](output/hook.md#compile-in-a-browser).
@@ -84,11 +83,11 @@ to the actual constant frame rate. The fallback defaults to 60 fps.
 
 ## Run the examples
 
-Run `python examples/basic_wipe.py` from the checkout root after installing the
-package. All scripts below write under `build/`.
+Run these scripts from the checkout root. Each writes under `build/`.
 
 | Script | Demonstrates |
 | --- | --- |
+| [stipple.py](../examples/stipple.py) | Sweep-front dust with `--effect`, plus illustrations and peeling ink when run directly |
 | [basic_wipe.py](../examples/basic_wipe.py) | Sweep, scanline, glow, double outline, gradient, and transitions |
 | [bilingual_tracks.py](../examples/bilingual_tracks.py) | Two tracks sharing one lyric source in top and bottom regions |
 | [wgsl_material.py](../examples/wgsl_material.py) | Layout-driven ornaments with WGSL paint and motion |

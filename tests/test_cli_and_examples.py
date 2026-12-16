@@ -1,15 +1,33 @@
 """Behavioral tests for the Hook-only CLI and all runnable examples."""
 
+import inspect
 import runpy
 import shutil
 import subprocess
 import sys
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
-from kara_templater import Document, Scene, Track, wasm_assets_dir
+import pytest
+
+from examples import component_previews, stipple
+from kara_templater import (
+    Document,
+    LyricSegment,
+    LyricSource,
+    LyricUnit,
+    ParticlePreset,
+    Scene,
+    StippleWake,
+    Track,
+    WipeHighlight,
+    resolve_font,
+    wasm_assets_dir,
+)
 from kara_templater.__main__ import _build_parser, _default_scene
+from tools.build_docs_site import recipe_source, validate_related
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
@@ -264,3 +282,68 @@ faces.forEach(f => f.close());
     )
     proc = subprocess.run(["node", str(script)], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
+
+
+def lyric_documents() -> tuple[Document, Document]:
+    line = LyricSource("lead", 1, 3, "夜空に", (
+        LyricUnit(0, 2, (LyricSegment(1, 2.5, "よぞら"),)),
+        LyricUnit(2, 3, (LyricSegment(2.5, 3),)),
+    ))
+    return Document.load(EXAMPLES / "karaoke.ass"), Document.from_lyrics([line])
+
+
+@pytest.mark.parametrize("builder", [stipple.build, stipple.illustrated_demo])
+def test_stipple_lyric_inputs(builder: Callable[[Document], Scene]):
+    for document in lyric_documents():
+        assert b"//!HOOK MAIN" in builder(document).compile_hook()
+    ass = (EXAMPLES / "karaoke.ass").read_text(encoding="utf-8")
+    for empty in (
+        Document(),
+        Document.from_lyrics([]),
+        Document.parse(ass.replace("Dialogue:", "Comment:")),
+        Document.parse(ass.split("{")[0] + r"{\k50}"),
+        Document.from_lyrics([LyricSource("zero", 1, 1, "夜", ())]),
+    ):
+        with pytest.raises(ValueError, match="non-empty lyrics"):
+            builder(empty)
+
+
+def test_particle_preview_triggers():
+    [onset] = component_previews.build("decoration-twinkle")._items
+    [front] = component_previews.build("stipple-wake")._items
+    assert isinstance(onset, Track) and isinstance(front, Track)
+    assert isinstance(onset.particles, ParticlePreset)
+    assert onset.particles.kind == "twinkle"
+    assert isinstance(onset.highlight, WipeHighlight) and onset.highlight.wake is None
+    assert isinstance(front.highlight, WipeHighlight)
+    assert isinstance(front.highlight.wake, StippleWake)
+    assert front.particles is None
+
+
+with (ROOT / "docs/examples/gallery.toml").open("rb") as gallery_file:
+    GALLERY = tomllib.load(gallery_file)["demo"]
+
+
+@pytest.mark.parametrize("slug", [demo["id"] for demo in GALLERY])
+def test_downloaded_gallery_template(slug: str):
+    factory = component_previews.GALLERY[slug]
+    as_template = "document" in inspect.signature(factory).parameters
+    code = recipe_source(slug, as_template=as_template)
+    namespace: dict[str, Any] = {"__name__": "download"}
+    exec(compile(code, f"{slug}.py", "exec"), namespace)
+    build = namespace["build"]
+    if slug == "lollipop" and resolve_font("Zen Maru Gothic Black").get("match") == "fallback":
+        pytest.skip("Lollipop requires the documentation site's Zen Maru Gothic Black")
+    assert b"//!HOOK MAIN" in build().compile_hook()
+    for document in lyric_documents():
+        scene = build(document)
+        assert (scene.width, scene.height) == (document.width, document.height)
+        assert any(isinstance(item, Track) and item.source is document for item in scene._items)
+        assert b"//!HOOK MAIN" in scene.compile_hook()
+
+
+def test_related_gallery_recipes():
+    validate_related(GALLERY)
+    for changes in ({}, {"related": []}, {"related": ["self"]}, {"related": ["missing"]}):
+        with pytest.raises(ValueError, match="related"):
+            validate_related([{"id": "self", "components": ["glow"], **changes}])

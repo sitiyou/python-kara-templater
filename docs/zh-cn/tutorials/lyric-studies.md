@@ -1,6 +1,6 @@
 # 动效对比研究
 
-在同一套包含短音、长音、注音读音与独立和声的歌词样本上，横向对比八种卡拉 OK 动效机制。挑一种契合歌曲气质的运动方式，先观察它在快慢音节上的表现，再决定是否与其他效果叠加。
+下方的历史动图用同一套歌词对照八种动效，涵盖短音、长音、注音与独立和声。挑一种契合歌曲气质的运动方式，先观察它在快慢音节上的表现，再决定是否与其他效果叠加。
 
 ![八种日语卡拉 OK 动效对比预览](../../examples/assets/lyric-studies.gif)
 
@@ -15,14 +15,19 @@
 | `writing` | 隐藏原始字面，仅随走字前沿显形并飘起光尘粒子 |
 | `petals` | 唱完后字符与注音飘散离场，花瓣粒子按各自生命周期飘落 |
 | `echo` | 主基线保持静止，唱到时持续升起并淡出彩色重影副本 |
-| `sparkles` | 亮星粒子紧随走字前沿，在原本可见的歌词上闪烁 |
+| `sparkles` | 星光在可见文字上闪烁，看起来沿走字方向移动 |
 
-## 内置规则与自定义曲线
+## 对照起音星光与前沿点彩
+
+下面用当前组件近似演示动图里的脉冲、散开和闪光，另加前沿点彩作对照。各组件自带示范歌词，这些命令无法逐帧复现历史 GIF。
+
+`decoration-twinkle` 用 `ParticlePreset("twinkle")` 在音符起音时发射星点。长音可能一次发射更多星点。`stipple-wake` 用 `StippleWake` 在扫色前沿经过笔画时扬粉。长音中段留意新粉粒从哪里冒出来。
 
 ```sh
-python -m examples.component_previews pulse-and-drift build/pulse.hook
+python -m examples.component_previews highlight-utopia build/pulse.hook
 python -m examples.component_previews exit-scatter-out build/scatter.hook
-python -m examples.component_previews sweep-particles build/stars.hook
+python -m examples.component_previews decoration-twinkle build/stars.hook
+python -m examples.component_previews stipple-wake build/wake.hook
 ```
 
 用一个短音和末尾长音作对照。强调起音时用高亮脉冲，散开效果则只在退场加有种子的动作，演唱期间保持稳定。弯曲轨迹可以复用[自定义动画](custom-animation.md)里的波形函数。

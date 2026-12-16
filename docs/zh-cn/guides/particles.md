@@ -2,7 +2,16 @@
 
 装饰既可以按演唱起音触发，也可以作为独立绘图使用自己的时钟。固定随机种子后，来回拖动仍可以对照同一条运动轨迹。
 
-## 沿歌词发射粒子
+## 先选触发时机
+
+| 时机 | 写法 | 对照预览 |
+| --- | --- | --- |
+| 音符起音 | `Track.particles` 使用 `ParticlePreset("twinkle")`，起音时发射一簇星光 | `decoration-twinkle` |
+| 扫色前沿经过笔画 | `WipeHighlight.wake` 使用 `StippleWake`，沿笔画扬粉，保留字形 | `stipple-wake` |
+| 扫色经过后 | `WipeHighlight.dissolve` 使用 `StippleDissolve`，已唱笔画延迟剥离 | `stipple-dissolve` |
+| 跨行点彩交接 | `TransitionPreset(morph=0.65, morph_style="stipple")`，前一句化为点彩，在同一行位聚成下一句 | `stipple-morph` |
+
+## 在音符起音时发射星光
 
 ```python
 from kara_templater import Color, Document, ParticlePreset, Scene, Track, WipeHighlight

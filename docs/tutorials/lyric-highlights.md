@@ -37,6 +37,19 @@ for syllable in row.syllables:
     print(syllable.bounds.center, syllable.timing)
 ```
 
+## Trade the scanline for dust on the same phrase
+
+Keep the timing, colours and pulse of 星の声. Replace only the band with dust from the body strokes. Pause both Hooks at 2.35 seconds. Watch the front cross 声 while こえ changes colour without shedding dust. [Compare particle triggers](../guides/particles.md).
+
+```python
+from dataclasses import replace
+from kara_templater import StippleWake
+
+dust = replace(highlight, scanline=None, wake=StippleWake(seed=7, include_ruby=False))
+alternate = Scene(width=song.width, height=song.height).add(replace(lead, highlight=dust))
+alternate.export("build/wake.hook")
+```
+
 ## Slant the sweep for italic text
 
 Set `angle=0` for a vertical boundary or lean the front with `angle=12`. Compare the slant against the strokes of an italic letter. Use `reverse=True` to change direction and `feather` to soften the transition.

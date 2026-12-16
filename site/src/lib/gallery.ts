@@ -12,6 +12,7 @@ export interface DemoTranslation {
 export interface Demo {
   id: string;
   components?: string[];
+  related: string[];
   title: string;
   short?: string;
   summary: string;
@@ -36,6 +37,14 @@ export interface LocalizedDemo extends Demo {
 
 export const demos: Demo[] = entries;
 export const recipes = demos.filter((demo) => demo.components?.length);
+
+export function selectRecipes(ids: string[], locale: Locale): LocalizedDemo[] {
+  return ids.map((id) => {
+    const recipe = recipes.find((demo) => demo.id === id);
+    if (!recipe) throw new Error(`Unknown gallery recipe: ${id}`);
+    return localizeDemo(recipe, locale);
+  });
+}
 
 export function localizeDemo(demo: Demo, locale: Locale): LocalizedDemo {
   const tr = locale === "zh-cn" ? demo["zh-cn"] : undefined;

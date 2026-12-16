@@ -1,5 +1,6 @@
-"""Morph two illustrations above lyrics with a stipple wake and swept-ink dissolve."""
+"""Apply sweep-front dust with --effect, or run the illustrated demo directly."""
 
+import re
 from pathlib import Path
 
 from kara_templater import (
@@ -19,14 +20,52 @@ from kara_templater import (
 )
 
 
+def wake_track(document: Document) -> Track:
+    """Use this track alone for a whole song. Leave the readings free of dust."""
+    return Track(
+        source=document,
+        color=Color.hex("#F6EADB"),
+        highlight=WipeHighlight(
+            color=Color.hex("#F3AA80"),
+            front_color=Color.hex("#EA866F"),
+            feather=em(0.14),
+            wake=StippleWake(seed=7, include_ruby=False),
+        ),
+    )
+
+
+def lyric_windows(document: Document) -> list[tuple[float, float]]:
+    windows = [
+        (line.start, line.end)
+        for line in document.lyric_sources
+        if line.text.strip() and line.end > line.start
+    ]
+    windows.extend(
+        (event.start, event.end)
+        for event in document.events
+        if event.kind == "dialogue"
+        and event.end > event.start
+        and re.sub(r"\{[^}]*\}", "", event.text).strip()
+    )
+    if not windows:
+        raise ValueError("Stipple requires non-empty lyrics with a positive duration")
+    return windows
+
+
 def build(document: Document) -> Scene:
-    """Build the example over the document's lyric interval."""
-    first = min(event.start for event in document.events)
-    last = max(event.end for event in document.events)
+    """Use just the wake for --effect. The standalone demo adds two illustrations."""
+    lyric_windows(document)
+    return Scene(width=document.width, height=document.height).add(wake_track(document))
+
+
+def illustrated_demo(document: Document) -> Scene:
+    """Time the illustrations to the demo and let the swept ink dissolve."""
+    windows = lyric_windows(document)
+    first = min(start for start, _ in windows)
+    last = max(end for _, end in windows)
     half = (first + last) / 2
     amber = Color.hex("#F4BC73")
     coral = Color.hex("#EA866F")
-    apricot = Color.hex("#F3AA80")
     white = Color.hex("#F6EADB")
     dot = VectorPath.star(4, outer_radius=1, inner_radius=0.55)
     vignette = StippleVignette(
@@ -37,13 +76,13 @@ def build(document: Document) -> Scene:
         position=Vec2(document.width / 2, document.height * 0.32),
         particle_shape=dot,
     )
-    lyrics = Track(
+    track = Track(
         source=document,
         rows=1,
         tail=1.2,
         color=white,
         highlight=WipeHighlight(
-            color=apricot,
+            color=Color.hex("#F3AA80"),
             front_color=coral,
             feather=em(0.14),
             wake=StippleWake(colors=(amber, coral, white), particle_shape=dot),
@@ -54,9 +93,9 @@ def build(document: Document) -> Scene:
             ),
         ),
     )
-    return Scene(width=document.width, height=document.height).add(vignette).add(lyrics)
+    return Scene(width=document.width, height=document.height).add(vignette).add(track)
 
 
 if __name__ == "__main__":
     doc = Document.load(Path(__file__).with_name("karaoke.ass"))
-    build(doc).export(Path("build/stipple.hook"))
+    illustrated_demo(doc).export(Path("build/stipple.hook"))

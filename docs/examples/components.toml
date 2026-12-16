@@ -105,8 +105,8 @@ api = "enter=\"write\""
 reference = "motion#transitionpreset"
 title = "Write"
 zh = "逐字描线"
-details = "Traces the contours of each glyph, then reveals its fill and outline."
-zh_details = "依次沿字形轮廓描线，再显出填充和描边。"
+details = "Trace each outline on entry, then reveal the fill and border."
+zh_details = "入场时逐字描线，让轮廓显影，再露出填充与描边。"
 still = 0.56
 
 [[component]]
@@ -318,6 +318,8 @@ api = "Track(particles=ParticlePreset('twinkle'), ...)"
 reference = "tracks#track"
 title = "Drifting stars"
 zh = "漂移星光"
+details = "A burst of stars marks each note onset. Longer notes can launch more stars."
+zh_details = "每个音符起音时发射一簇星光，长音可以一次带出更多星点。"
 
 [[component]]
 id = "decoration-twinkle-classic"
@@ -500,6 +502,8 @@ api = "shadow"
 reference = "tracks#track"
 title = "Offset shadow"
 zh = "偏移阴影"
+details = "A hard shadow shifts down and right like a second, misregistered print layer."
+zh_details = "硬边字影向右下偏移，形成印刷套色错位的效果。"
 
 [[component]]
 id = "type-soft-shadow"
@@ -508,8 +512,8 @@ api = "Track.shadow + Track.blur"
 reference = "tracks#track"
 title = "Soft offset shadow"
 zh = "柔和的偏移阴影"
-details = "A separate blurred shadow track sits behind crisp lyrics and ruby readings so the foreground strokes stay sharp."
-zh_details = "将模糊留在独立的阴影层，让前景歌词与注音笔画保持清晰锐利。"
+details = "A blue-grey backplate makes the soft shadow visible. Blur just the shadow track to keep the lyrics and ruby sharp."
+zh_details = "蓝灰色背板衬出柔影。只模糊独立的阴影轨，正文和注音保持清晰。"
 
 [[component]]
 id = "sweep-color"
@@ -648,8 +652,8 @@ api = "ContourHighlight"
 reference = "tracks#contourhighlight"
 title = "Karaoke highlight along glyph outlines"
 zh = "字形轮廓走字"
-details = "A soft scanline follows the contours and leaves sung color behind. Ruby colors in on its own timing."
-zh_details = "柔边扫色线沿字形轮廓前进。正文和注音按各自的计时扫色，扫过的部分保留已唱色。"
+details = "A soft band traces the glyph outlines in time with the singing. Ruby follows its own timing."
+zh_details = "柔边光带沿轮廓描线，扫过的笔画留下已唱色。正文和注音分别按自己的节奏变色。"
 still = 2.12
 
 [[component]]
@@ -684,8 +688,8 @@ zh = "分步扫色"
 [[component]]
 id = "cue-icons"
 group = "cues"
-api = "Icon('circle' | 'star' | 'petal')"
-reference = "tracks#track"
+api = "Icon('star', size=82)"
+reference = "scenes#icon"
 title = "Cue icon shapes"
 zh = "导唱图标样式"
 details = "Displays the three built-in countdown icon shapes—circle, star, and petal."
@@ -892,7 +896,7 @@ still = 1.98
 [[component]]
 id = "karaoke-rows"
 group = "layout"
-api = "Track(rows=2)"
+api = "Track(source=document, rows=2)"
 reference = "tracks#track"
 title = "Alternating lyric rows"
 zh = "交替放置歌词行"
@@ -900,7 +904,7 @@ zh = "交替放置歌词行"
 [[component]]
 id = "replacement-reflow"
 group = "layout"
-api = "LyricReplacement(layout=\"reflow\")"
+api = "LyricReplacement(LyricSpan.text('line', 'HOSHI'), 'ほし', at='release', layout='reflow', reflow_duration=0.35)"
 reference = "tracks#lyricreplacement"
 title = "Reflow a line after replacing a word"
 zh = "换字后重排歌词"
@@ -1008,6 +1012,8 @@ api = "Group(motion=Motion(...), ...)"
 reference = "scenes#group"
 title = "Scale lettering and a vector ring together"
 zh = "文字与矢量图形一起缩放"
+details = "The ring and lettering scale around one pivot. Replace the ring with a filled rectangle for a label backplate."
+zh_details = "圆环和文字绕同一中心缩放。用填充矩形替换圆环作为背板，底牌就会跟着文字缩放。"
 
 [[component]]
 id = "rectangle-function"
@@ -1090,12 +1096,12 @@ zh_details = "在唱前与唱后色的羽化交界处额外叠加第三种前沿
 [[component]]
 id = "stipple-wake"
 group = "sweep"
-api = "WipeHighlight(wake=StippleWake())"
+api = "WipeHighlight(color=Color.hex('#f3aa80'), wake=StippleWake(seed=7))"
 reference = "tracks#stipplewake"
 title = "Stipple wake along the wipe front"
 zh = "走字前沿点彩尾迹"
-details = "Matte stipple particles lift off filled strokes as the sweep passes, following both body text and ruby."
-zh_details = "走字前沿扫过笔画时扬起哑光点彩砂雾尾迹，正文与注音同步跟随。"
+details = "Sweep particles lift from each stroke as the wipe front crosses it. The stipple trail follows both body and ruby without removing ink."
+zh_details = "扫色粒子从前沿经过的笔画上扬起。正文和注音都留下前沿点彩尾迹，字形保持完整。"
 still = 1.85
 
 [[component]]
@@ -1233,7 +1239,7 @@ still = 1.52
 [[component]]
 id = "stipple-dissolve"
 group = "post"
-api = "WipeHighlight(dissolve=StippleDissolve())"
+api = "WipeHighlight(color=Color.hex('#f3aa80'), dissolve=StippleDissolve(delay=0.4))"
 reference = "tracks#stippledissolve"
 title = "Dissolve swept ink into particles"
 zh = "扫后字形点彩消散"

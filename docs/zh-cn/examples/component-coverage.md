@@ -8,7 +8,7 @@
 python -m examples.component_previews entry-wave-in build/wave.hook
 ```
 
-直接以日文歌词全幅预览各项入退场、走字前沿、排版样式与运动组件的效果。全部可用 ID 见[组件目录](../../examples/components.toml)。
+[组件目录](../../examples/components.toml)列出下表各张卡片的 ID。预览命令也接受[画廊配方 ID](../../examples/gallery.toml)，例如 `ink-dust`。
 
 ## 入场
 
@@ -97,7 +97,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 跟随唱后色 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |
 | 渐变扫描线 | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) |
 | 走字前沿染色 | [`WipeHighlight.front_color`](../../reference/tracks.md#wipehighlight) |
-| 走字前沿点彩尾迹 | [`WipeHighlight(wake=StippleWake())`](../../reference/tracks.md#stipplewake) |
+| 走字前沿点彩尾迹 | [`WipeHighlight(color=Color.hex('#f3aa80'), wake=StippleWake(seed=7))`](../../reference/tracks.md#stipplewake) |
 
 ## 扫后效果
 
@@ -115,7 +115,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 整字粒子消散 | [`exit="dissolve_out", exit_timing=PostSweep(lag=1)`](../../reference/motion.md#postsweep) |
 | 花瓣飘散 | [`exit="petal", exit_timing=PostSweep(lag=1)`](../../reference/motion.md#postsweep) |
 | 逐字星光 | [`exit="sparkle", exit_timing=PostSweep(lag=1)`](../../reference/motion.md#postsweep) |
-| 扫后字形点彩消散 | [`WipeHighlight(dissolve=StippleDissolve())`](../../reference/tracks.md#stippledissolve) |
+| 扫后字形点彩消散 | [`WipeHighlight(color=Color.hex('#f3aa80'), dissolve=StippleDissolve(delay=0.4))`](../../reference/tracks.md#stippledissolve) |
 
 ## 粒子与残影
 
@@ -144,7 +144,7 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 导唱符的三种摆位 | [`LyricCue · Track.cues`](../../reference/documents.md#lyriccue) |
 | 连续扫色 | [`Track.cues`](../../reference/documents.md#lyriccue) |
 | 分步扫色 | [`Track.cues`](../../reference/tracks.md#track) |
-| 导唱图标样式 | [`Icon('circle' \| 'star' \| 'petal')`](../../reference/tracks.md#track) |
+| 导唱图标样式 | [`Icon('star', size=82)`](../../reference/scenes.md#icon) |
 | 文字倒数 | [`Track.cues`](../../reference/tracks.md#track) |
 
 ## 字体与字形样式
@@ -185,8 +185,8 @@ python -m examples.component_previews entry-wave-in build/wave.hook
 | 换句时保留相同字形 | [`TransitionPreset(morph_matching="shape")`](../../reference/motion.md#transitionpreset) |
 | 让未匹配字形也参与形变 | [`TransitionPreset(morph_transform_mismatches=True)`](../../reference/motion.md#transitionpreset) |
 | 同槽歌词点彩形变 | [`TransitionPreset(morph=…, morph_style="stipple")`](../../reference/motion.md#transitionpreset) |
-| 交替放置歌词行 | [`Track(rows=2)`](../../reference/tracks.md#track) |
-| 换字后重排歌词 | [`LyricReplacement(layout="reflow")`](../../reference/tracks.md#lyricreplacement) |
+| 交替放置歌词行 | [`Track(source=document, rows=2)`](../../reference/tracks.md#track) |
+| 换字后重排歌词 | [`LyricReplacement(LyricSpan.text('line', 'HOSHI'), 'ほし', at='release', layout='reflow', reflow_duration=0.35)`](../../reference/tracks.md#lyricreplacement) |
 | 带时间轴的自定义歌词符号 | [`Track.symbols + LyricSymbol`](../../reference/tracks.md#track) |
 | 文字与矢量图形一起缩放 | [`Group(motion=Motion(...), ...)`](../../reference/scenes.md#group) |
 

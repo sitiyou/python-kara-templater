@@ -3,7 +3,7 @@ import {Code} from "@astrojs/starlight/components";
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import catalog from "../../../build/docs-site/components.json";
 import LivePreview from "./LivePreview.astro";
-import {localizeDemo, previewUrl, recipes, type Demo} from "../lib/gallery";
+import {localizeDemo, previewUrl, selectRecipes, type Demo} from "../lib/gallery";
 import {getUi, type Locale, url} from "../lib/i18n";
 
 interface Props {
@@ -17,9 +17,7 @@ const ui = getUi(locale);
 
 const cards: Record<string, {title: string; zh: string}> = catalog.cards;
 const components = demo.components ?? [];
-const related = components.length
-	? recipes.filter((item) => item.id !== demo.id).slice(0, 3).map((item) => localizeDemo(item, locale))
-	: [];
+const related = selectRecipes(demo.related, locale);
 ---
 
 <StarlightPage

@@ -8,7 +8,7 @@ Open a component preview to see a specific effect. Use the gallery's runnable co
 python -m examples.component_previews entry-wave-in build/wave.hook
 ```
 
-Preview each entrance, exit, sweep, typography, and motion component directly on Japanese lyrics. The [catalogue](../../docs/examples/components.toml) contains every ID accepted by the preview script.
+The [component catalogue](components.toml) lists the IDs for the cards below. The same command also accepts [gallery recipe IDs](gallery.toml), such as `ink-dust`.
 
 ## Entry
 
@@ -97,7 +97,7 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 | Follow the sung colour | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |
 | Gradient scanline | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) |
 | Tinted wipe edge | [`WipeHighlight.front_color`](../reference/tracks.md#wipehighlight) |
-| Stipple wake along the wipe front | [`WipeHighlight(wake=StippleWake())`](../reference/tracks.md#stipplewake) |
+| Stipple wake along the wipe front | [`WipeHighlight(color=Color.hex('#f3aa80'), wake=StippleWake(seed=7))`](../reference/tracks.md#stipplewake) |
 
 ## Post-sweep effects
 
@@ -115,7 +115,7 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 | Burst into particles | [`exit="dissolve_out", exit_timing=PostSweep(lag=1)`](../reference/motion.md#postsweep) |
 | Release petals | [`exit="petal", exit_timing=PostSweep(lag=1)`](../reference/motion.md#postsweep) |
 | Sparkle on release | [`exit="sparkle", exit_timing=PostSweep(lag=1)`](../reference/motion.md#postsweep) |
-| Dissolve swept ink into particles | [`WipeHighlight(dissolve=StippleDissolve())`](../reference/tracks.md#stippledissolve) |
+| Dissolve swept ink into particles | [`WipeHighlight(color=Color.hex('#f3aa80'), dissolve=StippleDissolve(delay=0.4))`](../reference/tracks.md#stippledissolve) |
 
 ## Particles and echoes
 
@@ -144,7 +144,7 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 | Count-in placement | [`LyricCue · Track.cues`](../reference/documents.md#lyriccue) |
 | Continuous color wipe | [`Track.cues`](../reference/documents.md#lyriccue) |
 | Stepped color wipe | [`Track.cues`](../reference/tracks.md#track) |
-| Cue icon shapes | [`Icon('circle' \| 'star' \| 'petal')`](../reference/tracks.md#track) |
+| Cue icon shapes | [`Icon('star', size=82)`](../reference/scenes.md#icon) |
 | Text countdown | [`Track.cues`](../reference/tracks.md#track) |
 
 ## Typography
@@ -185,8 +185,8 @@ Preview each entrance, exit, sweep, typography, and motion component directly on
 | Keep matching glyphs between lyrics | [`TransitionPreset(morph_matching="shape")`](../reference/motion.md#transitionpreset) |
 | Morph the remaining glyphs | [`TransitionPreset(morph_transform_mismatches=True)`](../reference/motion.md#transitionpreset) |
 | Morph lyrics through stipple particles | [`TransitionPreset(morph=…, morph_style="stipple")`](../reference/motion.md#transitionpreset) |
-| Alternating lyric rows | [`Track(rows=2)`](../reference/tracks.md#track) |
-| Reflow a line after replacing a word | [`LyricReplacement(layout="reflow")`](../reference/tracks.md#lyricreplacement) |
+| Alternating lyric rows | [`Track(source=document, rows=2)`](../reference/tracks.md#track) |
+| Reflow a line after replacing a word | [`LyricReplacement(LyricSpan.text('line', 'HOSHI'), 'ほし', at='release', layout='reflow', reflow_duration=0.35)`](../reference/tracks.md#lyricreplacement) |
 | Custom timed lyric symbol | [`Track.symbols + LyricSymbol`](../reference/tracks.md#track) |
 | Scale lettering and a vector ring together | [`Group(motion=Motion(...), ...)`](../reference/scenes.md#group) |
 

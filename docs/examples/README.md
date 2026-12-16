@@ -2,6 +2,21 @@
 
 Choose a template by the effect you want, then run its command from the repository root to export a Hook for your song.
 
+## Compare effects by visual goal
+
+Run `python -m examples.component_previews stipple-wake build/test.hook` from the repository root. Substitute any ID below. The previews use different samples. Try two treatments on the same phrase with the same type size and timing.
+
+| Visual question | IDs to compare | What to watch |
+| --- | --- | --- |
+| What defines the letters at rest? | `secondary-outline`, `type-shadow`, `type-soft-shadow`, `dry-ink` | Check the gaps between strokes against a second rim, hard offset, soft shadow or grain. |
+| How do you find the first letter? | `entry-write`, `entry-tracking-in`, `entry-char-drip`, `entry-four-way-in` | Keep the lead-in fixed. See when the outline, spacing and motion settle. |
+| How far into a held note are you? | `highlight-no-wipe`, `highlight-none`, `contour-highlight`, `independent-wipes` | Compare a syllable switch, horizontal wipe, contour trace and separate fill and outline clocks. |
+| What moves beyond the strokes? | `decoration-twinkle`, `stipple-wake`, `lyric-echo` | Halfway through a vowel, locate the star burst and fresh dust. Check whether echoes cover the next row. |
+| Which letter takes the accent? | `highlight-zoom-pulse`, `circumscribe`, `lyric-fragments`, `replacement-reflow` | Watch nearby letters and ruby during a sustained zoom, onset frame, split or replacement at release. |
+| When does the ink clear? | `exit-unwrite`, `post-unwrite`, `post-unwrite-now`, `stipple-dissolve` | Compare row exit, one-glyph lag, immediate erasure and gradual peeling. Follow the final pair and shared ruby. |
+| What carries into the next line? | `same-row-morph`, `matching-shapes`, `matching-shapes-morph`, `stipple-morph` | Repeat a letter across two lines in one row. Track matches, unmatched shapes and regrouping dots. |
+| What helps you count in? | `object-group`, `vector-guide`, `cue-placement`, `cue-wipe-stepped` | Compare a grouped shape, inline symbol and stepped cue. Check room above the readings. |
+
 ## Find an example by its visual goal
 
 - [basic_wipe.py](../../examples/basic_wipe.py) — Soft sweep, scanline, glow and double outline
@@ -11,7 +26,7 @@ Choose a template by the effect you want, then run its command from the reposito
 - [prepared_preview.py](../../examples/prepared_preview.py) — Export separate windows from one prepared scene
 - [path_morph.py](../../examples/path_morph.py) — Morph circle, square and star outlines
 - [text_morph.py](../../examples/text_morph.py) — Pair glyphs for a phrase transition
-- [stipple.py](../../examples/stipple.py) — Particle silhouettes, a sweep-front stipple wake, and swept-ink dissolve
+- [stipple.py](../../examples/stipple.py) — Use `--effect` for the wake alone. Run the script directly for illustrations and dissolving ink.
 - [timed_dissolve.py](../../examples/timed_dissolve.py) — Dissolve two glyphs behind the sweep and finish in order at line end
 
 | Visual goal | Where to start |
@@ -19,7 +34,7 @@ Choose a template by the effect you want, then run its command from the reposito
 | Sweep the fill of a lyric with two outlines | [Outline and fill](../guides/karaoke-effects.md) and the `gradient-outline-wipe` gallery example below |
 | Coordinate singers, alternating rows and pickups | [Design a song layout](../tutorials/karaoke-design.md) |
 | Mark attacks with a symbol or reveal letters through a fixed cut | [Timing and entrance recipes](../tutorials/effect-recipes.md) |
-| Compare eight approaches on identical lyrics | [Motion studies](../tutorials/lyric-studies.md) |
+| Compare eight historical motion studies | [Motion studies](../tutorials/lyric-studies.md) |
 | Leave an echo, scatter petals or trail the sweep front | [Particles, copies and echoes](../guides/particles.md) |
 
 ## Whole-song templates
@@ -105,6 +120,8 @@ python -m examples.component_previews gradient-outline-wipe build/gradient.hook
 | --- | --- |
 | `scanline-and-glow` | Make the singing position easy to follow during a held note. Tune the scanline width and strength for your font size. |
 | `gradient-outline-wipe` | Highlight sung text with a gradient while keeping edges legible across bright and dark shots. Adapt both outline colours to the footage. |
+| `ink-dust` | Keep a fine ink rim and lift amber dust from body strokes alone. |
+| `mint-unwrite` | Trace pale blue letters on entry, then erase each one as the next turns mint. |
 | `lollipop` | A heavy rounded face, cream rim, hard shadow and a blue-to-pink sweep. Start here for candy-sticker lettering. |
 | `coral-italic` | Slanted bold type, a burgundy shadow and a narrow coral sweep. Start here for forward-driving vocals. |
 | `porcelain-mincho` | Ivory Mincho, a blurred shadow and a jade gradient. Start here for a soft, quiet look with legible fine strokes. |
@@ -116,7 +133,7 @@ python -m examples.component_previews gradient-outline-wipe build/gradient.hook
 | `winter-frost` | Translucent ice-blue Mincho with a wide feathered aurora sweep, cool halo and drifting snowflakes. |
 | `frosted-coral` | Translucent frosted-silver Mincho sweeping into coral-rimmed white with fading optical arc ripples. |
 
-Download the script from a lettering example and pass it to `--effect` to apply the style to your own timed ASS file. The gallery page includes the command.
+Download any gallery script and pass it to `--effect` to apply the style to your own timed ASS file. The gallery page includes the command.
 
 ## Next steps
 

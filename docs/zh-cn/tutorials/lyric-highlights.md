@@ -37,6 +37,19 @@ for syllable in row.syllables:
     print(syllable.bounds.center, syllable.timing)
 ```
 
+## 在同一句上把扫描线换成前沿点彩
+
+沿用上面的「星の声」、配色与起音脉冲，只把光带换成正文扬粉。停在 2.35 秒，对比「声」的笔画前沿，确认「こえ」只换色、不扬粉。两种粒子的触发时机见[粒子指南](../guides/particles.md)。
+
+```python
+from dataclasses import replace
+from kara_templater import StippleWake
+
+dust = replace(highlight, scanline=None, wake=StippleWake(seed=7, include_ruby=False))
+alternate = Scene(width=song.width, height=song.height).add(replace(lead, highlight=dust))
+alternate.export("build/wake.hook")
+```
+
 ## 为斜体歌词倾斜走字前沿
 
 `angle=0` 是竖直边界，`angle=12` 让前沿倾斜。用斜体字的笔画对照角度。`reverse=True` 改变方向，`feather` 调整羽化。

@@ -2,7 +2,16 @@
 
 Choose between an ornament triggered by the singer and a separate drawing with its own clock. A fixed seed lets you compare the same flight after seeking.
 
-## Emit particles along the lyrics
+## Choose when particles appear
+
+| Trigger | Setting and visible change | Preview ID |
+| --- | --- | --- |
+| Note onset | Set `Track.particles` to `ParticlePreset("twinkle")` for a burst of stars. | `decoration-twinkle` |
+| Wipe front crossing ink | Set `WipeHighlight.wake` to `StippleWake` to lift dust while keeping the strokes. | `stipple-wake` |
+| After the front passes | Set `WipeHighlight.dissolve` to `StippleDissolve` to peel away sung ink after a delay. | `stipple-dissolve` |
+| Line handoff | `TransitionPreset(morph=0.65, morph_style="stipple")` gathers dots from the outgoing line into the next line in the same row. | `stipple-morph` |
+
+## Emit stars at note onset
 
 ```python
 from kara_templater import Color, Document, ParticlePreset, Scene, Track, WipeHighlight

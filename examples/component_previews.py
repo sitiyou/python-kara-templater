@@ -197,43 +197,24 @@ def soft_shadow_comparison() -> Scene:
     return scene.add(background, shadow_layer, lead)
 
 
-def scanline_and_glow() -> Scene:
-    band = Scanline(color=GOLD, width=16, softness=5)
-    track = replace(
-        sample_track(
+def scanline_and_glow(document: Document | None = None) -> Scene:
+    if document is None:
+        scene = Scene(width=WIDTH, height=HEIGHT, end=4)
+        base = sample_track(
             sample_line(("夜空", 0.30), ("に", 0.25), ("響く", 0.40), ("光の中", 1.05))
-        ),
-        glow=Glow(PINK, border=3, blur=6),
-        after_glow=Glow(CYAN, border=3, blur=6),
-        highlight=WipeHighlight(color=CYAN, feather=8, scanline=band),
-    )
-    return Scene(width=WIDTH, height=HEIGHT, end=4).add(track)
-
-
-def onset_sparkles() -> Scene:
+        )
+    else:
+        scene, base, _ = lettering_sample(document)
+    px = base.size / 39  # The original preview uses a 39 px em.
+    band = Scanline(color=GOLD, width=16 * px, softness=5 * px)
     track = replace(
-        sample_track(
-            sample_line(
-                ("星", 0.15),
-                ("の", 0.15),
-                ("海", 0.28),
-                ("を", 0.47),
-                ("駆け抜けて", 0.95),
-            )
-        ),
-        particles=ParticlePreset("twinkle", seed=4),
+        base,
+        color=WHITE,
+        glow=Glow(PINK, border=3 * px, blur=6 * px),
+        after_glow=Glow(CYAN, border=3 * px, blur=6 * px),
+        highlight=WipeHighlight(color=CYAN, feather=8 * px, scanline=band),
     )
-    return Scene(width=WIDTH, height=HEIGHT, end=4).add(track)
-
-
-def pulse_and_slide() -> Scene:
-    track = replace(
-        sample_track(sample_line(("光", 0.2), ("る", 0.2), ("夜", 0.6), ("空", 1.0))),
-        highlight=WipeHighlight(color=GOLD, pulse="utopia"),
-        after_gradient=GRADIENT,
-        transitions=TransitionPreset(exit="slide_out", exit_duration=0.55),
-    )
-    return Scene(width=WIDTH, height=HEIGHT, end=4).add(track)
+    return scene.add(track)
 
 
 def cue_placement() -> Scene:
@@ -252,9 +233,10 @@ def cue_placement() -> Scene:
     return scene
 
 
-def gradient_outline() -> Scene:
-    track = replace(
-        sample_track(
+def gradient_outline(document: Document | None = None) -> Scene:
+    if document is None:
+        scene = Scene(width=WIDTH, height=HEIGHT, end=4)
+        base = sample_track(
             sample_line(
                 ("星|ほし", 0.36),
                 ("の", 0.2),
@@ -270,13 +252,15 @@ def gradient_outline() -> Scene:
                 start=2.15,
                 line_id="next",
             ),
-        ),
-        preview=0.2,
-        tail=0.1,
-        after_gradient=GRADIENT,
-        secondary_outline=SecondaryOutline(2, PINK),
-    )
-    return Scene(width=WIDTH, height=HEIGHT, end=4).add(track)
+        )
+        base = replace(base, preview=0.2, tail=0.1)
+    else:
+        scene, base, _ = lettering_sample(document)
+    px = base.size / 39
+    return scene.add(replace(
+        base, color=WHITE, highlight=WipeHighlight(color=CYAN),
+        after_gradient=GRADIENT, secondary_outline=SecondaryOutline(2 * px, PINK),
+    ))
 
 
 def moving_gradient(text: str = "光る夜空") -> Scene:
@@ -578,6 +562,54 @@ def lettering_sample(document: Document | None) -> tuple[Scene, Track, float]:
         Track(source=document, size=size, ruby_size=size * 24 / 62, tail=.56),
         size / 62,
     )
+
+
+def ink_dust(document: Document | None = None) -> Scene:
+    """Lift warm dust from the moving edge of serif strokes."""
+    scene, base, px = lettering_sample(document)
+    amber = Color.hex("#ffb765")
+    track = replace(
+        base,
+        font="Noto Serif CJK JP",
+        bold=True,
+        color=Color.hex("#efe7d6"),
+        outline_color=Color.hex("#241c27"),
+        border=1.4 * px,
+        ruby_border=.8 * px,
+        highlight=WipeHighlight(
+            color=amber,
+            front_color=Color.hex("#ff8054"),
+            feather=6 * px,
+            wake=StippleWake(
+                colors=(amber, Color.hex("#fff3c7"), Color.hex("#ff8054")),
+                density=1.15, lifetime=.44, spread=.85, seed=7, include_ruby=False,
+            ),
+        ),
+    )
+    return scene.add(track)
+
+
+def mint_unwrite(document: Document | None = None) -> Scene:
+    """Erase the sung contours one glyph behind a horizontal wipe."""
+    scene, base, px = lettering_sample(document)
+    if document is None:
+        scene.end = 3.9  # Include the last tail step and the full erasure.
+    track = replace(
+        base,
+        font="Noto Sans CJK JP",
+        bold=True,
+        color=Color.hex("#cedcf9"),
+        outline_color=Color.hex("#182242"),
+        border=1.8 * px,
+        ruby_border=.9 * px,
+        tail=0,
+        highlight=WipeHighlight(color=Color.hex("#69f1da"), feather=2 * px),
+        transitions=TransitionPreset(
+            enter="write", enter_duration=.45,
+            exit="unwrite", exit_timing=PostSweep(lag=1), exit_duration=.64,
+        ),
+    )
+    return scene.add(track)
 
 
 def lollipop(document: Document | None = None) -> Scene:
@@ -1051,6 +1083,8 @@ def frosted_coral(document: Document | None = None) -> Scene:
 GALLERY = {
     "scanline-and-glow": scanline_and_glow,
     "gradient-outline-wipe": gradient_outline,
+    "ink-dust": ink_dust,
+    "mint-unwrite": mint_unwrite,
     "lollipop": lollipop,
     "coral-italic": coral_italic,
     "porcelain-mincho": porcelain_mincho,
@@ -1494,10 +1528,6 @@ def draw_study(effect: str) -> Scene:
 def build(effect: str) -> Scene:
     if effect == "type-soft-shadow":
         return soft_shadow_comparison()
-    if effect == "sweep-particles":
-        return onset_sparkles()
-    if effect == "pulse-and-drift":
-        return pulse_and_slide()
     if effect == "replacement-reflow":
         return replacement_reflow()
     if effect == "independent-wipes":

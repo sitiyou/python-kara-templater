@@ -1,6 +1,6 @@
 # Motion studies
 
-Compare eight karaoke motion patterns on one shared lyric fixture with quick notes, held notes, ruby readings, and an independent harmony track. Pick one mechanism that fits your song and test how it behaves across different note lengths before combining effects.
+The historical GIF compares eight karaoke motion patterns on a shared lyric sample with quick notes, held notes, ruby readings, and an independent harmony track. Pick one mechanism that fits your song and test how it behaves across different note lengths before combining effects.
 
 ![Eight Japanese karaoke motion studies](../examples/assets/lyric-studies.gif)
 
@@ -15,14 +15,19 @@ Compare eight karaoke motion patterns on one shared lyric fixture with quick not
 | `writing` | Hidden base text revealed only by the timing front, plus rising dust particles |
 | `petals` | Characters and ruby drift away after timing while petals fall on their own lifetimes |
 | `echo` | Continuously rising, fading glyph copies while the main baseline stays still |
-| `sparkles` | Sparkle particles follow the timing front across already visible text |
+| `sparkles` | Stars flicker over visible letters and appear to travel with the singing. |
 
-## Built-in rules and custom curves
+## Compare onset stars with a moving stipple wake
+
+The first three commands approximate the pulse, scatter and sparkle studies. The fourth adds a moving wake for comparison. Each component uses its own sample, so these commands cannot reproduce the historical GIF frame for frame.
+
+`decoration-twinkle` uses `ParticlePreset("twinkle")` to launch stars at note onset. Longer notes can launch more stars at once. `stipple-wake` uses `StippleWake` to emit dust where the moving wipe crosses strokes. Watch where fresh particles appear halfway through a held vowel.
 
 ```sh
-python -m examples.component_previews pulse-and-drift build/pulse.hook
+python -m examples.component_previews highlight-utopia build/pulse.hook
 python -m examples.component_previews exit-scatter-out build/scatter.hook
-python -m examples.component_previews sweep-particles build/stars.hook
+python -m examples.component_previews decoration-twinkle build/stars.hook
+python -m examples.component_previews stipple-wake build/wake.hook
 ```
 
 Compare one quick note with the held ending. For emphasis, use a highlight pulse. For the scatter study use a seeded exit and leave the singing window still. A curved ornament can reuse the wave function from [custom animation](custom-animation.md).

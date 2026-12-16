@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urljoin, urlsplit
 
-from tools.build_docs_site import BUILD, DOCS, document_path
+from tools.build_docs_site import BUILD, DOCS, document_path, validate_related
 
 BODY_BLOCKS = {"blockquote", "dd", "li", "p", "pre", "td"}
 
@@ -124,6 +124,7 @@ def check_scene(dist: Path, entry: dict[str, Any]) -> None:
 
 def check_previews(dist: Path, prefix: str) -> int:
     entries = json.loads((BUILD / "gallery.json").read_text(encoding="utf-8"))
+    validate_related(entries)
     recipes = {entry["id"] for entry in entries if "components" in entry}
     if not recipes:
         raise ValueError("The effect gallery has no combinations")
@@ -143,6 +144,15 @@ def check_previews(dist: Path, prefix: str) -> int:
             raise ValueError(f"{gallery_path}: wrong card scenes")
         if listed != recipes:
             raise ValueError(f"{gallery_path}: wrong combinations: {listed ^ recipes}")
+        for entry in entries:
+            slug = entry["id"]
+            path = dist / locale.lstrip("/") / "gallery" / slug / "index.html"
+            if not path.is_file():
+                raise ValueError(f"{gallery_path}{slug}: missing example page")
+            detail = Page(path)
+            expected_links = {f"{gallery_path}{other}/" for other in entry["related"]}
+            if not expected_links <= detail.links:
+                raise ValueError(f"{gallery_path}{slug}: missing related links")
     for entry in entries:
         slug = entry["id"]
         if slug in recipes:
@@ -156,10 +166,6 @@ def check_previews(dist: Path, prefix: str) -> int:
         source = folder / entry["source"]
         if source.read_text(encoding="utf-8") != entry["code"]:
             raise ValueError(f"{slug}: downloadable script differs from displayed code")
-        if not (dist / "gallery" / slug / "index.html").is_file():
-            raise ValueError(f"{slug}: missing English example page")
-        if not (dist / "zh-cn" / "gallery" / slug / "index.html").is_file():
-            raise ValueError(f"{slug}: missing Chinese example page")
         if not entry.get("zh-cn", {}).get("title"):
             raise ValueError(f"{slug}: missing translation")
     return len(entries)

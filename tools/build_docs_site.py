@@ -327,6 +327,20 @@ def recipe_source(slug: str, *, as_template: bool = False) -> str:
     return "\n".join(reversed(declarations)) + "\n\n\n" + body.lstrip()
 
 
+def validate_related(gallery: list[dict[str, Any]]) -> None:
+    recipes = {demo["id"] for demo in gallery if demo.get("components")}
+    for demo in gallery:
+        slug = demo["id"]
+        related = demo.get("related")
+        if not isinstance(related, list) or not related:
+            raise ValueError(f"{slug}: missing related gallery recipes")
+        for other in related:
+            if not isinstance(other, str) or other == slug or other not in recipes:
+                raise ValueError(f"{slug}: invalid related gallery recipe {other!r}")
+        if len(set(related)) != len(related):
+            raise ValueError(f"{slug}: duplicate related gallery recipes")
+
+
 def main() -> None:
     for directory in (BUILD / "content", ASSETS):
         if directory.exists():
@@ -338,6 +352,7 @@ def main() -> None:
     )
     with (DOCS / "examples/gallery.toml").open("rb") as f:
         gallery = tomllib.load(f)["demo"]
+    validate_related(gallery)
     with (DOCS / "examples/components.toml").open("rb") as f:
         components = tomllib.load(f)["component"]
     for key in ("previews", "component-previews"):

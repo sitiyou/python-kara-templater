@@ -20,9 +20,7 @@ python -m pip install kara-templater
 python -m kara_templater examples/karaoke.ass build/out.hook
 ```
 
-用 `--help` 查看预设参数，或用 `--effect examples/basic_wipe.py` 加载
-Python 模板。模板脚本需要提供 `build(document) -> Scene`。如需导出解包后的
-渲染资源，请使用 `--resources` 并指定输出目录。
+用 `--help` 查看预设选项，用 `--effect` 加载下文的 Python 模板。如需导出解包后的渲染资源，请使用 `--resources` 并指定输出目录。
 
 在 Python 中，可用 `Document`、`Track` 和 `Scene` 组装模板：
 
@@ -56,6 +54,8 @@ def build(document: Document) -> Scene:
 python -m kara_templater examples/multi_reading.ass build/lead.hook --effect lead.py
 ```
 
+先用这条最小走字轨核对歌词与节拍。再按[视觉问题速查表](examples/README.md)选择对照，在[同一句上比较光带和点彩](tutorials/lyric-highlights.md)，或试试[扫后退场与换句](guides/effects.md)。
+
 ## 在浏览器中预览
 
 在文档站顶部打开「特效画廊」，选择「扫描线与辉光」。在最后一个音节上暂停，试着调整色带宽度。要加载自己的场景，参见[在浏览器中编译](output/hook.md#在浏览器中编译)。
@@ -81,11 +81,11 @@ ffmpeg -init_hw_device vulkan=vk -filter_hw_device vk -i video.mkv \
 
 ## 运行示例
 
-安装项目后，在仓库根目录运行 `python examples/basic_wipe.py`。以下脚本均将
-结果写入 `build/` 目录。
+从仓库根目录运行下列脚本，结果写入 `build/`。
 
 | 脚本 | 演示内容 |
 | --- | --- |
+| [stipple.py](../../examples/stipple.py) | `--effect` 单用前沿点彩，直接运行可看插图与扫后剥离 |
 | [basic_wipe.py](../../examples/basic_wipe.py) | 扫色、扫描线、发光、双描边、渐变与入退场 |
 | [bilingual_tracks.py](../../examples/bilingual_tracks.py) | 共用歌词源、上下分区的两条轨道 |
 | [wgsl_material.py](../../examples/wgsl_material.py) | 依据排版结果定位的装饰，使用 WGSL 材质与动作 |
