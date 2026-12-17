@@ -112,11 +112,15 @@ npm --prefix site run preview
 
 ## 向画廊添加效果组合
 
-在 [component_previews.py](../../../examples/component_previews.py) 中添加场景工厂并登记到画廊。在 [gallery.toml](../../../docs/examples/gallery.toml) 填写 ID、组件 ID、静止画面时刻、关联指南和双语说明。构建程序生成下载脚本，以及卡片和详情播放器共用的便携场景。请在双语页面检查代码并拖动进度条核对。
+在 [component_previews.py](../../../examples/component_previews.py) 中添加场景工厂并登记到画廊。在 [gallery.toml](../../../docs/examples/gallery.toml) 填写 ID、组件 ID、静止画面时刻、关联指南和双语说明。用 `related` 列出以不同机制实现相近视觉目标的配方 ID。构建程序生成下载脚本，以及卡片和详情播放器共用的便携场景。请在双语页面检查代码并拖动进度条核对。
 
 ## 添加组件
 
 在 [components.toml](../../../docs/examples/components.toml) 添加双语条目，并在示例脚本中实现同一 ID。对照变体沿用相同的文字和计时。用组件场景的 `start` 和 `end` 框住目标动作。动画卡片会在首帧和末帧各停留约四分之一秒。目录中的可选字段 `still` 按场景的绝对秒数选取静止画面。发布前核对静止画面和循环动画。见[组件预览](../examples/component-coverage.md)。
+
+用 `static = true` 标记静态卡，只有可实时调参的卡才设 `live = true`。未指定 `still` 时，静态卡取首帧，动画卡取中点。可用 `aliases` 补充双语标题和说明未涵盖的常用搜索词。
+
+修改任一目录后运行 `python -m tools.generate_coverage`，从组件与画廊的关联重新生成两份覆盖表。再运行 `python -m tools.check_docs` 检查内容。
 
 ## 部署到 GitHub Pages
 

@@ -1,7 +1,7 @@
 [[demo]]
 id = "scanline-and-glow"
 components = ["sweep-feather", "glow", "highlight-scanline"]
-related = ["ink-dust", "cyber-neon", "mint-unwrite"]
+related = ["ink-dust", "sweep-press", "lyric-badge"]
 title = "Scanline and glow"
 summary = "Make the current singing position easy to follow on held notes with a soft scanline and two glow colours."
 details = "Start with this example when the sweep front needs to stay visible during a held note. Set the waiting and sung glow colours, then tune the scanline width and strength for your font size."
@@ -26,7 +26,7 @@ scanline_color = "颜色"
 [[demo]]
 id = "gradient-outline-wipe"
 components = ["lyric-gradient", "secondary-outline"]
-related = ["gold-foil", "porcelain-mincho", "retro-arcade"]
+related = ["gold-foil", "print-register", "porcelain-mincho"]
 title = "Gradient and outline wipe"
 summary = "Give sung lyrics a distinct gradient and keep the letter edges clear with two outlines."
 details = "Start with this example for footage that varies in brightness. Choose the waiting fill and sung gradient, then check the two outline colours and widths against the brightest and darkest shots."
@@ -41,7 +41,7 @@ details = "画面明暗变化较大时，可以从这套模板出发。先选待
 [[demo]]
 id = "lollipop"
 components = ["lyric-gradient", "secondary-outline", "type-shadow", "entry-rise", "exit-fade"]
-related = ["retro-arcade", "coral-italic", "gradient-outline-wipe"]
+related = ["sweep-press", "print-register", "retro-arcade"]
 title = "Lollipop"
 summary = "Round candy lettering with a cream rim and a hard pink shadow. Blue sweeps into strawberry pink, with a small bounce on each note."
 details = "Use this for bright pop and character songs. Start with Zen Maru Gothic Black or another heavy rounded face. Keep the cream rim and offset shadow when changing the candy colours. Adjust the note bounce last."
@@ -56,7 +56,7 @@ details = "适合甜系流行歌和角色歌。先用 Zen Maru Gothic Black 这�
 [[demo]]
 id = "coral-italic"
 components = ["type-italic", "type-shadow", "highlight-scanline", "entry-slide-in", "sweep-angle", "exit-slide-out"]
-related = ["lollipop", "cyber-neon", "retro-arcade"]
+related = ["oblique-fold", "cyber-neon", "print-register"]
 title = "Coral italic"
 summary = "Slanted bold type with a burgundy shadow and a narrow coral sweep. The line slides in and out on the same axis."
 details = "Use this for fast, forward-driving vocals. Keep the sweep aligned with the slant of the letters. Check the brightest shots when adjusting the burgundy shadow and the narrow bright edge."
@@ -71,7 +71,7 @@ details = "适合有推进感的快歌与摇滚。让扫色倾角跟字形呼应
 [[demo]]
 id = "porcelain-mincho"
 components = ["type-family", "type-soft-shadow", "lyric-gradient", "sweep-feather", "exit-fade"]
-related = ["ink-dust", "frosted-coral", "gold-foil"]
+related = ["ink-dust", "frosted-coral", "shape-handoff"]
 title = "Porcelain Mincho"
 summary = "Ivory Mincho lettering with a soft offset shadow and a jade gradient that washes gently through the strokes."
 details = "Use this for ballads and scene-led edits. Keep the sharp serifs above the blurred shadow, and soften the jade sweep to suit the thinner strokes. Blur only the overlay track behind the sharp lettering."
@@ -131,7 +131,7 @@ details = "适合交响主题曲和剧场版片尾。保留金箔字面与外金
 [[demo]]
 id = "holo-prism"
 components = ["shader-paint", "material-effect", "decoration-twinkle", "entry-tilt-pop", "exit-scatter-out"]
-related = ["gold-foil", "cyber-neon", "ink-dust"]
+related = ["gold-foil", "cyber-neon", "frosted-coral"]
 title = "Holo prism"
 summary = "Custom WGSL iridescent shader revealed by the karaoke wipe, paired with twinkling stars and live shader controls."
 details = "Use this as a starting point for WGSL lyric materials. The MaterialClip uses wipe_mix=0 so the holographic sheen appears only on the sung side while PaintInput uniforms let you tune flow speed, saturation, and sheen live."
@@ -154,7 +154,7 @@ sheen = "高光光泽"
 [[demo]]
 id = "retro-arcade"
 components = ["highlight-no-wipe", "secondary-outline", "decoration-note", "stroke-flash", "type-shadow", "entry-stretch-in", "exit-spin-flip"]
-related = ["lollipop", "coral-italic", "mint-unwrite"]
+related = ["lyric-badge", "lollipop", "sweep-press"]
 title = "Retro arcade"
 summary = "Chunky rounded type with comic dual outlines and a hard purple shadow. Each syllable snaps to lemon yellow with musical notes."
 details = "Use this for chiptune, rhythm-game edits, and upbeat openings. SwitchHighlight swaps colour cleanly on every note onset instead of wiping, while the outer outline flips from cyan to hot pink."
@@ -169,7 +169,7 @@ details = "适合 8-bit 电子、音游剪辑和热血动画 OP。用 SwitchHigh
 [[demo]]
 id = "winter-frost"
 components = ["decoration-snow", "sweep-feather", "glow", "entry-char-fade", "lyric-gradient", "exit-char-fade"]
-related = ["sakura-breeze", "ink-dust", "porcelain-mincho"]
+related = ["shape-handoff", "sakura-breeze", "porcelain-mincho"]
 title = "Winter frost"
 summary = "Translucent ice-blue Mincho with a wide feathered aurora sweep, cool halo, and drifting snowflakes."
 details = "Use this for winter ballads and quiet atmospheric edits. Keep the wide wipe feather and staggered character fades so thin serif strokes brighten gently without harsh edges."
@@ -214,7 +214,7 @@ details = "看长音「声」的中段，扫色前沿碰到正文笔画才扬粉
 [[demo]]
 id = "mint-unwrite"
 components = ["entry-write", "highlight-none", "post-unwrite"]
-related = ["holo-prism", "coral-italic", "winter-frost"]
+related = ["shape-handoff", "oblique-fold", "holo-prism"]
 title = "Mint retrace"
 summary = "Pale blue letters draw themselves in, turn mint and recede to fine outlines one glyph behind the sweep."
 details = "In kara-templater 2.4.1, pair a horizontal WipeHighlight with PostSweep(lag=1). As の finishes, 星 starts to erase. Shared ruby leaves with the last glyph in its unit. Check the final pair before the next line."
@@ -225,3 +225,78 @@ still = 1.4
 title = "薄荷回笔"
 summary = "浅蓝字沿轮廓写入，水平扫成薄荷绿。扫完下一字，前一字才退成细线，沿轮廓擦去。"
 details = "在 kara-templater 2.4.1 中，水平走字用 WipeHighlight，退场用 PostSweep(lag=1)。「の」扫完，「星」才开始擦除。共享注音随同一单元最后退场的字离开，换句前留意末尾两字。"
+
+[[demo]]
+id = "print-register"
+components = ["type-shadow", "dry-ink", "type-spacing"]
+related = ["lollipop", "porcelain-mincho", "coral-italic"]
+title = "Offset print"
+summary = "A red plate peeks out beneath cream lettering. The face turns turquoise while the paper grain stays put."
+details = "Fit the letters once and copy the track for the offset ink. Keep the border and sweep identical. A transparent overlay casts the hard red shadow on the body alone. Check the gaps in 響 before increasing the offset."
+guide = "guides/materials/"
+accent = "#ff4967"
+still = 1.35
+[demo.zh-cn]
+title = "错版印刷"
+summary = "米白字面下露出向左下错开的朱红色版。正文扫成松石绿，细碎墨纹留在原处。"
+details = "从主轨复制叠轨，保留相同的字距、描边和走字时间。透明副轨只给正文投下朱红硬影，注音只画一次。放大偏移量前，先看「響」的笔画间隙。"
+
+[[demo]]
+id = "oblique-fold"
+components = ["entry-fold", "type-italic", "type-shadow", "sweep-angle", "highlight-scanline"]
+related = ["coral-italic", "mint-unwrite", "shape-handoff"]
+title = "Oblique fold"
+summary = "Italic letters unfold over violet shadows, hold still through a lime sweep and fold away along the same slant."
+details = "A pair of normalized PhaseMotion curves folds each timed unit and its ruby around a shared pivot. The 19° sweep and hard shadow follow the fold axis. Shorten the entrance for a tight pickup."
+guide = "guides/animation/"
+accent = "#cfff44"
+still = 0.20
+[demo.zh-cn]
+title = "斜轴折页"
+summary = "斜体字从紫色硬影上依次展开，唱中稳住，青柠色斜线扫过后沿原斜轴折走。"
+details = "入场和退场各用一条归一化的 PhaseMotion 曲线。同一计时单元的正文与注音共用枢轴，硬影和扫线都沿 19° 斜轴。起唱前时间短时，可缩短折入时长。"
+
+[[demo]]
+id = "shape-handoff"
+components = ["matching-shapes-morph", "same-row-morph", "type-family"]
+related = ["mint-unwrite", "oblique-fold", "winter-frost"]
+title = "Shared shapes"
+summary = "Rose serif letters carry 星の into the next line as 声 turns into 光 and the new ending appears."
+details = "Give one voice a single row. Between 星の声 and 星の光へ, matching outlines slide together and the other shapes morph in reading order. Leave a gap between phrases. Touching lines cut directly and overlapping voices need separate tracks."
+guide = "guides/geometry/"
+accent = "#ffadbc"
+still = 2.10
+[demo.zh-cn]
+title = "重字接句"
+summary = "玫瑰色明朝体从「星の声」过渡到「星の光へ」。「星の」沿行移位，「声」变成「光」，句尾再补上「へ」。"
+details = "让一个声部共用一个行位。交接时先匹配同形字，再按阅读顺序让其余字形变。两句之间要留出空隙，首尾相接时直接切换，演唱时间重叠的声部请分轨。"
+
+[[demo]]
+id = "lyric-badge"
+components = ["word-backplate", "highlight-no-wipe", "type-spacing"]
+related = ["retro-arcade", "sweep-press", "scanline-and-glow"]
+title = "Word badge"
+summary = "A raspberry stripe picks out the current word under its lower strokes. The letters switch from slate to cream on each attack."
+details = "Measure each timed unit after fitting the line. The plate spans both letters of 夜空 and contracts for に. Its width follows the body ink at the fitted size. Each note releases its plate before the row changes."
+guide = "guides/objects/"
+accent = "#e32f78"
+still = 0.95
+[demo.zh-cn]
+title = "随词底牌"
+summary = "起音时，灰蓝字切成奶油白，一小块莓红底牌衬住当前词的下半部。"
+details = "排版后实测每个计时单元的正文墨迹。底牌托住「夜空」两字，唱到「に」就缩为一字宽。改字号后重新测量，底牌随音符结束而消失，给注音和下一句留出空间。"
+
+[[demo]]
+id = "sweep-press"
+components = ["sweep-compress", "highlight-none", "type-bold"]
+related = ["lollipop", "ink-dust", "lyric-badge"]
+title = "Sweep press"
+summary = "A golden front presses each blue-edged letter toward the baseline. The letter springs back while its reading stays still."
+details = "SweepBinding centres a brief compression on each measured crossing. Watch 声 shorten halfway through the vowel. The motion lasts at most 0.22 seconds and fits shorter crossings automatically."
+guide = "guides/effects/"
+accent = "#ffc536"
+still = 1.30
+[demo.zh-cn]
+title = "穿越回弹"
+summary = "金色前沿扫到字心时，蓝边正文向基线轻压再弹回，注音稳在原处。"
+details = "用 SweepBinding 读取前沿穿越每个字的时刻。看「声」在长音中段压低，再恢复字高。动作最长 0.22 秒，短音按实际穿越时长缩短。"

@@ -18,7 +18,7 @@ function setupComponentNavigation(grid, signal, onFilter) {
     const category = document.getElementById(id).textContent;
     const cards = [...section.querySelectorAll(".gallery-card")].map((card) => ({
       card,
-      terms: `${category} ${card.id} ${card.querySelector(".gallery-caption").textContent}`.toLowerCase(),
+      terms: `${category} ${card.id} ${card.dataset.search}`.toLowerCase(),
       animated: Boolean(card.querySelector(".card-play")),
     }));
     return {id, section, cards};

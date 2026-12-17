@@ -18,6 +18,9 @@ class Page(HTMLParser):
         self.ids: set[str] = set()
         self.links: set[str] = set()
         self.card_scenes: list[str] = []
+        self.component: str | None = None
+        self.gallery_links: dict[str, list[str]] = {}
+        self.search: dict[str, str] = {}
         self.has_body = False
         self.has_native_select = False
         self.markdown_depth = 0
@@ -34,6 +37,12 @@ class Page(HTMLParser):
         if self.markdown_depth and tag in BODY_BLOCKS:
             self.body_depth += 1
         attributes = dict(attrs)
+        if tag == "article" and (cid := attributes.get("id")):
+            self.component = cid
+            self.gallery_links[cid] = []
+            self.search[cid] = attributes.get("data-search") or ""
+        if self.component and tag == "a" and "component-example" in (attributes.get("class") or "").split():
+            self.gallery_links[self.component].append(attributes.get("href") or "")
         if scene := attributes.get("data-scene"):
             self.card_scenes.append(scene)
         for name, value in attrs:
@@ -49,6 +58,8 @@ class Page(HTMLParser):
                 self.links.add(value)
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "article":
+            self.component = None
         if self.markdown_depth and tag in BODY_BLOCKS:
             self.body_depth -= 1
         if tag == "div" and self.markdown_depth:
@@ -176,13 +187,21 @@ def check_components(dist: Path, prefix: str) -> int:
     entries = catalog["cards"].values()
     if not entries:
         raise ValueError("The component library has no entries")
-    for locale in (Path(), Path("zh-cn")):
-        page = Page(dist / locale / "components/index.html")
+    gallery = json.loads((BUILD / "gallery.json").read_text(encoding="utf-8"))
+    for locale in ("", "/zh-cn"):
+        page = Page(dist / locale.lstrip("/") / "components/index.html")
         for entry in entries:
-            if entry["id"] not in page.ids:
-                raise ValueError(f"{locale / 'components'}: missing #{entry['id']}")
+            cid = entry["id"]
+            ids = [demo["id"] for demo in gallery if cid in demo["components"]]
+            links = [f"{prefix}{locale}/gallery/{slug}/" for slug in ids]
+            if entry["galleries"] != ids or page.gallery_links.get(cid) != links:
+                raise ValueError(f"{locale}/components/#{cid}: wrong gallery links")
+            terms = [entry.get(k) for k in ("title", "zh", "api", "details", "zh_details")]
+            terms.extend(entry.get("aliases", []))
+            if any(term and term not in page.search[cid] for term in terms):
+                raise ValueError(f"{locale}/components/#{cid}: incomplete search terms")
         if sorted(page.card_scenes) != sorted(f"{prefix}/{entry['scene']}" for entry in entries):
-            raise ValueError(f"{locale / 'components'}: wrong card scenes")
+            raise ValueError(f"{locale}/components/: wrong card scenes")
     for entry in entries:
         check_scene(dist, entry)
     return len(entries)

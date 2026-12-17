@@ -2,11 +2,12 @@
 
 import argparse
 from dataclasses import replace
-from math import cos, hypot, pi, sin
+from math import cos, hypot, pi, radians, sin, tan
 from pathlib import Path
 from typing import Literal, cast
 
 from kara_templater import (
+    Animation,
     BarsCue,
     Brush,
     Color,
@@ -37,6 +38,7 @@ from kara_templater import (
     ParticlePreset,
     PathDraw,
     PathMorph,
+    PhaseMotion,
     PostSweep,
     Rect,
     ScalePulse,
@@ -50,6 +52,8 @@ from kara_templater import (
     StippleMotif,
     StippleVignette,
     StippleWake,
+    SweepBinding,
+    SweepHit,
     SwitchHighlight,
     TextCue,
     TextDraw,
@@ -562,6 +566,173 @@ def lettering_sample(document: Document | None) -> tuple[Scene, Track, float]:
         Track(source=document, size=size, ruby_size=size * 24 / 62, tail=.56),
         size / 62,
     )
+
+
+def print_register(document: Document | None = None) -> Scene:
+    """Shift one ink plate behind the face without moving the fitted readings."""
+    scene, base, px = lettering_sample(document)
+    face = replace(
+        base, font="Noto Sans CJK JP", bold=True, spacing=3 * px,
+        color=Color.hex("#ffeed0"), outline_color=Color.hex("#171b30"),
+        border=1.7 * px, ruby_border=.9 * px,
+        highlight=WipeHighlight(color=Color.hex("#51e1ce")),
+    )
+    # Keep the same row fit, border and wipe. Only the body casts coloured ink.
+    clear = Color.hex("#00000000")
+    plate = replace(
+        face, layout_role="overlay", color=clear, outline_color=clear,
+        ruby_color=clear, ruby_outline_color=clear,
+        highlight=WipeHighlight(color=clear, ruby_color=clear),
+        shadow=Vec2(-5 * px, 4 * px), ruby_shadow=Vec2(),
+        shadow_color=Color.hex("#ff4967"),
+    )
+    grain = LyricEffect(
+        LyricSpan(), target="body", clock="display",
+        material=scene.dry_ink(scale=1.1, strength=.48, seed=3),
+    )
+    return scene.add(plate, replace(face, effects=(grain,)))
+
+
+def fold_phases(angle: float, size: float) -> TransitionPreset:
+    """Fold each timed unit and its readings about their shared pivot."""
+    reach = .32 * size
+    dx = reach * tan(radians(angle))
+    opening = Motion((
+        Keyframe(0, x=-dx, y=reach, scale_x=.08, rotation=angle, opacity=0),
+        Keyframe(.44, x=-dx * .4, y=reach * .4, scale_x=.56, rotation=angle * .55,
+                 easing="ease_out"),
+        Keyframe(1),
+    ))
+    closing = Motion((
+        Keyframe(0, easing="ease_in"),
+        Keyframe(.56, x=dx * .4, y=-reach * .4, scale_x=.56, rotation=angle * .55),
+        Keyframe(1, x=dx, y=-reach, scale_x=.08, rotation=angle, opacity=0),
+    ))
+    return TransitionPreset(
+        enter=PhaseMotion((opening,), stagger=.48), enter_duration=.38,
+        exit=PhaseMotion((closing,), stagger=.48), exit_duration=.32,
+    )
+
+
+def oblique_fold(document: Document | None = None) -> Scene:
+    """Carry the slanted sweep axis through a quick fold and hard shadow."""
+    scene, base, px = lettering_sample(document)
+    angle = 19  # Match the italic wipe angle.
+    depth = 6 * px
+    track = replace(
+        base, font="Noto Sans CJK JP", bold=True, italic=True,
+        color=Color.hex("#e1eaff"), outline_color=Color.hex("#1f1646"),
+        border=1.6 * px, ruby_border=.85 * px,
+        shadow=Vec2(-depth * tan(radians(angle)), depth), ruby_shadow=Vec2(),
+        shadow_color=Color.hex("#7543cd"),
+        highlight=WipeHighlight(
+            color=Color.hex("#cfff44"), angle=angle,
+            scanline=Scanline(color=WHITE, width=6 * px, softness=1.5 * px),
+        ),
+        transitions=fold_phases(angle, base.size),
+    )
+    return scene.add(track)
+
+
+def shape_handoff(document: Document | None = None) -> Scene:
+    """Move repeated shapes between successive phrases occupying a single row."""
+    if document is None:
+        first = sample_line(("星|ほし", .42), ("の", .18), ("声|こえ", .45), start=.5)
+        second = sample_line(
+            ("星|ほし", .35), ("の", .19), ("光|ひかり", .65), ("へ", .35),
+            start=2.95, line_id="reply",
+        )
+        scene = Scene(width=WIDTH, height=HEIGHT, end=5)
+        base = Track((first, second), anchor="center", size=64, ruby_size=24)
+    else:
+        scene, base, _ = lettering_sample(document)
+    track = replace(
+        base, rows=1, font="Noto Serif CJK JP", bold=True,
+        preview=.55, tail=.42, spacing=base.size * .08,
+        color=Color.hex("#eadbff"), outline_color=Color.hex("#291e46"),
+        border=.024 * base.size, ruby_border=.012 * base.size,
+        highlight=WipeHighlight(color=Color.hex("#ffadbc")),
+        transitions=TransitionPreset(
+            morph=.8, morph_matching="shape", morph_transform_mismatches=True,
+        ),
+    )
+    return scene.add(track)
+
+
+def add_badges(scene: Scene, track: Track) -> Scene:
+    """Measure timed words in one batch, then paint behind the body only."""
+    probe = Scene(width=scene.width, height=scene.height).add(track)
+    lines = probe.layout(include_syllables=True).tracks[0].lines
+    spans = {
+        f"{line.id}:{unit.index}": LyricSpan(line.id, bounds=unit.body_range)
+        for line in lines for unit in line.syllables
+    }
+    words = probe.measure(track, spans, target="body", include_spacing=True)
+    for line in lines:
+        for unit in line.syllables:
+            word = words[f"{line.id}:{unit.index}"]
+            if not any(cell.ink for cell in word.body):
+                continue
+            box = word.body_ink_bounds()
+            pad = line.em_size * .05
+            height = min(box.height * .52, line.em_size * .38)
+            shape = VectorPath.rectangle(box.width + 2 * pad, height)
+            center = Vec2(box.center.x, box.bottom - height / 2 + pad)
+            for segment in unit.segments:
+                start = max(segment.start, line.display.start)
+                stop = min(segment.end, line.display.end)
+                if stop > start:
+                    scene.add(PathDraw(
+                        shape, start, stop, position=center,
+                        brush=Brush(color=Color.hex("#e32f78")),
+                    ))
+    return scene.add(track)
+
+
+def lyric_badge(document: Document | None = None) -> Scene:
+    """Stamp a raspberry bar behind the lower strokes of the current word."""
+    scene, base, px = lettering_sample(document)
+    if document is None:
+        phrase = sample_line(
+            ("夜空|よぞら", .95), ("に", .2), ("響|ひび", .66), ("く", .6), start=.5,
+        )
+        base = replace(base, source=(phrase,))
+    track = replace(
+        base, font="Noto Sans CJK JP", bold=True, spacing=3 * px,
+        color=Color.hex("#b4c2d8"), outline_color=Color.hex("#1c1025"),
+        border=1.4 * px, ruby_border=.8 * px,
+        highlight=SwitchHighlight(color=Color.hex("#fff5d5")),
+    )
+    return add_badges(scene, track)
+
+
+def press_on_crossing(hit: SweepHit) -> Animation | tuple[()]:
+    """Centre a short compression on the actual fill crossing."""
+    duration = min(.22, hit.timing.duration)
+    if duration <= 0:
+        return ()
+    # Offset the scale about the fitted baseline so the foot stays planted.
+    height = hit.target.baseline - hit.target.origin.y
+    press = Motion((
+        Keyframe(0, easing="smooth"),
+        Keyframe(.5, y=.22 * height, scale_y=.78, easing="ease_out"),
+        Keyframe(.82, y=-.04 * height, scale_y=1.04, easing="smooth"),
+        Keyframe(1),
+    ))
+    return press.at(hit.timing.center - duration / 2, duration=duration)
+
+
+def sweep_press(document: Document | None = None) -> Scene:
+    """Compress and release each body glyph while its reading stays still."""
+    scene, base, px = lettering_sample(document)
+    track = replace(
+        base, font="Noto Sans CJK JP", bold=True,
+        color=Color.hex("#dceaff"), outline_color=Color.hex("#15386c"),
+        border=2 * px, ruby_border=px,
+        highlight=WipeHighlight(color=Color.hex("#ffc536"), feather=2 * px),
+        bindings=(SweepBinding(LyricSpan(), press_on_crossing),),
+    )
+    return scene.add(track)
 
 
 def ink_dust(document: Document | None = None) -> Scene:
@@ -1085,6 +1256,11 @@ GALLERY = {
     "gradient-outline-wipe": gradient_outline,
     "ink-dust": ink_dust,
     "mint-unwrite": mint_unwrite,
+    "print-register": print_register,
+    "oblique-fold": oblique_fold,
+    "shape-handoff": shape_handoff,
+    "lyric-badge": lyric_badge,
+    "sweep-press": sweep_press,
     "lollipop": lollipop,
     "coral-italic": coral_italic,
     "porcelain-mincho": porcelain_mincho,
@@ -1526,6 +1702,16 @@ def draw_study(effect: str) -> Scene:
 
 
 def build(effect: str) -> Scene:
+    if effect in {"entry-fold", "word-backplate", "sweep-compress"}:
+        scene, base, _ = lettering_sample(None)
+        track = replace(base, font="Noto Sans CJK JP", bold=True,
+                        highlight=WipeHighlight(color=CYAN))
+        if effect == "entry-fold":
+            scene.end = .55
+            return scene.add(replace(track, transitions=fold_phases(19, track.size)))
+        if effect == "word-backplate":
+            return add_badges(scene, track)
+        return scene.add(replace(track, bindings=(SweepBinding(LyricSpan(), press_on_crossing),)))
     if effect == "type-soft-shadow":
         return soft_shadow_comparison()
     if effect == "replacement-reflow":

@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import re
-import tomllib
-from collections import Counter
 from pathlib import Path
 
+from tools.generate_coverage import render_coverage
 from tools.generate_reference import REF_DIR, render_pages
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,24 +43,12 @@ def _check_bilingual_parity() -> list[str]:
     return errors
 
 
-def _check_component_titles() -> list[str]:
-    with (DOCS / "examples/components.toml").open("rb") as source:
-        cards = tomllib.load(source)["component"]
-    errors = []
-    for root, key in ((DOCS, "title"), (DOCS / "zh-cn", "zh")):
-        page = root / "examples/component-coverage.md"
-        titles = Counter(
-            line.split(" | ", 1)[0].removeprefix("| ")
-            for line in page.read_text(encoding="utf-8").splitlines()
-            if line.startswith("| ") and " | [`" in line
-        )
-        expected = Counter(card[key] for card in cards)
-        if titles != expected:
-            errors.append(
-                f"{page.relative_to(ROOT)}: missing {dict(expected - titles)}, "
-                f"extra {dict(titles - expected)}"
-            )
-    return errors
+def _check_component_coverage() -> list[str]:
+    return [
+        f"{page.relative_to(ROOT)}: run python -m tools.generate_coverage"
+        for page, content in render_coverage().items()
+        if not page.is_file() or page.read_text(encoding="utf-8") != content
+    ]
 
 
 def _check_reference_freshness() -> list[str]:
@@ -85,14 +72,14 @@ def main() -> int:
     errors = [
         *_check_links(md_files),
         *_check_bilingual_parity(),
-        *_check_component_titles(),
+        *_check_component_coverage(),
         *_check_reference_freshness(),
     ]
     if errors:
         for err in errors:
             print(err)
         return 1
-    print(f"{len(md_files)} Markdown pages: links, bilingual parity, component titles and API reference verified")
+    print(f"{len(md_files)} Markdown pages: links, bilingual parity, component coverage and API reference verified")
     return 0
 
 

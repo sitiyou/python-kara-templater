@@ -4,17 +4,17 @@
 
 ## 按视觉问题找反例
 
-在仓库根目录运行 `python -m examples.component_previews stipple-wake build/test.hook`，把 `stipple-wake` 换成表中的 ID。组件各有示范歌词。选两种做法，套到同一唱句上，固定字号和时间轴再比较。
+在仓库根目录运行 `python -m examples.component_previews stipple-wake build/test.hook`，把 `stipple-wake` 换成表中的 ID。表中既有单项组件，也有可下载的画廊配方，示范歌词各不相同。选两种做法，套到同一唱句上，固定字号和时间轴再比较。
 
 | 视觉问题 | 对照 ID | 观察点 |
 | --- | --- | --- |
-| 停帧时靠什么衬出字形？ | `secondary-outline`、`type-shadow`、`type-soft-shadow`、`dry-ink` | 看细笔画之间的留白，再看双边、错位硬影、柔影和墨纹各占多少空间。 |
-| 入场时怎么找到第一字？ | `entry-write`、`entry-tracking-in`、`entry-char-drip`、`entry-four-way-in` | 固定预读时长，看描线、字距和位移何时稳定。 |
+| 停帧时靠什么衬出字形？ | `secondary-outline`、`print-register`、`type-soft-shadow`、`dry-ink` | 比较双边、错版印刷、柔影和墨纹，留意密笔画间的留白。 |
+| 入场时怎么找到第一字？ | `entry-write`、`entry-tracking-in`、`oblique-fold`、`entry-four-way-in` | 固定预读时长，看第一字何时稳定。折页展开一半时，检查注音是否跟着正文转动。 |
 | 怎么看出长音唱到哪？ | `highlight-no-wipe`、`highlight-none`、`contour-highlight`、`independent-wipes` | 对比整音节切色、水平扫色、轮廓走字和填充与描边分开走字。 |
 | 什么带动字外的变化？ | `decoration-twinkle`、`stipple-wake`、`lyric-echo` | 长音中段看星点从哪里起、粉粒还跟不跟笔画、残影会不会盖到下一行。 |
-| 哪个字需要强调？ | `highlight-zoom-pulse`、`circumscribe`、`lyric-fragments`、`replacement-reflow` | 看长音缩放、起音描框和收音切分或换字时，邻字与注音是否跟着移动。 |
+| 哪个字需要强调？ | `highlight-zoom-pulse`、`sweep-press`、`lyric-badge`、`lyric-fragments` | 看长音缩放、穿越纵压、起音底牌和收音切分，区分单字与整词的受力范围。 |
 | 字什么时候退净？ | `exit-unwrite`、`post-unwrite`、`post-unwrite-now`、`stipple-dissolve` | 比较行末擦除、留一字再擦、扫完即擦和逐点剥离。盯住末尾两字与共享注音。 |
-| 下一句继承什么？ | `same-row-morph`、`matching-shapes`、`matching-shapes-morph`、`stipple-morph` | 让同一行位的两句带重字，追踪同形字、未配对字和重新聚合的点彩。 |
+| 下一句继承什么？ | `same-row-morph`、`matching-shapes`、`shape-handoff`、`stipple-morph` | 追踪重字和读音，看未匹配的字淡出、变形，还是化成点彩再重聚。 |
 | 怎样用陪衬引导读拍？ | `object-group`、`vector-guide`、`cue-placement`、`cue-wipe-stepped` | 比较随字图形、句内符号和逐拍倒数，检查注音上方的空间。 |
 
 ## 按视觉目标查找示例
@@ -122,6 +122,11 @@ python -m examples.component_previews gradient-outline-wipe build/gradient.hook
 | `gradient-outline-wipe` | 在明暗镜头间保持字边清楚，同时用渐变突出已唱文字。按实际画面调整两层描边的配色。 |
 | `ink-dust` | 暗墨细边配琥珀色走字，只有正文笔画扬起细粉。 |
 | `mint-unwrite` | 浅蓝描线写入，薄荷绿扫完下一字才擦除前一字。 |
+| `print-register` | 用错位朱红色版托住带墨纹的正文，注音只画一次。 |
+| `oblique-fold` | 斜体正文和注音共轴折入折出，演唱中只让斜线扫过。 |
+| `shape-handoff` | 单行位换句时沿用重字，其余字形依次变形。两句之间需要留出空隙。 |
+| `lyric-badge` | 给当前词垫上随实测字宽变化的莓红底牌。 |
+| `sweep-press` | 前沿穿过字心时正文向基线压低再回弹，注音不缩放。 |
 | `lollipop` | 粗圆体、奶油白边、硬阴影与蓝扫粉，做出糖果贴纸的质感。 |
 | `coral-italic` | 粗斜体、酒红偏移阴影与细珊瑚扫色，适合有推进感的唱段。 |
 | `porcelain-mincho` | 象牙白明朝体、柔焦阴影与青瓷渐变，细笔画清楚，整体沉静。 |

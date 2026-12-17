@@ -78,7 +78,6 @@ export interface UiStrings {
     sampled: string;
     reference: string;
     componentSource: string;
-    galleryExample: string;
     badgeStatic: string;
     inspectLabel: string;
     closeInspect: string;
@@ -266,13 +265,12 @@ export function getUi(locale: Locale): UiStrings {
           motion: "通用对象关键帧与路径动画，画面中以琥珀色十字标出支点、青色参考线标出路径与起始位置灰影。",
           geometry: "矢量轮廓变形、字形碎片切分、逐笔书写与 WGSL 遮罩裁剪，画布内置参考轮廓便于观察裁剪边界。",
         },
-        search: "搜名称或参数，例如 blur",
+        search: "搜中英文、ID 或参数",
         matches: "找到 {count} 个组件",
         noMatches: "没有找到匹配的组件。",
         sampled: "逐帧求值预览",
         reference: "API 参考",
         componentSource: "下载预设与组件示例",
-        galleryExample: "运行示例",
         badgeStatic: "静图",
         inspectLabel: "放大细看",
         closeInspect: "关闭大图",
@@ -459,13 +457,12 @@ export function getUi(locale: Locale): UiStrings {
         motion: "Keyframe and path-driven motion with amber pivot crosshairs, cyan trajectory guides, and faint baseline ghosts.",
         geometry: "Vector morphs, clipped lyric fragments, stroke-by-stroke reveals, and WGSL masks with visible reference outlines.",
       },
-      search: "Search names or parameters, e.g. blur",
+      search: "Search English, Chinese, IDs or settings",
       matches: "{count} matching components",
       noMatches: "No matching components.",
       sampled: "Frame-sampled preview",
       reference: "API reference",
       componentSource: "Download presets and component examples",
-      galleryExample: "Runnable example",
       badgeStatic: "Static",
       inspectLabel: "Inspect",
       closeInspect: "Close preview",

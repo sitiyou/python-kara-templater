@@ -17,11 +17,16 @@ from kara_templater import (
     Document,
     LyricSegment,
     LyricSource,
+    LyricSpan,
     LyricUnit,
+    Motion,
     ParticlePreset,
+    PathDraw,
+    PhaseMotion,
     Scene,
     StippleWake,
     Track,
+    Vec2,
     WipeHighlight,
     resolve_font,
     wasm_assets_dir,
@@ -347,3 +352,67 @@ def test_related_gallery_recipes():
     for changes in ({}, {"related": []}, {"related": ["self"]}, {"related": ["missing"]}):
         with pytest.raises(ValueError, match="related"):
             validate_related([{"id": "self", "components": ["glow"], **changes}])
+
+
+def test_print_plate_shares_fitted_origins_and_sweep_without_ruby_shadow():
+    _, song = lyric_documents()
+    scene = component_previews.print_register(song)
+    plate, face = scene._items
+    assert isinstance(plate, Track) and isinstance(face, Track)
+    assert plate.layout_role == "overlay" and plate.source is face.source
+    assert plate.ruby_shadow == Vec2() and plate.shadow != Vec2()
+    spans = {"pair": LyricSpan("lead")}
+    lower = scene.measure(plate, spans, sweep="fill")["pair"]
+    upper = scene.measure(face, spans, sweep="fill")["pair"]
+    assert lower.ruby and lower.glyphs == upper.glyphs
+    assert lower.display == upper.display
+
+
+def test_fold_keeps_shared_readings_on_the_body_clock():
+    _, song = lyric_documents()
+    [track] = component_previews.oblique_fold(song)._items
+    assert isinstance(track, Track) and track.transitions
+    for phase in (track.transitions.enter, track.transitions.exit):
+        assert isinstance(phase, PhaseMotion) and phase.target == "both"
+        for motion in phase.cycle:
+            assert isinstance(motion, Motion)
+            assert (motion.keyframes[0].time, motion.keyframes[-1].time) == (0, 1)
+
+
+def test_shape_handoff_uses_the_supplied_lines_and_gap():
+    song = Document.from_lyrics([
+        component_previews.sample_line(("星", .45), ("空", .3), start=1, line_id="a"),
+        component_previews.sample_line(("星", .4), ("光", .3), start=2.5, line_id="b"),
+    ])
+    scene = component_previews.shape_handoff(song)
+    [handoff] = scene.layout().tracks[0].morphs
+    assert (handoff.source, handoff.target) == ("a", "b")
+    assert 1.75 <= handoff.window.start < handoff.window.end <= 2.5
+    assert b"//!HOOK MAIN" in scene.compile_hook()
+
+
+def test_badge_fits_body_and_clears_during_a_rest():
+    song = Document.load(EXAMPLES / "multi_reading.ass")
+    scene = component_previews.lyric_badge(song)
+    first, repeat, track = scene._items
+    assert isinstance(first, PathDraw) and isinstance(repeat, PathDraw)
+    assert isinstance(track, Track)
+    span = scene.measure(track, {"word": LyricSpan()})["word"]
+    assert span.ruby and first.position.x == pytest.approx(span.body_ink_bounds().center.x)
+    assert first.position == repeat.position
+    assert [(first.start, first.end), (repeat.start, repeat.end)] == [(1, 1.4), (1.7, 2.1)]
+
+
+def test_press_follows_each_glyph_crossing_in_a_shared_unit():
+    _, song = lyric_documents()
+    scene = component_previews.sweep_press(song)
+    [track] = scene._items
+    assert isinstance(track, Track) and track.bindings
+    body = scene.measure(track, {"line": LyricSpan()}, sweep="fill")["line"].body
+    draws = cast(list[dict[str, Any]], scene.to_portable()["draws"])
+    instances = draws[0]["track"]["output"]["animations"]["instances"]
+    for cell, instance in zip(body, instances, strict=True):
+        _, start, end, at, _, duration = instance
+        assert (start, end) == cell.body_range
+        assert at + duration / 2 == pytest.approx(cell.sweeps[0].center)
+        assert 0 < duration <= .22

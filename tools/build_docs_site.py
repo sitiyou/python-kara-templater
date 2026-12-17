@@ -9,7 +9,6 @@ import json
 import os
 import re
 import shutil
-import tomllib
 from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote, unquote, urlsplit
@@ -20,6 +19,7 @@ from fontTools.ttLib import TTFont
 from examples import component_previews as examples
 from kara_templater import Document, Scene
 from kara_templater.fonts import FontSource
+from tools.generate_coverage import load_catalog
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
@@ -297,7 +297,10 @@ def recipe_source(slug: str, *, as_template: bool = False) -> str:
     """Package the actual preview builder as a standalone, editable example."""
     recipe = examples.GALLERY[slug]
     body = inspect.getsource(recipe)
-    for helper in (examples.lettering_sample, examples.sample_track, examples.sample_line):
+    for helper in (
+        examples.fold_phases, examples.add_badges, examples.press_on_crossing,
+        examples.lettering_sample, examples.sample_track, examples.sample_line,
+    ):
         names = {node.id for node in ast.walk(ast.parse(body)) if isinstance(node, ast.Name)}
         if helper.__name__ in names:
             body = inspect.getsource(helper) + "\n\n" + body
@@ -350,11 +353,8 @@ def main() -> None:
         os.environ.get("DOCS_BASE", "").rstrip("/"),
         os.environ.get("GITHUB_SHA", "main"),
     )
-    with (DOCS / "examples/gallery.toml").open("rb") as f:
-        gallery = tomllib.load(f)["demo"]
+    cards, gallery = load_catalog()
     validate_related(gallery)
-    with (DOCS / "examples/components.toml").open("rb") as f:
-        components = tomllib.load(f)["component"]
     for key in ("previews", "component-previews"):
         (ASSETS / key).mkdir()
     shutil.copyfile(SOURCE, ASSETS / "component-previews" / SOURCE.name)
@@ -376,35 +376,16 @@ def main() -> None:
     wasm_name = f"kara_core-{hashlib.sha256(wasm).hexdigest()[:24]}.bin"
     (runtime / wasm_name).write_bytes(wasm)
     scenes = []
-    cards = {}
-    for card in components:
-        cid = card["id"]
+    for cid, card in cards.items():
         example = examples.build(cid)
         assert example.end is not None
-        # Outgoing glyphs are clearest early in the fade or scatter.
-        fraction = 0.22 if card["group"] == "exit" else 0.5
-        still = card.get(
-            "still", example.start + fraction * (example.end - example.start)
-        )
-        if card["group"] == "typography":
-            still = example.start
-        animated = (
-            card["group"] != "typography"
-            and cid != "cue-icons"
-            and cid != "extrusion"
-        )
-        preview_window(card, example, still)
+        animated = not card.pop("static", False)
+        default_time = (example.start + example.end) / 2 if animated else example.start
+        preview_window(card, example, card.get("still", default_time))
         card["animated"] = animated
         card["hold"] = COMPONENT_HOLD if animated else 0
-        card["live"] = cid in {
-            "shader-paint",
-            "sweep-width",
-            "sweep-softness",
-            "sweep-strength",
-            "sweep-color",
-        }
+        card.setdefault("live", False)
         scenes.append((card, example))
-        cards[cid] = card
     for demo in gallery:
         slug = demo["id"]
         folder = ASSETS / "previews" / slug
@@ -426,8 +407,6 @@ def main() -> None:
             demo["inputCommand"] = (
                 f"python -m kara_templater lyrics.ass build/lyrics.hook --effect {filename}"
             )
-        for cid in demo["components"]:
-            cards[cid].setdefault("gallery", slug)
     stage_scenes(scenes, runtime, wasm_name)
     (BUILD / "components.json").write_text(
         json.dumps({"cards": cards}, ensure_ascii=False)

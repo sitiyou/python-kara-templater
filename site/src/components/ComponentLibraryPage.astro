@@ -1,6 +1,7 @@
 ---
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import catalog from "../../../build/docs-site/components.json";
+import {selectRecipes} from "../lib/gallery";
 import {assetUrl, getUi, type Locale, url} from "../lib/i18n";
 import CardPreview from "./CardPreview.astro";
 import ComponentCategoryIcon from "./ComponentCategoryIcon.astro";
@@ -21,7 +22,8 @@ interface Component {
 	zh: string;
 	details?: string;
 	zh_details?: string;
-	gallery?: string;
+	galleries: string[];
+	aliases?: string[];
 	sampled?: boolean;
 	live: boolean;
 	scene: string;
@@ -102,8 +104,10 @@ if (unknownGroup) throw new Error(`Unknown component group: ${unknownGroup.group
 							const details = locale === "zh-cn" ? item.zh_details : item.details;
 							const [page, anchor] = item.reference.split("#");
 							const scene = assetUrl(item.scene);
+							const search = [item.title, item.zh, item.api, item.details, item.zh_details, ...(item.aliases ?? [])].join(" ");
+							const examples = selectRecipes(item.galleries, locale);
 							return (
-								<article class="gallery-card" id={item.id}>
+								<article class="gallery-card" id={item.id} data-search={search}>
 									<div class="component-card-media">
 										<CardPreview scene={scene} title={title} locale={locale} animated={item.animated} still={item.still} hold={item.hold} width={item.width} height={item.height} />
 										{!item.animated && (
@@ -131,7 +135,9 @@ if (unknownGroup) throw new Error(`Unknown component group: ${unknownGroup.group
 										</a>
 										{details && <p class="component-detail">{details}</p>}
 										<div class="component-actions">
-											{item.gallery && <a class="component-example" href={url(`gallery/${item.gallery}/`, locale)}>{copy.galleryExample}</a>}
+											{examples.map((demo) => (
+												<a class="component-example" href={url(`gallery/${demo.id}/`, locale)}>{demo.title}</a>
+											))}
 											{item.live && <button type="button" class="component-trial" data-trial={item.id} data-title={title}>
 												{trial}
 											</button>}

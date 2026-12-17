@@ -112,11 +112,15 @@ The output in `build/docs-site/dist/` is static. The browser compiles examples a
 
 ## Add a combination to the gallery
 
-Add the scene factory to [component_previews.py](../../examples/component_previews.py) and its gallery registry. In [gallery.toml](../../docs/examples/gallery.toml) give the entry an ID, component IDs, resting-frame time, guide and bilingual descriptions. The builder generates the downloadable script and portable scene used by the card and the detail player. Check the code and scrub the result in both languages.
+Add the scene factory to [component_previews.py](../../examples/component_previews.py) and its gallery registry. In [gallery.toml](../../docs/examples/gallery.toml) give the entry an ID, component IDs, resting-frame time, guide and bilingual descriptions. Add `related` recipe IDs that solve the same visual problem in different ways. The builder generates the downloadable script and portable scene used by the card and the detail player. Check the code and scrub the result in both languages.
 
 ## Add a component
 
 Add one bilingual record to [components.toml](../../docs/examples/components.toml) and a matching build case. Keep the text and its timing the same between variants. Set the component scene’s `start` and `end` around the demonstrated action. The animated card holds the first and last frames for about a quarter of a second each. An optional `still` in the catalogue selects the resting frame in absolute scene seconds. Check the resting frame and loop before publishing. See [component coverage](../examples/component-coverage.md).
+
+Set `static = true` for a still card and `live = true` for a card with interactive controls. Without `still`, static cards use the first frame and animated cards use the midpoint. Use `aliases` for common search terms missing from both translations.
+
+After editing either catalogue, run `python -m tools.generate_coverage` to regenerate both tables with the current gallery links. Verify them with `python -m tools.check_docs`.
 
 ## Deploy to GitHub Pages
 

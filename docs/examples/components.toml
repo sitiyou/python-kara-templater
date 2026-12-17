@@ -148,6 +148,7 @@ still = 0.65
 [[component]]
 id = "exit-none"
 group = "exit"
+still = 3.688
 api = "exit=\"none\""
 reference = "motion#transitionpreset"
 title = "Cut"
@@ -156,6 +157,7 @@ zh = "直接切换"
 [[component]]
 id = "exit-fade"
 group = "exit"
+still = 3.326
 api = "exit=\"fade\""
 reference = "motion#transitionpreset"
 title = "Line fade-out"
@@ -164,6 +166,7 @@ zh = "整行淡出"
 [[component]]
 id = "exit-rise"
 group = "exit"
+still = 3.326
 api = "exit=\"rise\""
 reference = "motion#transitionpreset"
 title = "Rise"
@@ -172,6 +175,7 @@ zh = "上移"
 [[component]]
 id = "exit-slide-out"
 group = "exit"
+still = 3.326
 api = "exit=\"slide_out\""
 reference = "motion#transitionpreset"
 title = "Slide out"
@@ -180,6 +184,7 @@ zh = "滑出"
 [[component]]
 id = "exit-stretch-out"
 group = "exit"
+still = 3.326
 api = "exit=\"stretch_out\""
 reference = "motion#transitionpreset"
 title = "Stretch out"
@@ -188,6 +193,7 @@ zh = "拉伸退场"
 [[component]]
 id = "exit-glow-out"
 group = "exit"
+still = 3.271
 api = "exit=\"glow_out\""
 reference = "motion#transitionpreset"
 title = "Glow out"
@@ -196,6 +202,7 @@ zh = "辉光退场"
 [[component]]
 id = "exit-utopia"
 group = "exit"
+still = 2.195
 api = "exit=\"utopia\""
 reference = "motion#transitionpreset"
 title = "Utopia (exit after each sung unit)"
@@ -217,6 +224,7 @@ still = 3.83
 [[component]]
 id = "exit-char-fade"
 group = "exit"
+still = 3.326
 api = "exit=\"char_fade\""
 reference = "motion#transitionpreset"
 title = "Staggered fade-out"
@@ -225,6 +233,7 @@ zh = "逐字淡出"
 [[component]]
 id = "exit-char-drip"
 group = "exit"
+still = 3.326
 api = "exit=\"char_drip\""
 reference = "motion#transitionpreset"
 title = "Character shear"
@@ -233,6 +242,7 @@ zh = "逐字倾斜"
 [[component]]
 id = "exit-spin-flip"
 group = "exit"
+still = 3.326
 api = "exit=\"spin_flip\""
 reference = "motion#transitionpreset"
 title = "Spin flip"
@@ -241,6 +251,7 @@ zh = "旋转翻转"
 [[component]]
 id = "exit-scatter-out"
 group = "exit"
+still = 3.326
 api = "exit=\"scatter_out\""
 reference = "motion#transitionpreset"
 title = "Radial scatter"
@@ -249,6 +260,7 @@ zh = "径向散开"
 [[component]]
 id = "exit-converge-out"
 group = "exit"
+still = 3.326
 api = "exit=\"converge_out\""
 reference = "motion#transitionpreset"
 title = "Converge"
@@ -442,6 +454,7 @@ zh = "外层描边"
 [[component]]
 id = "type-family"
 group = "typography"
+static = true
 api = "Track.font"
 reference = "tracks#track"
 title = "Serif lettering"
@@ -450,6 +463,7 @@ zh = "衬线字体"
 [[component]]
 id = "type-size"
 group = "typography"
+static = true
 api = "size"
 reference = "tracks#track"
 title = "Font size"
@@ -458,6 +472,7 @@ zh = "字号"
 [[component]]
 id = "type-bold"
 group = "typography"
+static = true
 api = "bold"
 reference = "tracks#track"
 title = "Bold lettering"
@@ -466,6 +481,7 @@ zh = "粗体"
 [[component]]
 id = "type-italic"
 group = "typography"
+static = true
 api = "italic"
 reference = "tracks#track"
 title = "Italic lettering"
@@ -474,6 +490,7 @@ zh = "斜体"
 [[component]]
 id = "type-spacing"
 group = "typography"
+static = true
 api = "spacing"
 reference = "tracks#track"
 title = "Letter spacing"
@@ -482,6 +499,7 @@ zh = "字距"
 [[component]]
 id = "type-border"
 group = "typography"
+static = true
 api = "border"
 reference = "tracks#track"
 title = "Primary outline"
@@ -490,6 +508,7 @@ zh = "主描边"
 [[component]]
 id = "type-blur"
 group = "typography"
+static = true
 api = "blur"
 reference = "tracks#track"
 title = "Blurred lettering"
@@ -498,6 +517,8 @@ zh = "字形模糊"
 [[component]]
 id = "type-shadow"
 group = "typography"
+static = true
+aliases = ["错版印刷", "offset print", "misregistration"]
 api = "shadow"
 reference = "tracks#track"
 title = "Offset shadow"
@@ -508,6 +529,7 @@ zh_details = "硬边字影向右下偏移，形成印刷套色错位的效果。
 [[component]]
 id = "type-soft-shadow"
 group = "typography"
+static = true
 api = "Track.shadow + Track.blur"
 reference = "tracks#track"
 title = "Soft offset shadow"
@@ -518,6 +540,7 @@ zh_details = "蓝灰色背板衬出柔影。只模糊独立的阴影轨，正文
 [[component]]
 id = "sweep-color"
 group = "sweep"
+live = true
 api = "Scanline.color"
 reference = "tracks#scanline"
 title = "Solid-colour scanline"
@@ -526,6 +549,7 @@ zh = "单色扫描线"
 [[component]]
 id = "sweep-width"
 group = "sweep"
+live = true
 api = "Scanline.width"
 reference = "tracks#scanline"
 title = "32 px scanline"
@@ -534,6 +558,7 @@ zh = "32 px 宽的扫描线"
 [[component]]
 id = "sweep-softness"
 group = "sweep"
+live = true
 api = "Scanline.softness"
 reference = "tracks#scanline"
 title = "Scanline with an 8 px soft edge"
@@ -542,6 +567,7 @@ zh = "带 8 px 柔边的扫描线"
 [[component]]
 id = "sweep-strength"
 group = "sweep"
+live = true
 api = "Scanline.strength"
 reference = "tracks#scanline"
 title = "Scanline tint strength"
@@ -614,6 +640,7 @@ still = 2.35
 [[component]]
 id = "shader-paint"
 group = "paint"
+live = true
 api = "PaintInput"
 reference = "paint#paintinput"
 title = "Adjustable colour band"
@@ -688,6 +715,8 @@ zh = "分步扫色"
 [[component]]
 id = "cue-icons"
 group = "cues"
+static = true
+still = 2.0
 api = "Icon('star', size=82)"
 reference = "scenes#icon"
 title = "Cue icon shapes"
@@ -808,6 +837,8 @@ zh = "共享歌词配色"
 [[component]]
 id = "extrusion"
 group = "paint"
+static = true
+still = 2.0
 api = "Brush(extrusion=…)"
 reference = "paint#extrusion"
 title = "Shaded extrusion"
@@ -874,6 +905,7 @@ still = 1.95
 [[component]]
 id = "matching-shapes-morph"
 group = "layout"
+aliases = ["重字接句", "shape handoff"]
 api = "TransitionPreset(morph_transform_mismatches=True)"
 reference = "motion#transitionpreset"
 title = "Morph the remaining glyphs"
@@ -1046,6 +1078,7 @@ zh_details = "文字横向穿过画面中标出的圆形遮罩窗口。"
 [[component]]
 id = "type-scale"
 group = "typography"
+static = true
 api = "TextDraw.scale"
 reference = "scenes#textdraw"
 title = "Horizontal and vertical scale"
@@ -1096,6 +1129,7 @@ zh_details = "在唱前与唱后色的羽化交界处额外叠加第三种前沿
 [[component]]
 id = "stipple-wake"
 group = "sweep"
+aliases = ["扫色前沿", "ink dust"]
 api = "WipeHighlight(color=Color.hex('#f3aa80'), wake=StippleWake(seed=7))"
 reference = "tracks#stipplewake"
 title = "Stipple wake along the wipe front"
@@ -1308,6 +1342,7 @@ zh = "实心雪花"
 [[component]]
 id = "exit-dissolve-out"
 group = "exit"
+still = 3.326
 api = "TransitionPreset(exit='dissolve_out')"
 reference = "tracks#track"
 title = "Particle dissolve"
@@ -1318,6 +1353,7 @@ zh_details = "唱完的歌词分解为飘散碎片逐渐消散。"
 [[component]]
 id = "exit-sparkle"
 group = "exit"
+still = 3.326
 api = "TransitionPreset(exit='sparkle')"
 reference = "tracks#track"
 title = "Starburst"
@@ -1326,6 +1362,7 @@ zh = "星光迸发"
 [[component]]
 id = "exit-ripple"
 group = "exit"
+still = 3.326
 api = "TransitionPreset(exit='ripple')"
 reference = "tracks#track"
 title = "Ripples"
@@ -1334,6 +1371,7 @@ zh = "涟漪"
 [[component]]
 id = "exit-note"
 group = "exit"
+still = 3.326
 api = "TransitionPreset(exit='note')"
 reference = "tracks#track"
 title = "Musical notes"
@@ -1342,6 +1380,7 @@ zh = "音符"
 [[component]]
 id = "exit-petal"
 group = "exit"
+still = 3.326
 api = "TransitionPreset(exit='petal')"
 reference = "tracks#track"
 title = "Petals"
@@ -1350,6 +1389,7 @@ zh = "花瓣"
 [[component]]
 id = "exit-snow"
 group = "exit"
+still = 3.326
 api = "TransitionPreset(exit='snow')"
 reference = "tracks#track"
 title = "Open snowflakes"
@@ -1358,6 +1398,7 @@ zh = "镂空雪花"
 [[component]]
 id = "exit-snow-solid"
 group = "exit"
+still = 3.326
 api = "TransitionPreset(exit='snow_solid')"
 reference = "tracks#track"
 title = "Solid snowflakes"
@@ -1386,3 +1427,39 @@ api = "WipeHighlight / Scanline"
 reference = "tracks#wipehighlight"
 title = "Zoom with scanline"
 zh = "缩放与扫描线"
+
+[[component]]
+id = "entry-fold"
+group = "entry"
+api = "PhaseMotion"
+reference = "motion#phasemotion"
+title = "Fold in on a slant"
+zh = "斜轴折页入场"
+details = "Each timed unit opens from a narrow fold. Watch the reading turn with its letters around the same pivot."
+zh_details = "每个计时单元从窄边展开。看注音如何跟着正文绕同一枢轴转动。"
+aliases = ["折入", "oblique fold"]
+still = 0.20
+
+[[component]]
+id = "word-backplate"
+group = "layout"
+api = "Scene.measure / PathDraw"
+reference = "scenes#scene"
+title = "Fit a backplate to the current word"
+zh = "实测随词底牌"
+details = "A short stripe follows the lower edge of the active body ink. The measured box excludes ruby."
+zh_details = "短背板紧贴当前词的正文下沿，测量范围不含注音。"
+aliases = ["词框", "word badge"]
+still = 1.30
+
+[[component]]
+id = "sweep-compress"
+group = "highlight"
+api = "SweepBinding"
+reference = "scenes#sweepbinding"
+title = "Press a letter at the sweep crossing"
+zh = "前沿穿越时纵压回弹"
+details = "The body compresses as the wipe crosses the letter centre, then springs back. Ruby keeps its height."
+zh_details = "走字前沿经过字心时，正文向基线压缩后弹回，注音保持原高。"
+aliases = ["穿越触发", "sweep press"]
+still = 1.30

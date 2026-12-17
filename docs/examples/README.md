@@ -4,17 +4,17 @@ Choose a template by the effect you want, then run its command from the reposito
 
 ## Compare effects by visual goal
 
-Run `python -m examples.component_previews stipple-wake build/test.hook` from the repository root. Substitute any ID below. The previews use different samples. Try two treatments on the same phrase with the same type size and timing.
+Run `python -m examples.component_previews stipple-wake build/test.hook` from the repository root. Substitute any ID below. The index mixes single components and downloadable gallery recipes with different samples. Try two treatments on the same phrase with the same type size and timing.
 
 | Visual question | IDs to compare | What to watch |
 | --- | --- | --- |
-| What defines the letters at rest? | `secondary-outline`, `type-shadow`, `type-soft-shadow`, `dry-ink` | Check the gaps between strokes against a second rim, hard offset, soft shadow or grain. |
-| How do you find the first letter? | `entry-write`, `entry-tracking-in`, `entry-char-drip`, `entry-four-way-in` | Keep the lead-in fixed. See when the outline, spacing and motion settle. |
+| What defines the letters at rest? | `secondary-outline`, `print-register`, `type-soft-shadow`, `dry-ink` | Check open counters against a second rim, misregistered ink, a soft shadow or grain. |
+| How do you find the first letter? | `entry-write`, `entry-tracking-in`, `oblique-fold`, `entry-four-way-in` | Check when the opening settles. Pause halfway through the fold to check the ruby pivot. |
 | How far into a held note are you? | `highlight-no-wipe`, `highlight-none`, `contour-highlight`, `independent-wipes` | Compare a syllable switch, horizontal wipe, contour trace and separate fill and outline clocks. |
 | What moves beyond the strokes? | `decoration-twinkle`, `stipple-wake`, `lyric-echo` | Halfway through a vowel, locate the star burst and fresh dust. Check whether echoes cover the next row. |
-| Which letter takes the accent? | `highlight-zoom-pulse`, `circumscribe`, `lyric-fragments`, `replacement-reflow` | Watch nearby letters and ruby during a sustained zoom, onset frame, split or replacement at release. |
+| Which letter takes the accent? | `highlight-zoom-pulse`, `sweep-press`, `lyric-badge`, `lyric-fragments` | Compare a sustained zoom, a press at the crossing, a word badge at onset and a split at release. |
 | When does the ink clear? | `exit-unwrite`, `post-unwrite`, `post-unwrite-now`, `stipple-dissolve` | Compare row exit, one-glyph lag, immediate erasure and gradual peeling. Follow the final pair and shared ruby. |
-| What carries into the next line? | `same-row-morph`, `matching-shapes`, `matching-shapes-morph`, `stipple-morph` | Repeat a letter across two lines in one row. Track matches, unmatched shapes and regrouping dots. |
+| What carries into the next line? | `same-row-morph`, `matching-shapes`, `shape-handoff`, `stipple-morph` | Follow a repeated letter and its reading. Does the rest fade, change shape or regroup from dots? |
 | What helps you count in? | `object-group`, `vector-guide`, `cue-placement`, `cue-wipe-stepped` | Compare a grouped shape, inline symbol and stepped cue. Check room above the readings. |
 
 ## Find an example by its visual goal
@@ -122,6 +122,11 @@ python -m examples.component_previews gradient-outline-wipe build/gradient.hook
 | `gradient-outline-wipe` | Highlight sung text with a gradient while keeping edges legible across bright and dark shots. Adapt both outline colours to the footage. |
 | `ink-dust` | Keep a fine ink rim and lift amber dust from body strokes alone. |
 | `mint-unwrite` | Trace pale blue letters on entry, then erase each one as the next turns mint. |
+| `print-register` | Offset a red plate behind grainy lettering and draw the readings once. |
+| `oblique-fold` | Fold italic units and ruby together. Hold them steady during the slanted wipe. |
+| `shape-handoff` | Carry repeated shapes across a gap between two phrases in one row. Morph the remaining letters. |
+| `lyric-badge` | Fit a raspberry backplate to the ink of each active word. |
+| `sweep-press` | Press the body toward the baseline as the front crosses its centre. Keep the reading still. |
 | `lollipop` | A heavy rounded face, cream rim, hard shadow and a blue-to-pink sweep. Start here for candy-sticker lettering. |
 | `coral-italic` | Slanted bold type, a burgundy shadow and a narrow coral sweep. Start here for forward-driving vocals. |
 | `porcelain-mincho` | Ivory Mincho, a blurred shadow and a jade gradient. Start here for a soft, quiet look with legible fine strokes. |
