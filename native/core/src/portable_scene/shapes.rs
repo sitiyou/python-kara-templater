@@ -314,11 +314,11 @@ impl Shape {
                     }
                     Source::CuePath { name, size } => {
                         let unit = paths.get(name).ok_or_else(|| format!("unknown cue path: {name}"))?;
-                        shaped = crate::path::icon::scale_unit(unit, *size);
+                        shaped = crate::path::icon::scale_unit(unit.iter().cloned(), *size);
                         &shaped
                     }
                     Source::Icon { icon, size } => {
-                        shaped = crate::path::icon::make(icon, *size, *size)?;
+                        shaped = crate::path::icon::make(icon, *size)?;
                         &shaped
                     }
                     Source::Vector { shape } => paths

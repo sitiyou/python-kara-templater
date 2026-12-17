@@ -147,7 +147,7 @@ Substitute a component or recipe ID below. Use the [visual index](README.md) to 
 | Count-in placement `cue-placement` | [`LyricCue · Track.cues`](../reference/documents.md#lyriccue) | — |
 | Continuous color wipe `wipe-cue` | [`Track.cues`](../reference/documents.md#lyriccue) | — |
 | Stepped color wipe `cue-wipe-stepped` | [`Track.cues`](../reference/tracks.md#track) | — |
-| Cue icon shapes `cue-icons` | [`Icon('star', size=82)`](../reference/scenes.md#icon) | — |
+| Cue icon shapes `cue-icons` | [`Icon('petal', size=60)`](../reference/scenes.md#icon) | — |
 | Text countdown `text-cue` | [`Track.cues`](../reference/tracks.md#track) | — |
 
 ## Typography

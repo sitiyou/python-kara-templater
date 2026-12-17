@@ -5,7 +5,7 @@ import math
 import struct
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal, cast, get_args
 
 import pytest
 
@@ -24,6 +24,7 @@ from kara_templater import (
     Glow,
     Gradient,
     Group,
+    Icon,
     Interval,
     Keyframe,
     LayoutConflict,
@@ -160,13 +161,13 @@ def test_wipe_row_spacing_reserves_painted_icons_and_preserves_authored_pitch(si
         tracks = Scene().add(track).layout().tracks
         return tracks[0].lines[0].cues[0]
 
-    for shape in ("circle", "square"):
+    for shape, ink_width in (("circle", size), ("sparkle", 0.98 * size)):
         cue = planned(shape=shape)
         parts = [part for part in cue.parts if not part.after]
         positions = [part.bounds.left for part in parts]
         pitch = positions[1]
         assert positions == [0, pitch, 2 * pitch]
-        assert pitch - size - 2 * cue.border == pytest.approx(size / 8)
+        assert pitch - ink_width - 2 * cue.border == pytest.approx(size / 8)
         assert cue.size == Vec2(positions[-1] + size, size)
         # Both masks use the same row-wide sweep edge in each icon's local coordinates.
         assert all(part.clip[0].origin.x + x == pytest.approx(parts[0].clip[0].origin.x)
@@ -176,8 +177,11 @@ def test_wipe_row_spacing_reserves_painted_icons_and_preserves_authored_pitch(si
     for spacing in (0, 5):
         assert planned(spacing=spacing).size == Vec2(3 * size + 2 * spacing, size)
     assert planned(count=1).size == Vec2(size, size)
-    # Petals already have left and right bearings within their square canvas.
-    assert planned(shape="petal").size == Vec2(3 * size, size)
+    # The note has enough side bearings even with the widest outline.
+    assert planned(shape="note8").size == Vec2(3 * size, size)
+    assert planned(shape="petal", spacing=0).size == Vec2(3 * size, size)
+    if border:
+        assert planned(shape="petal").size.x > 3 * size
 
 
 def _cue_line(name, start, end):
@@ -190,6 +194,27 @@ def _pickup(*names: str) -> dict[str, tuple[LyricCue, ...]]:
 
 def _cue_rows(track):
     return Scene().add(track).layout().tracks[0].lines
+
+
+@pytest.mark.parametrize("shape", get_args(CueIcon))
+def test_builtin_icon_compiles_standalone_and_in_both_countdowns(shape: CueIcon):
+    scene = Scene().add(PathDraw(Icon(shape, size=60), 0, 2))
+    for i, preset in enumerate((SignalCue(shape=shape), WipeCue(shape=shape))):
+        line = _cue_line(f"line{i}", 3 + 4 * i, 4 + 4 * i)
+        scene.add(Track(source=(line,), font="sans-serif", cues={"pickup": preset}, line_cues=_pickup(line.id)))
+    assert b"//!HOOK MAIN" in scene.compile_hook()
+
+
+@pytest.mark.parametrize("name", ["square", "rounded"])
+def test_removed_icons_are_rejected(name: str):
+    shape = cast(CueIcon, name)
+    with pytest.raises(ValueError, match="unknown cue icon"):
+        Scene().add(PathDraw(Icon(shape, size=60), 0, 2)).compile_hook()
+    for preset in (SignalCue(shape=shape), WipeCue(shape=shape)):
+        track = Track(source=(_cue_line("line", 3, 4),), font="sans-serif",
+                      cues={"pickup": preset}, line_cues=_pickup("line"))
+        with pytest.raises(ValueError, match="unknown (lamp shape|cue icon)"):
+            Scene().add(track).compile_hook()
 
 
 def test_track_count_in_addresses_a_line_without_altering_the_source():

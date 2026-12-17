@@ -144,7 +144,7 @@ LyricCue(
 ## `CueIcon`
 
 ```python
-CueIcon = Literal['circle', 'square', 'rounded', 'petal', 'star', 'note8', 'note16', 'notepair']
+CueIcon = Literal['circle', 'star', 'sparkle', 'diamond', 'heart', 'petal', 'crescent', 'leaf', 'bolt', 'note8', 'note16', 'notepair']
 ```
 
 ## `CuePath`
@@ -186,7 +186,7 @@ SignalCue(
     before: kara_templater.types.Color | None = None,
     after: kara_templater.types.Color | None = None,
     outline_color: kara_templater.types.Color | None = None,
-    shape: Literal['circle', 'square', 'rounded', 'petal', 'star', 'note8', 'note16', 'notepair'] | kara_templater.cues.CuePath = 'circle',
+    shape: Literal['circle', 'star', 'sparkle', 'diamond', 'heart', 'petal', 'crescent', 'leaf', 'bolt', 'note8', 'note16', 'notepair'] | kara_templater.cues.CuePath = 'circle',
     size: float | None = None,
     size_ratio: float = 1.0,
     spacing: float | None = None,
@@ -220,7 +220,7 @@ WipeCue(
     before: kara_templater.types.Color | None = None,
     after: kara_templater.types.Color | None = None,
     outline_color: kara_templater.types.Color | None = None,
-    shape: Literal['circle', 'square', 'rounded', 'petal', 'star', 'note8', 'note16', 'notepair'] | kara_templater.cues.CuePath = 'circle',
+    shape: Literal['circle', 'star', 'sparkle', 'diamond', 'heart', 'petal', 'crescent', 'leaf', 'bolt', 'note8', 'note16', 'notepair'] | kara_templater.cues.CuePath = 'circle',
     size: float | None = None,
     size_ratio: float = 1.0,
     spacing: float | None = None,

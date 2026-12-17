@@ -717,12 +717,13 @@ id = "cue-icons"
 group = "cues"
 static = true
 still = 2.0
-api = "Icon('star', size=82)"
+api = "Icon('petal', size=60)"
 reference = "scenes#icon"
 title = "Cue icon shapes"
 zh = "导唱图标样式"
-details = "Displays the three built-in countdown icon shapes—circle, star, and petal."
-zh_details = "展示内置的三种导唱倒数图标：圆形、星形与花瓣。"
+aliases = ["circle", "star", "sparkle", "diamond", "heart", "petal", "crescent", "leaf", "bolt", "note8", "note16", "notepair", "圆形", "五角星", "四角星芒", "菱形", "爱心", "花瓣", "新月", "嫩叶", "闪电", "音符"]
+details = "Compare all 12 icons at the same size. Use the name below each icon as the shape for SignalCue or WipeCue."
+zh_details = "对比 12 款同尺寸的内置图标。将图标下方的名称填入 SignalCue 或 WipeCue 的 shape 参数。"
 
 [[component]]
 id = "text-cue"

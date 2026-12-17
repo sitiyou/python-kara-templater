@@ -53,7 +53,7 @@ impl ShapeRef {
                 .get(name)
                 .ok_or_else(|| Error::Message(format!("unknown stipple vignette path: {name}")))?
                 .clone(),
-            ShapeRef::Icon { icon, size } => path::icon::make(icon, *size, *size)?,
+            ShapeRef::Icon { icon, size } => path::icon::make(icon, *size)?,
             ShapeRef::Contours(c) => c.clone(),
         };
         Ok(raw.into_iter().map(|c| c.placed(transform)).collect())

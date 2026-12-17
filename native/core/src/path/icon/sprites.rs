@@ -1,9 +1,25 @@
 //! Centered unit-space ornaments used by particle trajectories.
-use super::{circle, edit, map, note, petal, Contour, Point, Result, Segment};
+use super::{circle, cubic, edit, map, note, Contour, Point, Result, Segment};
 
 fn rotate(p: Point, degrees: f64) -> Point {
     let (s, c) = degrees.to_radians().sin_cos();
     Point(p.0 * c - p.1 * s, p.0 * s + p.1 * c)
+}
+
+fn petal() -> Contour {
+    Contour {
+        start: Point(0., 0.37),
+        closed: true,
+        segments: [
+            [-0.11, 0.28, -0.28, 0.02, -0.23, -0.20],
+            [-0.20, -0.37, -0.09, -0.35, 0., -0.26],
+            [0.09, -0.35, 0.20, -0.37, 0.23, -0.20],
+            [0.28, 0.02, 0.11, 0.28, 0., 0.37],
+        ]
+        .into_iter()
+        .map(cubic)
+        .collect(),
+    }
 }
 
 fn snow() -> Vec<Contour> {

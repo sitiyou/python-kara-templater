@@ -148,7 +148,6 @@ impl Wipe {
             (None, None) => path::bounds(&path::icon::make(
                 self.shape.as_deref().unwrap_or("circle"),
                 size,
-                size,
             )?),
         };
         if ink.iter().any(|v| !v.is_finite()) {

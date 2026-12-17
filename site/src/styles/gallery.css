@@ -925,6 +925,27 @@ kara-preview [hidden] {
   color: #fff;
 }
 
+/* The icon chart uses the full preview area for symbols and labels. */
+#cue-icons .component-card-media {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+#cue-icons .card-preview {
+  grid-column: 1 / -1;
+}
+
+#cue-icons :is(.component-badges, .component-inspect-btn) {
+  position: static;
+  margin: 0.65rem 0.95rem 0;
+  opacity: 1;
+}
+
+#cue-icons .gallery-caption {
+  margin-top: 0;
+}
+
 .component-actions {
   display: flex;
   flex-wrap: wrap;

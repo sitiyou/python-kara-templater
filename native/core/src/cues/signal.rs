@@ -79,11 +79,17 @@ impl Signal {
                 / 2.
         });
         let shine = match self.shape.as_deref().unwrap_or("circle") {
-            "petal" => Some([0.43, 0.38, 0.09]),
+            "petal" => Some([0.41, 0.35, 0.09]),
+            "sparkle" => Some([0.47, 0.45, 0.065]),
+            "diamond" => Some([0.43, 0.37, 0.10]),
+            "heart" => Some([0.26, 0.29, 0.11]),
+            "crescent" => Some([0.28, 0.38, 0.09]),
+            "leaf" => Some([0.39, 0.38, 0.08]),
+            "bolt" => Some([0.53, 0.25, 0.075]),
             "star" => Some([0.5, 0.36, 0.10]),
             "note8" | "note16" => Some([0.29, 0.745, 0.06]),
             "notepair" => Some([0.20, 0.705, 0.055]),
-            "circle" | "square" | "rounded" => Some([0.34, 0.34, 0.16]),
+            "circle" => Some([0.34, 0.34, 0.16]),
             "custom" => None,
             _ => return Err("unknown lamp shape"),
         }

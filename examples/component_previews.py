@@ -1340,18 +1340,23 @@ def add_guide_polyline(
 def cue_icons_showcase() -> Scene:
     """Compare all built-in countdown cue icon shapes side by side."""
     scene = Scene(width=WIDTH, height=HEIGHT, end=4)
-    specs: tuple[tuple[CueIcon, float, Color], ...] = (
-        ("circle", 130.0, CYAN),
-        ("star", 320.0, GOLD),
-        ("petal", 510.0, PINK),
+    violet = Color.hex("#bdacff")
+    icons: tuple[tuple[CueIcon, Color], ...] = (
+        ("circle", CYAN), ("star", GOLD), ("sparkle", GOLD),
+        ("diamond", CYAN), ("heart", Color.hex("#ff8e9d")), ("petal", PINK),
+        ("crescent", violet), ("leaf", Color.hex("#84dbaf")), ("bolt", GOLD),
+        ("note8", violet), ("note16", violet), ("notepair", violet),
     )
-    for icon, cx, color in specs:
+    for index, (icon, color) in enumerate(icons):
+        row, column = divmod(index, 6)
+        cx = (column + 0.5) * WIDTH / 6
+        top = 16 + row * 116
         scene.add(
             PathDraw(
-                Icon(icon, size=82),
+                Icon(icon, size=60),
                 0,
                 4,
-                position=Vec2(cx - 41, 62),
+                position=Vec2(cx - 30, top),
                 brush=Brush(color=color),
             ),
             TextDraw(
@@ -1359,8 +1364,8 @@ def cue_icons_showcase() -> Scene:
                 0,
                 4,
                 font="DejaVu Sans",
-                size=18,
-                position=Vec2(cx, 186),
+                size=19,
+                position=Vec2(cx, top + 81),
                 brush=Brush(color=LABEL_INK, opacity=0.9),
             ),
         )

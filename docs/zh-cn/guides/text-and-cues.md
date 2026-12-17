@@ -64,7 +64,15 @@ lead = Track(
 | `BarsCue` | 递减条状倒数按步依次减少一条。 | 最后一条消失。 |
 | `TextCue` | 每步显示对应的文字标签（默认从 `steps` 倒数到 1）。 | 最后一个标签消失。 |
 
-设置 `direction="right_to_left"` 可让灯从右往左熄灭。用 `spacing` 调整灯距，用 `slide` 控制灯淡出时的偏移。图标扫色可选圆形、星形或花瓣，也可连续推进或逐步切换。
+设置 `direction="right_to_left"` 可让灯从右往左熄灭。用 `spacing` 调整灯距，用 `slide` 控制灯淡出时的偏移。
+
+`SignalCue`、`WipeCue` 和单独绘制的 `Icon` 共用一组[图标名称](../../reference/documents.md#cueicon)。例如，`SignalCue(shape="petal")` 每拍熄灭一片斜向樱瓣。换成 `WipeCue(shape="petal")` 就能给整排花瓣连续扫色。
+
+| 形状 | 名称 |
+| --- | --- |
+| 几何图形 | 圆形 `circle`、五角星 `star`、四角星芒 `sparkle`、菱形 `diamond`、爱心 `heart` |
+| 自然 | 樱瓣 `petal`、新月 `crescent`、嫩叶 `leaf`、闪电 `bolt` |
+| 音符 | 八分音符 `note8`、十六分音符 `note16`、双音符 `notepair` |
 
 一排扫色图标默认在相邻描边之间留出至少八分之一图标尺寸的间隙，图标画布内已有的留白也计入。可用 `spacing` 按脚本像素指定画布之间的距离。`spacing=0` 表示画布边缘相接。
 

@@ -147,7 +147,7 @@ python -m examples.component_previews oblique-fold build/oblique.hook
 | 导唱符的三种摆位 `cue-placement` | [`LyricCue · Track.cues`](../../reference/documents.md#lyriccue) | — |
 | 连续扫色 `wipe-cue` | [`Track.cues`](../../reference/documents.md#lyriccue) | — |
 | 分步扫色 `cue-wipe-stepped` | [`Track.cues`](../../reference/tracks.md#track) | — |
-| 导唱图标样式 `cue-icons` | [`Icon('star', size=82)`](../../reference/scenes.md#icon) | — |
+| 导唱图标样式 `cue-icons` | [`Icon('petal', size=60)`](../../reference/scenes.md#icon) | — |
 | 文字倒数 `text-cue` | [`Track.cues`](../../reference/tracks.md#track) | — |
 
 ## 字体与字形样式

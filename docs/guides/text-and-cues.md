@@ -65,7 +65,15 @@ Choose a preset for the desired countdown. Use `size` for a lamp, `font_size` fo
 | `BarsCue` | A descending bar countdown drops one bar per step. | The last bar clears. |
 | `TextCue` | Each step displays its text label (default counts down from `steps` to 1). | The last label clears. |
 
-Set `direction="right_to_left"` to extinguish lamps from right to left. Use `spacing` to adjust the distance between lamps and `slide` to move them while they fade. A wipe can use a circle, star or petal with continuous or stepped progress.
+Set `direction="right_to_left"` to extinguish lamps from right to left. Use `spacing` to adjust the distance between lamps and `slide` to move them while they fade.
+
+Use the same [icon names](../reference/documents.md#cueicon) with `SignalCue`, `WipeCue` and standalone `Icon` draws. For example, `SignalCue(shape="petal")` extinguishes one tilted cherry blossom petal per beat. Use `WipeCue(shape="petal")` to sweep across the row instead.
+
+| Shape | Names |
+| --- | --- |
+| Geometric | `circle`, `star`, `sparkle` (four points), `diamond`, `heart` |
+| Nature | `petal`, `crescent`, `leaf`, `bolt` |
+| Musical notes | `note8`, `note16`, `notepair` |
 
 For a row of wipe icons, the default pitch leaves at least one eighth of the icon size between adjacent outlines, counting any space already inside the icon canvas. To position the canvases yourself, set `spacing` in script pixels. At `spacing=0`, their edges touch.
 

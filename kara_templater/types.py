@@ -8,7 +8,10 @@ from dataclasses import dataclass
 from typing import Literal, Self
 
 CuePlacement = Literal["inline", "independent"]
-CueIcon = Literal["circle", "square", "rounded", "petal", "star", "note8", "note16", "notepair"]
+CueIcon = Literal[
+    "circle", "star", "sparkle", "diamond", "heart", "petal",
+    "crescent", "leaf", "bolt", "note8", "note16", "notepair",
+]
 
 
 DEFAULT_LYRIC_SIZE = 72.0
