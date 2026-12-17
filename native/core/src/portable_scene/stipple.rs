@@ -270,6 +270,7 @@ impl Grid {
             transform,
             motion,
             _nested: (),
+            animated_border: false,
             lyric_cell: None,
             wipe_waiting: false,
             fragment_clip: None,

@@ -11,6 +11,7 @@ mod raster_cache;
 mod shape_draws;
 mod shapes;
 mod vector_shapes;
+mod variable_blur;
 mod path_morph;
 mod stipple;
 mod stipple_vignette;
@@ -132,6 +133,8 @@ struct Draw {
         deserialize_with = "composition::reject_mixed"
     )]
     _nested: (),
+    #[serde(skip)]
+    animated_border: bool,
     #[serde(skip)]
     lyric_cell: Option<(usize, usize, bool)>,
     #[serde(skip)]
@@ -787,6 +790,7 @@ impl From<&str> for Error {
 #[derive(Default)]
 struct SceneAtlas {
     texture: Atlas,
+    blur: variable_blur::Cache,
     locations: HashMap<(usize, usize, u32, u32), [u32; 2]>,
 }
 
@@ -875,7 +879,7 @@ impl DrawFeatures {
         let painted = input.iter().any(|draw| !draw.materials.is_empty());
         let extra_paint = input
             .iter()
-            .any(|d| d.paint.is_some() || d.shape.as_ref().is_some_and(|s| s.side.is_some()));
+            .any(|d| d.paint.is_some() || d.shape.as_ref().is_some_and(|s| s.side.is_some() || s.variable_blur.is_some()));
         Self {
             sweeps,
             inherited,
@@ -1135,6 +1139,7 @@ fn compile(
         };
         if let Some(clip) = draw.clip.as_ref().filter(|_| {
             draw.lyric_cell.is_some() && wipe_edge.is_none() && coverage.grid.is_none()
+                && !draw.shape.as_ref().is_some_and(|s| s.variable_blur.is_some())
         }) {
             let bounds = coverage.planes.iter()
                 .chain(&alternate.planes)
@@ -1150,7 +1155,16 @@ fn compile(
         }
         let face = coverage.planes.iter().find(|p| p.kind == 5);
         let mut stroke_id = None;
-        let paint_id = if let Some(p) = &draw.paint {
+        let blur = draw.shape.as_ref().and_then(|s| s.variable_blur.as_deref());
+        let paint_id = if let Some(blur) = blur {
+            blur.validate()?;
+            if draw.paint.is_some() || draw.band.is_some() || draw.shape.as_ref().is_some_and(|s| s.side.is_some()) {
+                return Err("variable blur cannot combine with extrusion, bands or custom coverage".into());
+            }
+            programs.add_functions(Cow::Borrowed(variable_blur::FUNCTIONS));
+            let next = paint_cases.len();
+            Some(*paint_cases.entry(variable_blur::CASE).or_insert(next))
+        } else if let Some(p) = &draw.paint {
             if p.program.source.trim().is_empty()
                 || p.program.source.contains("//!")
                 || p.program.functions.contains("//!")
@@ -1176,6 +1190,8 @@ fn compile(
             .filter(|(_, p)| !matches!(p.kind, 4 | 5))
         {
             let fixed = coverage.grid.is_some() && matches!(p.kind, 1 | 2);
+            let expanded = blur.map(|b| b.prepare(p, &pixels, &mut atlas, order)).transpose()?;
+            let p = expanded.as_ref().map_or(p, |(bounds, _)| bounds);
             let (mut y, mut bottom) = (p.y, p.y + f64::from(p.height));
             if let Some([top, stop]) = rows.filter(|_| !fixed) {
                 y = y.max(top);
@@ -1210,7 +1226,7 @@ fn compile(
                         let t = draw.shape.as_ref().unwrap();
                         let id = strokes.len() as u32;
                         strokes.push(draws::FixedStroke {
-                            mode: if t.solid_backing {
+                            mode: (u32::from(draw.animated_border) << 2) | if t.solid_backing {
                                 2
                             } else {
                                 u32::from(t.filled)
@@ -1285,7 +1301,15 @@ fn compile(
                     descriptor.extend(0u32.to_le_bytes());
                 }
             }
-            if let (Some(id), Some(paint)) = (paint_id, &draw.paint) {
+            if let (Some(id), Some((_, params))) = (paint_id, &expanded) {
+                descriptor.extend((id as u32).to_le_bytes());
+                descriptor.extend((params.len() as u32).to_le_bytes());
+                for v in params {
+                    descriptor.extend(v.to_le_bytes());
+                }
+                descriptor.extend((origin as f32).to_le_bytes());
+                descriptor.extend(0f32.to_le_bytes());
+            } else if let (Some(id), Some(paint)) = (paint_id, &draw.paint) {
                 descriptor.extend((id as u32).to_le_bytes());
                 let parameter_count = paint.parameters.len() + 3 * usize::from(paint.mask.is_some());
                 descriptor.extend((parameter_count as u32).to_le_bytes());

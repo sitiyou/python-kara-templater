@@ -91,6 +91,8 @@ impl std::ops::Deref for Shape {
 #[serde(rename_all = "camelCase")]
 pub(super) struct Appearance {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub variable_blur: Option<Rc<super::variable_blur::VariableBlur>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub side: Option<Side>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub face_opacity: Option<f64>,
@@ -181,11 +183,25 @@ impl Draw {
                     && ((1. - t.face_alpha()) * 255.).round_ties_even() == 0.
             })
     }
+    pub(super) fn prepare_border(&mut self) -> Result<()> {
+        let Some(Motion::Layers { layers }) = &self.motion else { return Ok(()) };
+        let Some(layer) = layers.last() else { return Ok(()) };
+        let Some(width) = layer.tween_border()? else { return Ok(()) };
+        let shape = self.shape.as_mut().ok_or("border keyframes require a shape")?;
+        if shape.side.is_some() || shape.variable_blur.is_some() || shape.scale_border || self.paint.is_some() {
+            return Err("border keyframes need a screen-space outline without extrusion, variable blur or custom coverage");
+        }
+        let paint = Rc::make_mut(&mut Rc::make_mut(shape).paint);
+        paint.border = width;
+        self.animated_border = true;
+        Ok(())
+    }
+
     pub(super) fn fixed_stroke(&self) -> bool {
         let Some(text) = &self.shape else {
             return false;
         };
-        if text.side.is_some() || text.scale_border || text.border == 0. {
+        if text.variable_blur.is_some() || text.side.is_some() || text.scale_border || text.border == 0. {
             return false;
         }
         let [a, b, c, d, _, _] = self.transform;
@@ -197,7 +213,7 @@ impl Draw {
             Some(Motion::Layers { layers }) => layers::changes_pen_metric(layers),
             Some(_) => true,
         };
-        changes_metric
+        self.animated_border || changes_metric
             || (a * a + b * b - 1.)
                 .abs()
                 .max((c * c + d * d - 1.).abs())

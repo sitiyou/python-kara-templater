@@ -174,11 +174,12 @@ python -m examples.component_previews oblique-fold build/oblique.hook
 | 高亮柔光 `glow` | [`Glow`](../../reference/paint.md#glow) | `scanline-and-glow`、`cyber-neon`、`winter-frost`、`frosted-coral` |
 | 外层描边 `secondary-outline` | [`SecondaryOutline`](../../reference/paint.md#secondaryoutline) | `gradient-outline-wipe`、`lollipop`、`gold-foil`、`retro-arcade` |
 | 可调色带 `shader-paint` | [`PaintInput`](../../reference/paint.md#paintinput) | `holo-prism`、`frosted-coral` |
-| 局部渐变 `linear-gradient` | [`DrawGradient`](../../reference/paint.md#drawgradient) | — |
+| 局部渐变 `linear-gradient` | [`DrawGradient`](../../reference/paint.md#drawgradient) | `puzzle-caption` |
 | 按音节设定走字色 `lyric-highlights` | [`LyricEffect.sung_fill`](../../reference/tracks.md#lyriceffect) | — |
 | 共享歌词配色 `karaoke-theme` | [`Track / WipeHighlight`](../../reference/tracks.md#wipehighlight) | — |
 | 带明暗变化的立体侧面 `extrusion` | [`Brush(extrusion=…)`](../../reference/paint.md#extrusion) | — |
 | 动态 WGSL 材质 `material-effect` | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) | `holo-prism` |
+| 渐变模糊 `variable-blur` | [`VariableBlur(((0, -70), (1.5, 70)), max_blur=10, feather=44)`](../../reference/paint.md#variableblur) | `puzzle-caption` |
 
 ## 歌词排版
 
@@ -191,8 +192,9 @@ python -m examples.component_previews oblique-fold build/oblique.hook
 | 交替放置歌词行 `karaoke-rows` | [`Track(source=document, rows=2)`](../../reference/tracks.md#track) | — |
 | 换字后重排歌词 `replacement-reflow` | [`LyricReplacement(LyricSpan.text('line', 'HOSHI'), 'ほし', at='release', layout='reflow', reflow_duration=0.35)`](../../reference/tracks.md#lyricreplacement) | — |
 | 带时间轴的自定义歌词符号 `vector-guide` | [`Track.symbols + LyricSymbol`](../../reference/tracks.md#track) | — |
-| 文字与矢量图形一起缩放 `object-group` | [`Group(motion=Motion(...), ...)`](../../reference/scenes.md#group) | — |
+| 文字与矢量图形一起缩放 `object-group` | [`Group(motion=Motion(...), ...)`](../../reference/scenes.md#group) | `puzzle-caption` |
 | 实测随词底牌 `word-backplate` | [`Scene.measure / PathDraw`](../../reference/scenes.md#scene) | `lyric-badge` |
+| 拼图双语字幕 `puzzle-caption` | [`puzzle_caption(lines, meter_speed=1)`](../../reference/scenes.md#group) | `puzzle-caption` |
 
 ## 动画与轨迹
 
@@ -218,7 +220,7 @@ python -m examples.component_previews oblique-fold build/oblique.hook
 | 组件与 ID | 设置或类型 | 画廊配方 ID |
 | --- | --- | --- |
 | 快速字形转场 `glyph-transform` | [`PathMorph`](../../reference/scenes.md#pathmorph) | — |
-| 保持端点字形 `path-draw` | [`PathDraw`](../../reference/scenes.md#pathdraw) | — |
+| 保持端点字形 `path-draw` | [`PathDraw`](../../reference/scenes.md#pathdraw) | `puzzle-caption` |
 | 切分并移开指定字形 `lyric-fragments` | [`LyricEffect(fragments=…)`](../../reference/tracks.md#lyricfragment) | — |
 | 矩形遮罩逐渐揭示文字 `rectangle-clip` | [`ShaderPaint / MaterialClip`](../../reference/paint.md#shaderpaint) | — |
 | 沿路径行进的拖尾 `trail-path` | [`VectorPath / ShaderPaint`](../../reference/geometry.md#vectorpath) | — |

@@ -1736,3 +1736,55 @@ def test_post_sweep_lag_skips_spaces_and_staggers_tail(tmp_path: Path):
         offset = 3 * (round(point.y) * W + round(point.x))
         assert frames[round((start - .04) * 24)][offset] > 180
         assert frames[round((start + .2) * 24)][offset] < 40
+
+
+def test_variable_blur_resolves_one_mask_top_to_bottom(tmp_path: Path):
+    from kara_templater import VariableBlur
+
+    focus = VariableBlur(((0, 0), (0.5, 90)), max_blur=12)
+    bar = PathDraw(
+        VectorPath.rectangle(24, 120), 0.25, 1.5, Vec2(320, 180),
+        brush=Brush(variable_blur=focus),
+    )
+    scene = Scene(width=W, height=H, fps=24).add(bar)
+    scene.export(tmp_path / "focus.hook")
+    frames = _render_frames(tmp_path / "focus.hook", (0, 6, 12, 19))
+
+    def red(frame: int, x: int, y: int) -> int:
+        return frames[frame][3 * (W * y + x)]
+
+    assert red(0, 320, 140) < 30
+    # One vertical edge, sampled just inside and outside the original bounds.
+    assert red(6, 310, 140) > 240 and red(6, 304, 140) < 30
+    assert 100 < red(6, 310, 220) < 210 and red(6, 304, 220) > 60
+    assert red(6, 310, 220) < red(12, 310, 220) <= red(19, 310, 220)
+    assert red(19, 304, 220) < 30 and red(19, 310, 220) > 240
+
+
+def test_keyframe_skew_and_stroke_interpolate_on_one_shape(tmp_path: Path):
+    scene = Scene(width=W, height=H, fps=24)
+    motion = Motion((
+        Keyframe(0, skew_x=-0.5, border=0, fill=Color(255, 0, 0), outline=Color(255, 255, 0)),
+        Keyframe(0.5, border=6, fill=Color(0, 0, 255), outline=Color(0, 255, 0)),
+    ))
+    scene.add(PathDraw(
+        VectorPath.rectangle(20, 80), 0, 1, position=Vec2(320, 180),
+        brush=Brush(Color(255, 255, 255)), motion=motion,
+    ))
+    hook = tmp_path / "stroke.hook"
+    scene.export(hook)
+    frames = _render_frames(hook, (0, 6, 13))
+
+    def pixel(frame: int, x: int, y: int = 180):
+        offset = 3 * (W * y + x)
+        return tuple(frames[frame][offset:offset + 3])
+
+    assert pixel(0, 335, 150) == (255, 0, 0)
+    assert pixel(0, 320, 150) == pixel(0, 337)
+    assert pixel(0, 331) == pixel(0, 337)
+    assert pixel(6, 320) == pytest.approx((128, 0, 128), abs=1)
+    assert pixel(6, 331) == pytest.approx((128, 255, 0), abs=1)
+    assert pixel(6, 333) == pixel(0, 337)
+    assert pixel(13, 320, 150) == (0, 0, 255)
+    assert pixel(13, 333) == (0, 255, 0)
+    assert pixel(13, 337) == pixel(0, 337)

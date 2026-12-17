@@ -23,6 +23,24 @@ scene.add(PathDraw(VectorPath.circle(8), 0, 2, position=Vec2(160, 90), motion=ju
 
 Keyframe times are scene seconds. If the dot first appears at 2 seconds, start its movement with `Keyframe(2)`. The first key sets the resting pose. The second raises the dot by 18 pixels. The third returns it to baseline. Easing on a key controls the segment leaving that key. Bind this motion to a `Group` to raise and lower all its children together.
 
+### Straighten letters during an entrance
+
+Attach this motion to a text or path draw. Each glyph straightens in place, so its strokes keep a single contour throughout the transition.
+
+```python
+from kara_templater import Color, Keyframe, Motion
+
+settle = Motion((
+    Keyframe(0, skew_x=-0.26, fill=Color(213, 232, 255), border=0,
+             outline=Color(255, 255, 255), easing="smooth"),
+    Keyframe(0.35, fill=Color(47, 76, 122), border=1.5),
+))
+```
+
+`skew_x` and `skew_y` are shear factors around the local origin. With `skew_x=-0.26`, a point 100 pixels above the origin moves 26 pixels right. Omitted shear factors default to zero.
+
+Set the initial `fill`, `outline` or `border` on the first key if you animate that channel. Later keys keep the previous value when omitted. Use opaque RGB colours and control fades with `opacity`. Set these paint channels on individual draws inside a group. Animated border width requires a screen-space stroke without extrusion, variable blur or custom coverage.
+
 ### Easing curves
 
 Use linear interpolation for a marker that must advance at a steady rate. For an ornament that almost settles halfway through, attach a knot curve to its starting key. Each pair gives normalised elapsed time and the fraction of the movement completed. The example covers 85% of its travel in the first half.

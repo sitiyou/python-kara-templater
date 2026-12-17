@@ -114,6 +114,7 @@ pub(super) struct Brush {
 impl Brush {
     pub(super) fn appearance(self, scale_border: bool) -> super::super::shapes::Appearance {
         super::super::shapes::Appearance {
+            variable_blur: None,
             face_opacity: None,
             side: None,
             filled: self.filled,
@@ -195,6 +196,7 @@ impl Role {
     }
     pub(super) fn glow(&self, before: Option<Glow>, after: Option<Glow>, blend: bool) -> Self {
         Self {
+            variable_blur: None,
             base: self.base.glow(before),
             after: self.after.map(|p| p.glow(after)),
             blend,
@@ -206,6 +208,7 @@ impl Role {
     }
     pub(super) fn secondary(&mut self, before: Option<Rim>, after: Option<Rim>) -> Self {
         Self {
+            variable_blur: None,
             base: self.base.rim(before),
             after: self.after.as_mut().map(|p| p.rim(after)),
             gradients: Default::default(),

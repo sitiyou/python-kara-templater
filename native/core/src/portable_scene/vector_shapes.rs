@@ -25,6 +25,7 @@ fn appearance(bytes: &Paint) -> Result<Appearance> {
     let alpha = r.time()?;
     let offset = [r.time()?, r.time()?];
     Ok(Appearance {
+        variable_blur: None,
         filled: flags & 1 != 0,
         scale_border: flags & 2 != 0,
         solid_backing: flags & 4 != 0,

@@ -91,7 +91,7 @@ README、指南、API 参考和示例都以当前检出的代码为准。接口�
 
 ## 本地构建与预览
 
-安装[开发工具](setup.md)、Node.js 26 或更新版本、DejaVu Sans、Noto Sans CJK JP 和 Noto Serif CJK JP。构建棒棒糖预览还需要安装[持续集成使用的 Zen Maru Gothic Black](https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf)。
+安装[开发工具](setup.md)、Node.js 26 或更新版本、DejaVu Sans、Noto Sans CJK JP 和 Noto Serif CJK JP。构建棒棒糖预览还需要安装[持续集成使用的 Zen Maru Gothic Black](https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf)。拼图双语字幕使用 [Pinyon Script](https://raw.githubusercontent.com/google/fonts/0b47e1b08b50836ad94e35c361000614cc7b1aa6/ofl/pinyonscript/PinyonScript-Regular.ttf)。
 
 ```sh
 uv run --no-sync python -m tools.check_docs

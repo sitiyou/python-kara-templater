@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 
 pub(super) const WIDTH: usize = 2048;
-const HEIGHT: usize = 8192;
+pub(super) const HEIGHT: usize = 8192;
 type MaskLocations = HashMap<Box<[u8]>, usize>;
 
 #[derive(Debug, PartialEq, Eq)]

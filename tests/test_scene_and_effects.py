@@ -954,7 +954,8 @@ def test_opacity_only_transition_uses_simple_motion_without_fixed_strokes():
     hook = Scene().add(Track(
         source=(source,), border=2, transitions=TransitionPreset(enter="fade", exit="fade"),
     )).compile_hook()
-    assert b"bool useFixed=0==1" in hook
+    assert b"bool variablePen=0==1" in hook
+    assert b"bool useFixed=variablePen || (0==1" in hook
     assert b"#if 0\nstruct KaraPose" in hook
 
 
@@ -1998,3 +1999,26 @@ def test_stipple_dissolve_validation_and_compilation():
     assert dissolve_hook != plain_hook
     assert no_ruby_hook != dissolve_hook
     assert b"KARAMASK" in dissolve_hook
+
+
+def test_keyframe_style_channels_and_skew():
+    start = Keyframe(0, skew_y=0.4, fill=Color(12, 34, 56), border=2)
+    motion = Motion.from_relative_keyframes(2, start, Keyframe(1), Keyframe(2, border=0))
+    layer = cast(Any, motion.to_portable()["layers"])[0]
+    assert layer["base"]["skew"] == [0, 0.4]
+    mid, end = [c["motion"]["target"] for c in layer["timeline"]["clips"]]
+    assert mid["skew"] == [0, 0]
+    assert mid["fill"] == end["fill"] == 0x0C2238
+    assert mid["border"] == 2 and end["border"] == 0
+    assert "outline" not in mid
+    assert sample_keyframes(lambda t: start, 0, 1, fps=1).keyframes[0] == start
+    with pytest.raises(ValueError, match="first keyframe"):
+        Motion((Keyframe(0), Keyframe(1, border=1))).to_portable()
+    with pytest.raises(ValueError, match="opaque"):
+        Keyframe(0, fill=Color(1, 2, 3, 4))
+    with pytest.raises(ValueError, match="nonnegative"):
+        Keyframe(0, border=-1)
+    with pytest.raises(ValueError, match="finite"):
+        Keyframe(0, skew_x=math.nan)
+    with pytest.raises(ValueError, match="individual draws"):
+        Group((), motion=motion)

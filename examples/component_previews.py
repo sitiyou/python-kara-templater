@@ -11,6 +11,7 @@ from kara_templater import (
     BarsCue,
     Brush,
     Color,
+    Contour,
     ContourHighlight,
     CueIcon,
     Document,
@@ -60,6 +61,7 @@ from kara_templater import (
     Track,
     TransitionKind,
     TransitionPreset,
+    VariableBlur,
     Vec2,
     VectorPath,
     VolumeCue,
@@ -1251,7 +1253,410 @@ def frosted_coral(document: Document | None = None) -> Scene:
     return scene.add(aura, shadow, face)
 
 
+CAPTION_ORIGIN = Vec2()
+CAPTION_INK = Color.hex("#162457")
+CAPTION_ACCENT = Color.hex("#327ce2")
+CAPTION_HAZE = Color.hex("#48a4ff")
+
+
+def puzzle_caption(
+    lines: tuple[tuple[float, float, str, str, str], ...] = (
+        (0, 2.3, "A voice", "A voice in the night", "夜空に響く声"),
+        (2.3, 4.6, "Stars", "Stars above the sea", "海の上の星"),
+    ),
+    *,
+    canvas: tuple[int, int] = (800, 240),
+    origin: Vec2 = CAPTION_ORIGIN,
+    scale: float = 1,
+    fonts: tuple[str, str, str] = ("Pinyon Script", "Noto Serif CJK JP", "Noto Sans CJK JP"),
+    ink: Color = CAPTION_INK,
+    accent: Color = CAPTION_ACCENT,
+    haze_color: Color = CAPTION_HAZE,
+    transition: float = 1.0,
+    meter_levels: tuple[tuple[int, ...], ...] = (),
+    meter_speed: float = 1,
+    emblem: VectorPath | None = None,
+) -> Scene:
+    """Place a continuous emblem and meter beside successive bilingual captions."""
+    if not lines or scale <= 0 or transition <= 0 or meter_speed < 0:
+        raise ValueError("Supply captions, positive scale and transition, and nonnegative meter speed")
+    start, end = lines[0][0], lines[-1][1]
+    previous = start
+    for at, stop, title, body, _ in lines:
+        if at < previous or stop <= at or not title.strip() or not body.strip():
+            raise ValueError("Captions need ordered, non-overlapping intervals, a title and body")
+        previous = stop
+    for font in fonts if any(line[4].strip() for line in lines) else fonts[:2]:
+        if resolve_font(font)["match"] == "fallback":
+            raise ValueError(f"Install {font} or specify a different caption font")
+    scene = Scene(width=canvas[0], height=canvas[1], start=start, end=end)
+    scene.register_material(
+        ShaderPaint(
+            "caption_focus",
+            """
+fn shade(c: vec4<f32>, ctx: KaraPaintContext, row: f32,
+         tick: f32, span: f32, scale: f32, tint: vec3<f32>) -> vec4<f32> {
+    let t = ctx.time / tick;
+    let left = (span - ctx.time) / tick;
+    let x = ctx.local.x * scale;
+    // The diffuse blue light fades after the strokes have come into focus.
+    let haze = 1.0 - smoothstep(14.0, 31.0, t);
+    let cool = mix(tint, vec3<f32>(1.0), 0.48);
+    if row == 0.0 {
+        let p = ctx.local * scale;
+        let face = c.a*(1.0-smoothstep(0.0, 11.0, p.y));
+        if left < 12.0 {
+            let focus = (left+2.0)/12.0;
+            let thin = smoothstep(0.50, 0.92, focus - 0.00047*x);
+            let core = smoothstep(0.58 - 0.56*focus, 0.87 - 0.44*focus, ctx.coverage);
+            return vec4<f32>(c.rgb, face*mix(core,1.0,thin)*smoothstep(0.0,0.53,focus));
+        }
+        if t >= 31.0 { return vec4<f32>(c.rgb, face); }
+        // A soft shoulder around the dense ink keeps tips diffuse while the
+        // downstrokes settle. Hold back thin joins until the last part of focus.
+        let wash = 0.135*cos(p.x*0.035 + p.y*0.012 - 0.9) + 0.035*sin(p.x*0.17 - p.y*0.086);
+        let tips = 0.27*smoothstep(-15.0, 2.0, p.y) + 0.17*smoothstep(44.0, 66.0, -p.y);
+        let grain = 0.024*sin(p.x*0.81 + p.y*0.53)*sin(p.y*1.27);
+        let drift = wash + grain - tips - 0.04*smoothstep(155.0, 286.0, x);
+        let density = ctx.coverage + drift*(1.0-smoothstep(14.0, 21.0, t));
+        let edge = 0.70 - 0.06*smoothstep(13.0, 23.0, t);
+        let core = smoothstep(edge-0.32, edge+0.17, density);
+        let joins = smoothstep(23.5, 29.0, t - 0.003*x);
+        let strength = smoothstep(4.5, 16.5, t);
+        let tintWeight = 0.70*(1.0-smoothstep(16.0, 27.0, t));
+        return vec4<f32>(mix(c.rgb, tint, tintWeight), face*strength*mix(core, 1.0, joins));
+    }
+    let opacity = smoothstep(6.5, 27.0, t);
+    let wipe = smoothstep(8.6, 11.4, left + x/42.0);
+    if row == 2.0 {
+        let foot = smoothstep(-22.0, 0.0, ctx.local.y*scale);
+        let light = (0.37+0.26*foot)*haze;
+        return vec4<f32>(mix(c.rgb, cool, light), c.a*opacity*wipe);
+    }
+    let advance = t-0.024*x;
+    let upright = smoothstep(7.5, 13.0, advance);
+    let ink = mix(tint, c.rgb, upright);
+    return vec4<f32>(mix(ink, cool, 0.41*haze), c.a*smoothstep(3.9,6.4,advance)*opacity*wipe);
+}
+""",
+        )
+    )
+    scene.register_material(
+        ShaderPaint(
+            "caption_meter",
+            """
+fn shade(c: vec4<f32>, ctx: KaraPaintContext, speed: f32, measured: f32) -> vec4<f32> {
+    let i = floor(ctx.local.x / 15.0);
+    let y = (76.0 - ctx.local.y) / 4.18;
+    let phase = ctx.time * speed * (14.0 + i) + i * 4.3;
+    let pulse = 0.5 + 0.5 * sin(phase + sin(phase*0.38));
+    let gain = max(0.0, 1.0 - abs(i - 3.5) / 3.5);
+    let level = select(1.0 + floor(20.0 * gain * pulse * pulse), measured, measured > 0.0);
+    let lit = fract(ctx.local.x / 15.0) < 0.8 && fract(y) < 0.75 && (y < 1.0 || floor(y) < level);
+    return vec4<f32>(c.rgb, select(0.0, c.a, lit));
+}
+""",
+        )
+    )
+    wash = DrawGradient(((-34, ink), (-8, ink), (39, accent)))
+    white = Color.hex("#ffffff")
+    if emblem is None:
+        # Two tabs and two sockets, with a continuous outline.
+        emblem = VectorPath(
+            (
+                Contour(
+                    Vec2(-29, -29),
+                    (
+                        (-9, -29),
+                        (0, -29, -15, -46, 0, -46),
+                        (15, -46, 0, -29, 9, -29),
+                        (29, -29),
+                        (29, -9),
+                        (29, 0, 12, -15, 12, 0),
+                        (12, 15, 29, 0, 29, 9),
+                        (29, 29),
+                        (9, 29),
+                        (0, 29, 15, 46, 0, 46),
+                        (-15, 46, 0, 29, -9, 29),
+                        (-29, 29),
+                        (-29, 9),
+                        (-29, 0, -12, 15, -12, 0),
+                        (-12, -15, -29, 0, -29, -9),
+                    ),
+                ),
+            )
+        )
+    piece = PathDraw(emblem, start, end, Vec2(138, 76), rotation=38, gradient=wash)
+    draws: list[PathDraw] = [
+        PathDraw(
+            VectorPath.rectangle(510, 124),
+            start,
+            end,
+            Vec2(470, 125),
+            brush=Brush(white, blur=24, opacity=0.66),
+        ),
+        replace(piece, gradient=None, brush=Brush(white, blur=12)),
+        piece,
+    ]
+    scene.register_motion(
+        ShaderMotion(
+            "shard_drift",
+            """
+fn offset(p: f32, span: f32, phase: f32) -> vec2<f32> {
+    return vec2<f32>(3.0*cos(p*span*2.0+phase), 4.0*sin(p*span*3.0+phase));
+}
+""",
+            arity=2,
+        )
+    )
+    for i, (x, y, angle) in enumerate(
+        (
+            (91, 33, 40),
+            (105, 44, -19),
+            (117, 132, -42),
+            (138, 112, -12),
+            (153, 108, 8),
+            (170, 113, 0),
+            (186, 115, 27),
+        )
+    ):
+        shard = PathDraw(
+            VectorPath.polygon(((-8, 0), (1, -2.6), (7, 0), (-1, 2.6))),
+            start,
+            end,
+            Vec2(x, y),
+            rotation=angle,
+            motion=Motion(
+                program="shard_drift",
+                start=start,
+                duration=end - start,
+                parameters=(end - start, float(i)),
+            ),
+        )
+        draws.extend(
+            (replace(shard, brush=Brush(accent, border=2, outline_color=accent, blur=4)), shard)
+        )
+    clear = replace(ink, a=0)
+    draws.append(
+        PathDraw(
+            VectorPath.rectangle(460, 2),
+            start,
+            end,
+            Vec2(478, 130),
+            gradient=DrawGradient(
+                ((-230, clear), (-115, ink), (98, accent), (230, clear)), axis="horizontal"
+            ),
+        )
+    )
+    if meter_speed:
+
+        def meter(at: float, stop: float, column: int, level: int) -> PathDraw:
+            return PathDraw(
+                VectorPath.rectangle(12 if level else 120, 76, centered=False),
+                at,
+                stop,
+                Vec2(594 + 15 * column, 42),
+                gradient=DrawGradient(((0, ink), (44, ink), (76, Color.hex("#aacbe9")))),
+                materials=(MaterialClip("caption_meter", arguments=(meter_speed, float(level))),),
+            )
+
+        if meter_levels:
+            if any(len(frame) != 8 or any(not 1 <= n <= 18 for n in frame) for frame in meter_levels):
+                raise ValueError("Each meter frame needs eight heights in the range 1..18")
+            step = (end - start) / len(meter_levels)
+            for column, samples in enumerate(zip(*meter_levels, strict=True)):
+                first = 0
+                for index, level in enumerate(samples, 1):
+                    if index == len(samples) or samples[index] != level:
+                        draws.append(
+                            meter(
+                                max(start, start + (first - 0.5) * step),
+                                end if index == len(samples) else start + (index - 0.5) * step,
+                                column,
+                                level,
+                            )
+                        )
+                        first = index
+        else:
+            draws.append(meter(start, end, 0, 0))
+
+    # Start the incoming haze during the preceding exit, even on very short cues.
+    previous_span = 0.0
+    previous = start
+    for onset, stop, title, body, translation in lines:
+        tick = min(transition / 30, (stop - onset) / 50)
+        at = onset - min(11 * tick, previous_span / 2) if previous == onset else onset
+        previous = stop
+        previous_span = stop - onset
+        span = stop - at
+        for row, (text, font, x, y, h, w) in enumerate(
+            (
+                (title, fonts[0], 204, 110, 71, 382),
+                (body, fonts[1], 267, 165, 26, 500),
+                (translation, fonts[2], 267, 194, 22, 500),
+            )
+        ):
+            if not text.strip():
+                continue
+            shape = VectorPath.from_text(text, font, size=h * 1.4)
+            points = [(s[-2], s[-1]) for contour in shape.contours for s in contour.segments]
+            if not points:
+                raise ValueError(f"No visible contours for {text!r} in {font}")
+            xs, ys = zip(*points, strict=True)
+            width, height = max(xs) - min(xs), max(ys) - min(ys)
+            # Align script capitals to a common baseline so descenders don't shrink the word.
+            baseline = max(ys)
+            if row == 0 and text.isascii():
+                cap = VectorPath.from_text("I", font, size=h * 1.4)
+                baseline = max(s[-1] for contour in cap.contours for s in contour.segments)
+                height = max(h, baseline - min(ys))
+            ratio = min(w / width, h / height)
+            stretch = (1.07, 1.18, 1.03)[row]
+            sx = min(w / width, ratio * stretch)
+            # Hold the blue edge on the title and lift the translation toward the accent.
+            top = (
+                ink,
+                Color.rgb(
+                    (ink.r * 4 + accent.r) // 5, (ink.g * 4 + accent.g) // 5, (ink.b * 4 + accent.b) // 5
+                ),
+                accent,
+            )[row]
+            gradient = DrawGradient(((-height, top), (-height * 0.52, top), (0, accent)))
+            outline = shape.translate(-min(xs), -baseline)
+            path = PathDraw(
+                outline,
+                at,
+                stop,
+                Vec2(x, y),
+                scale=Vec2(sx, ratio),
+                gradient=gradient,
+                brush=Brush(ink, border=0 if not row else 0.49, outline_color=top),
+            )
+
+            focus_clip = MaterialClip(
+                "caption_focus",
+                arguments=(float(row), tick, span, sx, ink if row == 0 else haze_color),
+                target="all",
+            )
+
+            halo = replace(
+                path,
+                gradient=None,
+                brush=Brush(haze_color if row else accent, blur=11),
+                motion=Motion(
+                    (
+                        Keyframe(at + 4 * tick, opacity=0),
+                        Keyframe(at + 13 * tick, opacity=0.25 if not row else 0.62),
+                        Keyframe(at + 22 * tick, opacity=0.20 if not row else 0.68),
+                        Keyframe(at + 32 * tick, opacity=0.18),
+                        Keyframe(stop - 12 * tick, opacity=0.13),
+                        Keyframe(stop - 5 * tick, opacity=0),
+                    )
+                ),
+            )
+            draws.append(halo)
+            if row:
+                draws.append(replace(halo, position=Vec2(x, y + 9), brush=Brush(haze_color, blur=12)))
+            if row == 0:
+                # Defocus hides hairlines before it erases heavy downstrokes.
+                blur = VariableBlur(
+                    (
+                        (8 * tick, 4.6),
+                        (17 * tick, 3.6),
+                        (24 * tick, 1.8),
+                        (30 * tick, 0),
+                        (span - 12 * tick, 0),
+                        (span - 5 * tick, 2.2),
+                        (span, 4.6),
+                    ),
+                    axis="uniform",
+                    max_blur=4.6,
+                )
+                draws.append(
+                    replace(path, brush=replace(path.brush, variable_blur=blur), materials=(focus_clip,))
+                )
+                continue
+            if row == 2:
+                # The path baseline is zero. Resolve the tops first, then the feet.
+                blur = VariableBlur(
+                    (
+                        (9 * tick, -1.38 * height),
+                        (14 * tick, -0.60 * height),
+                        (18 * tick, 0.10 * height),
+                        (23 * tick, 0.7 * height),
+                    ),
+                    max_blur=6.7,
+                    feather=height * 1.22,
+                )
+                draws.append(
+                    replace(
+                        path,
+                        brush=replace(path.brush, variable_blur=blur),
+                        materials=(focus_clip,),
+                        motion=Motion(
+                            (
+                                Keyframe(at, x=18, easing="ease_out"),
+                                Keyframe(at + 24 * tick),
+                                Keyframe(stop - 17 * tick, x=-9),
+                                Keyframe(stop, x=-30),
+                            )
+                        ),
+                    )
+                )
+                continue
+            # The horizontal boundary shares the shaped line's origin across all letters.
+            blur = VariableBlur(
+                (
+                    (5 * tick, -90 / sx),
+                    (13 * tick, 338 / sx),
+                    (18 * tick, 440 / sx),
+                    (24 * tick, width + 130 / sx),
+                ),
+                axis="horizontal",
+                max_blur=4.0,
+                feather=210 / sx,
+            )
+            # Keep counters and disconnected marks together by grouping overlapping
+            # horizontal ink intervals from the shaped line.
+            runs: list[tuple[float, float, list[Contour]]] = []
+            intervals = []
+            for contour in outline.contours:
+                coords = [contour.start.x, *(seg[-2] for seg in contour.segments)]
+                intervals.append((min(coords), max(coords), contour))
+            for left, right, contour in sorted(intervals, key=lambda item: item[0]):
+                if runs and left < runs[-1][1]:
+                    lo, hi, parts = runs[-1]
+                    parts.append(contour)
+                    runs[-1] = (lo, max(hi, right), parts)
+                else:
+                    runs.append((left, right, [contour]))
+            for left, _, parts in runs:
+                delay = min(12, left * sx * 0.028)
+                distance = 67
+                motion = Motion(
+                    (
+                        Keyframe(at, x=26 + distance, skew_x=-0.26),
+                        Keyframe(at + (5 + delay) * tick, x=21 + distance, skew_x=-0.26, easing="smooth"),
+                        Keyframe(at + (12 + delay) * tick, x=16 - delay * 0.85),
+                        Keyframe(at + 30 * tick),
+                        Keyframe(stop - 17 * tick, x=-9),
+                        Keyframe(stop, x=-30),
+                    )
+                )
+                draws.append(
+                    replace(
+                        path,
+                        shape=VectorPath(tuple(parts)),
+                        brush=replace(path.brush, variable_blur=blur),
+                        motion=motion,
+                        materials=(focus_clip,),
+                    )
+                )
+    return scene.add(Group(tuple(draws), position=origin, scale=Vec2(scale, scale)))
+
+
 GALLERY = {
+    "puzzle-caption": puzzle_caption,
     "scanline-and-glow": scanline_and_glow,
     "gradient-outline-wipe": gradient_outline,
     "ink-dust": ink_dust,
@@ -1707,6 +2112,12 @@ def draw_study(effect: str) -> Scene:
 
 
 def build(effect: str) -> Scene:
+    if effect == "variable-blur":
+        focus = VariableBlur(((0, -70), (1.5, 70), (2.2, 70), (3.2, -70)), max_blur=10, feather=44)
+        return Scene(width=WIDTH, height=HEIGHT, end=3.2).add(
+            TextDraw("揺らめく旋律", 0, 3.2, Vec2(320, 120), size=86,
+                     font="Noto Serif CJK JP", bold=True, brush=Brush(CYAN, variable_blur=focus))
+        )
     if effect in {"entry-fold", "word-backplate", "sweep-compress"}:
         scene, base, _ = lettering_sample(None)
         track = replace(base, font="Noto Sans CJK JP", bold=True,

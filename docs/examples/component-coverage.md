@@ -174,11 +174,12 @@ Substitute a component or recipe ID below. Use the [visual index](README.md) to 
 | Soft highlight halo `glow` | [`Glow`](../reference/paint.md#glow) | `scanline-and-glow`, `cyber-neon`, `winter-frost`, `frosted-coral` |
 | Secondary outline `secondary-outline` | [`SecondaryOutline`](../reference/paint.md#secondaryoutline) | `gradient-outline-wipe`, `lollipop`, `gold-foil`, `retro-arcade` |
 | Adjustable colour band `shader-paint` | [`PaintInput`](../reference/paint.md#paintinput) | `holo-prism`, `frosted-coral` |
-| Local gradient `linear-gradient` | [`DrawGradient`](../reference/paint.md#drawgradient) | — |
+| Local gradient `linear-gradient` | [`DrawGradient`](../reference/paint.md#drawgradient) | `puzzle-caption` |
 | Per-note wipe colours `lyric-highlights` | [`LyricEffect.sung_fill`](../reference/tracks.md#lyriceffect) | — |
 | Shared lyric palette `karaoke-theme` | [`Track / WipeHighlight`](../reference/tracks.md#wipehighlight) | — |
 | Shaded extrusion `extrusion` | [`Brush(extrusion=…)`](../reference/paint.md#extrusion) | — |
 | Animated WGSL material `material-effect` | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) | `holo-prism` |
+| Moving focus `variable-blur` | [`VariableBlur(((0, -70), (1.5, 70)), max_blur=10, feather=44)`](../reference/paint.md#variableblur) | `puzzle-caption` |
 
 ## Layout
 
@@ -191,8 +192,9 @@ Substitute a component or recipe ID below. Use the [visual index](README.md) to 
 | Alternating lyric rows `karaoke-rows` | [`Track(source=document, rows=2)`](../reference/tracks.md#track) | — |
 | Reflow a line after replacing a word `replacement-reflow` | [`LyricReplacement(LyricSpan.text('line', 'HOSHI'), 'ほし', at='release', layout='reflow', reflow_duration=0.35)`](../reference/tracks.md#lyricreplacement) | — |
 | Custom timed lyric symbol `vector-guide` | [`Track.symbols + LyricSymbol`](../reference/tracks.md#track) | — |
-| Scale lettering and a vector ring together `object-group` | [`Group(motion=Motion(...), ...)`](../reference/scenes.md#group) | — |
+| Scale lettering and a vector ring together `object-group` | [`Group(motion=Motion(...), ...)`](../reference/scenes.md#group) | `puzzle-caption` |
 | Fit a backplate to the current word `word-backplate` | [`Scene.measure / PathDraw`](../reference/scenes.md#scene) | `lyric-badge` |
+| Bilingual puzzle caption `puzzle-caption` | [`puzzle_caption(lines, meter_speed=1)`](../reference/scenes.md#group) | `puzzle-caption` |
 
 ## Motion
 
@@ -218,7 +220,7 @@ Substitute a component or recipe ID below. Use the [visual index](README.md) to 
 | Card and ID | Setting or type | Gallery recipe IDs |
 | --- | --- | --- |
 | Fast glyph transition `glyph-transform` | [`PathMorph`](../reference/scenes.md#pathmorph) | — |
-| Hold the endpoint `path-draw` | [`PathDraw`](../reference/scenes.md#pathdraw) | — |
+| Hold the endpoint `path-draw` | [`PathDraw`](../reference/scenes.md#pathdraw) | `puzzle-caption` |
 | Clip and move selected glyph pieces `lyric-fragments` | [`LyricEffect(fragments=…)`](../reference/tracks.md#lyricfragment) | — |
 | Animated rectangular reveal `rectangle-clip` | [`ShaderPaint / MaterialClip`](../reference/paint.md#shaderpaint) | — |
 | Moving path trail `trail-path` | [`VectorPath / ShaderPaint`](../reference/geometry.md#vectorpath) | — |

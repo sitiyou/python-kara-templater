@@ -12,7 +12,7 @@ import kara_templater
 from .ass import Document, LyricSource, SourceFilter
 from .cues import LyricCue
 from .motion import Motion, TransitionPreset
-from .paint import Brush, Glow, Gradient, MaterialClip, SecondaryOutline
+from .paint import Brush, Glow, Gradient, MaterialClip, SecondaryOutline, VariableBlur
 from .particles import ParticlePreset
 from .path import VectorPath
 from .types import DEFAULT_LYRIC_SIZE, Color, FontSpec, LengthExpr, Rect, Vec2
@@ -625,6 +625,7 @@ class Track:
     outline_color: Color = Color(0, 0, 0)
     ruby_outline_color: Color | None = None
     blur: float = 0.0
+    variable_blur: VariableBlur | None = None
     shadow: Vec2 = Vec2()
     ruby_shadow: Vec2 | None = None
     shadow_color: Color = Color(0, 0, 0, 128)
@@ -806,6 +807,8 @@ class Track:
             "shadowColor": self.shadow_color.to_u32(),
             "blendGlow": self.blend_glow,
         }
+        if self.variable_blur is not None:
+            output["variableBlur"] = self.variable_blur.to_portable()
         if self.ruby_color is not None:
             output["rubyColor"] = self.ruby_color.to_u32()
         if self.ruby_outline_color is not None:

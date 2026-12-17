@@ -102,6 +102,7 @@ pub(super) fn emission(
     .collect();
     Some(Draw {
         _nested: (),
+        animated_border: false,
         lyric_cell: None,
         wipe_waiting: false,
         fragment_clip: None,
@@ -131,6 +132,7 @@ pub(super) fn emission(
                     size: plan.raster_size,
                 },
                 paint: super::shapes::Appearance {
+                    variable_blur: None,
                     side: None,
                     face_opacity: None,
                     filled: true,

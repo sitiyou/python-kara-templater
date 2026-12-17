@@ -24,6 +24,19 @@ class Keyframe:
     rotation: float = 0.0
     opacity: float = 1.0
     easing: Curve = "linear"
+    skew_x: float = 0.0
+    skew_y: float = 0.0
+    border: float | None = None
+    fill: Color | None = None
+    outline: Color | None = None
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.skew_x) or not math.isfinite(self.skew_y):
+            raise ValueError("keyframe skew factors must be finite")
+        if self.border is not None and (not math.isfinite(self.border) or self.border < 0):
+            raise ValueError("keyframe border must be nonnegative and finite")
+        if any(c is not None and c.a != 255 for c in (self.fill, self.outline)):
+            raise ValueError("keyframe colours require opaque RGB. Use opacity for fades.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,19 +108,41 @@ class Motion:
         length = self.keyframes[-1].time if fit else 1.0
         if not math.isfinite(length) or length <= 0:
             raise ValueError("fitting a motion requires a positive last keyframe time")
-        k0 = self.keyframes[0]
-        base: dict[str, object] = {
-            # Browser JSON drops the sign of zero coordinates.
-            "position": [k0.x + 0.0, k0.y + 0.0],
-            "scale": [k0.scale_x, k0.scale_y],
-            "rotation": k0.rotation,
-            "opacity": k0.opacity,
-        }
+        skew = any(k.skew_x or k.skew_y for k in self.keyframes)
+        first = self.keyframes[0]
+        for name in ("border", "fill", "outline"):
+            if getattr(first, name) is None and any(getattr(k, name) is not None for k in self.keyframes):
+                raise ValueError(f"set {name} on the first keyframe to define its initial value")
+
+        def pose(k: Keyframe, *, base: bool = False) -> dict[str, object]:
+            values: dict[str, object] = {
+                "position": [k.x + 0.0, k.y + 0.0],
+                "scale": [k.scale_x, k.scale_y],
+                "rotation": k.rotation,
+                "opacity": k.opacity,
+            }
+            if skew:
+                values["skew"] = [k.skew_x + 0.0, k.skew_y + 0.0]
+            if k.border is not None:
+                values["border"] = k.border
+            for name, color in (("fill", k.fill), ("outline", k.outline)):
+                if color is not None:
+                    values[name] = color.to_rgb_f32() if base else color.to_u32() >> 8
+            return values
+
+        base = pose(first, base=True)
+        current = first
         clips: list[dict[str, object]] = []
         for prev, nxt in zip(self.keyframes, self.keyframes[1:], strict=False):
             dur = nxt.time - prev.time
             if dur <= 0:
                 continue
+            current = replace(
+                nxt,
+                border=current.border if nxt.border is None else nxt.border,
+                fill=nxt.fill or current.fill,
+                outline=nxt.outline or current.outline,
+            )
             clips.append(
                 {
                     "at": prev.time / length,
@@ -116,12 +151,7 @@ class Motion:
                     "hold": True,
                     "motion": {
                         "type": "tween",
-                        "target": {
-                            "position": [nxt.x + 0.0, nxt.y + 0.0],
-                            "scale": [nxt.scale_x, nxt.scale_y],
-                            "rotation": nxt.rotation,
-                            "opacity": nxt.opacity,
-                        },
+                        "target": pose(current),
                     },
                 }
             )
@@ -370,19 +400,7 @@ def sample_keyframes(
     frames: list[Keyframe] = []
     for i in range(steps + 1):
         t = start + (end - start) * (i / steps)
-        kf = fn(t)
-        frames.append(
-            Keyframe(
-                time=t,
-                x=kf.x,
-                y=kf.y,
-                scale_x=kf.scale_x,
-                scale_y=kf.scale_y,
-                rotation=kf.rotation,
-                opacity=kf.opacity,
-                easing="linear",
-            )
-        )
+        frames.append(replace(fn(t), time=t, easing="linear"))
     return Motion(tuple(frames))
 
 

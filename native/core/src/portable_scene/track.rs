@@ -32,6 +32,7 @@ use std::collections::BTreeMap;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Output {
+    variable_blur: Option<std::rc::Rc<super::variable_blur::VariableBlur>>,
     #[serde(default = "white")]
     color: u32,
     ruby_color: Option<u32>,
@@ -116,6 +117,7 @@ impl TryFrom<InputFields> for Input {
 
 #[derive(Clone)]
 struct Role {
+    variable_blur: Option<std::rc::Rc<super::variable_blur::VariableBlur>>,
     style: Style,
     fonts: Vec<usize>,
     base: Brush,
@@ -271,6 +273,7 @@ impl Role {
         let (transform, layers) = cell_placement(cell, line, style, glyph, cues);
         Draw {
             _nested: (),
+            animated_border: false,
             lyric_cell: Some((line.record, cell.slot, self.scanline && self.base.filled)),
             wipe_waiting: false,
             fragment_clip: None,
@@ -313,7 +316,10 @@ impl Role {
                         },
                         |path| Source::Guide(path.clone()),
                     ),
-                    paint: brush.appearance(line.transitions.scale_border).into(),
+                    paint: super::shapes::Appearance {
+                        variable_blur: self.variable_blur.clone(),
+                        ..brush.appearance(line.transitions.scale_border)
+                    }.into(),
                 }
                 .into(),
             ),
@@ -412,7 +418,7 @@ impl Output {
                     .map(|(rim, glow)| {
                         Paint {
                             border: style.border,
-                            blur: self.blur,
+                            blur: self.blur + self.variable_blur.as_ref().map_or(0., |b| f64::from(b.max_blur)),
                             shadow_x: shadow[0],
                             opacity: 1.,
                             rim_width: rim.map_or(0., |r| r.width),
@@ -422,6 +428,7 @@ impl Output {
                     })
                     .fold(0., f64::max);
                 Role {
+                    variable_blur: self.variable_blur.clone(),
                     style: style.clone(),
                     fonts,
                     feather: 0.,
@@ -808,7 +815,7 @@ impl Input {
             .flatten()
             .filter(|g| g.opacity > 0.)
             .map(|g| g.border + 4. * g.blur)
-            .fold(4. * self.output.blur + shadow_extent, f64::max);
+            .fold(4. * (self.output.blur + self.output.variable_blur.as_ref().map_or(0., |b| f64::from(b.max_blur))) + shadow_extent, f64::max);
         self.track.reserve_strokes(
             rims.iter().flatten().map(|r| r.width).fold(0., f64::max),
             glows

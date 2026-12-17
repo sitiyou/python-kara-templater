@@ -73,6 +73,7 @@ if TYPE_CHECKING:
     from .paint import PaintInput as PaintInput
     from .paint import SecondaryOutline as SecondaryOutline
     from .paint import ShaderPaint as ShaderPaint
+    from .paint import VariableBlur as VariableBlur
     from .particles import ParticlePreset as ParticlePreset
     from .path import Contour as Contour
     from .path import VectorPath as VectorPath
@@ -127,6 +128,7 @@ _EXPORTS = {
     "AssEvent": "ass",
     "AssStyle": "ass",
     "Brush": "paint",
+    "VariableBlur": "paint",
     "ChannelStyle": "track",
     "Color": "types",
     "Contour": "path",

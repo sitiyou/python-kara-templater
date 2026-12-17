@@ -355,6 +355,13 @@ class Group:
     motion: Motion | None = None
     anchor: LyricAnchor | None = None
 
+    def __post_init__(self) -> None:
+        if self.motion and any(
+            frame.border is not None or frame.fill is not None or frame.outline is not None
+            for frame in self.motion.keyframes
+        ):
+            raise ValueError("set border and colour keyframes on individual draws inside the group")
+
 
 @dataclass(frozen=True, slots=True)
 class _LyricMorph:

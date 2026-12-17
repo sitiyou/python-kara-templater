@@ -9,6 +9,7 @@ use crate::{
 fn shape_draw(shape: Shape, [first, stop]: [f64; 2], [x, y]: [f64; 2], opacity: f64) -> Draw {
     Draw {
         _nested: (),
+        animated_border: false,
         lyric_cell: None,
         wipe_waiting: false,
         fragment_clip: None,

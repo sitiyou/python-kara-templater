@@ -457,6 +457,7 @@ impl Glyph {
             transform: crate::portable_scene::identity(),
             opacity: 1.,
             _nested: (),
+            animated_border: false,
             lyric_cell: None,
             wipe_waiting: false,
             fragment_clip: None,

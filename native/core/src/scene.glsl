@@ -259,8 +259,10 @@ void applyComposed(int list,float time,out mat2 basis,out vec2 pos,out float alp
     }
 }
 #endif
-float fixedCoverage(int stroke,int geom,vec2 local,mat2 basis,mat2 toLocal,int role,float faceAlpha) {
-    float pen=item(stroke+2), sigma=item(stroke+3), pad=pen+1.+4.*sigma;
+float fixedCoverage(int stroke,int geom,vec2 local,mat2 basis,mat2 toLocal,int role,float faceAlpha,float width) {
+    float radius=item(stroke+2), sigma=item(stroke+3), pad=radius+1.+4.*sigma;
+    float pen=width<0. ? radius : clamp(width,0.,radius);
+    if(pen==0.) return role==2 ? sampleMask(refAt(stroke+1),local-pairAt(stroke+5)) : 0.;
     float raster=sigma>0. ? sampleMask(geom,local) : 0.;
     if(role==2) local-=pairAt(stroke+5);
     int grid=refAt(stroke), cols=refAt(grid+2), rows=refAt(grid+3);
@@ -287,7 +289,7 @@ float fixedCoverage(int stroke,int geom,vec2 local,mat2 basis,mat2 toLocal,int r
         }
     }
     float face=sampleMask(refAt(stroke+1),local), distance=sqrt(nearest);
-    int backing=refAt(stroke+4);
+    int backing=refAt(stroke+4)&3;
     bool cutout=backing==0 || (backing==1 && role==1 && faceAlpha<1.-0.5/255.);
     if(sigma==0.) {
         float edge=clamp(0.5+pen-distance,0.,1.);
@@ -297,7 +299,7 @@ float fixedCoverage(int stroke,int geom,vec2 local,mat2 basis,mat2 toLocal,int r
     // The two corrections cancel for an isometry, even on corners and thin strokes.
     float side=face>=0.5 ? -1. : 1.;
     float screenStroke=blurredStroke(side*distance,pen,sigma,cutout);
-    float localStroke=blurredStroke(side*sqrt(localNearest),pen,sigma,cutout);
+    float localStroke=blurredStroke(side*sqrt(localNearest),radius,sigma,cutout);
     return clamp(raster+screenStroke-localStroke,0.,1.);
 }
 vec4 karaSceneAt(vec4 bg, vec2 uv, float time) {
@@ -411,12 +413,13 @@ vec4 karaSceneAt(vec4 bg, vec2 uv, float time) {
         #endif
             if(bandSlot>=0) p=refAt(refAt(plane+2)+3+3*bandSlot);
             int fixedStroke=refAt(g+6);
-            bool useFixed=HAS_FIXED_STROKE==1 && fixedStroke>=0 && !isometry(basis);
+            bool variablePen=HAS_FIXED_STROKE==1 && fixedStroke>=0 && (refAt(fixedStroke+4)&4)!=0;
+            bool useFixed=variablePen || (HAS_FIXED_STROKE==1 && fixedStroke>=0 && !isometry(basis));
             vec2 uv=local-pairAt(g), size=pairAt(g+2);
             if(!useFixed && (any(lessThan(uv,vec2(0))) || any(greaterThanEqual(uv,size)))) continue;
             int kind=refAt(p+9);
             float coverage=useFixed
-                ? fixedCoverage(fixedStroke,g,local,basis,toLocal,kind,alpha*item(p+10))
+                ? fixedCoverage(fixedStroke,g,local,basis,toLocal,kind,alpha*item(p+10),variablePen ? pen : -1.)
                 : sampleMask(g,local);
             int feather=HAS_SWEEP==1 ? refAt(p+7) : -1;
             float sweepWeight=1.;

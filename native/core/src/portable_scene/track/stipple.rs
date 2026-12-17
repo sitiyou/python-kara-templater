@@ -169,6 +169,7 @@ fn wave_draw(
         transform: glyph.pose,
         opacity: brush.opacity,
         _nested: (),
+        animated_border: false,
         lyric_cell: None,
         wipe_waiting: false,
         fragment_clip: None,

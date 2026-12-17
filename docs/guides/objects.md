@@ -33,6 +33,29 @@ scene.add(echo)
 
 The two placements share the same immutable drawing definitions. Give the copied group its own display window or animate the draws inside it. Overlay the resulting Hook on a video containing separate dialogue when you need both layers.
 
+## Place a bilingual puzzle caption
+
+Install [Pinyon Script](https://fonts.google.com/specimen/Pinyon+Script), Noto Serif CJK JP and Noto Sans CJK JP. Run this example from the repository root to place the 800 × 240 group in the bottom left of a 1080p frame. With the standalone gallery download, import the function from `puzzle_caption`.
+
+```python
+from examples.component_previews import puzzle_caption
+from kara_templater import Vec2
+
+scene = puzzle_caption(
+    ((0, 3, "Stars", "Stars above the sea", "海の上の星"),),
+    canvas=(1920, 1080), origin=Vec2(0, 840),
+)
+scene.export("build/stars.hook")
+```
+
+Each tuple gives the start and end in seconds, script heading, body and translation. Order the intervals without overlaps. Pass an empty string to omit a translation. Use short headings. Long lines shrink to fit. The emblem and meter stay visible across gaps. Adjacent cues overlap during the handoff. The centres of thick strokes darken first. Soft tips sharpen at different rates before fine joins close. Body letters straighten in sequence and the translation sharpens from top to bottom.
+
+Set `meter_speed=0` to hide the meter. To replace the synthetic rhythm with measured levels, pass `meter_levels` as evenly spaced samples across the full scene. Each sample contains eight integers from 1 to 18 in left-to-right order.
+
+Use an opaque RGB colour for `haze_color` to tint the entrance glow. Strokes return to their normal colours as they sharpen. The lower part of the translation stays lighter during the transition.
+
+Move and size the group with `origin` and `scale`. Set `fonts` in row order, choose `ink` and `accent` colours, or pass a vector path centred at the origin as `emblem`. The entrance takes `transition` seconds. Short captions compress both transitions.
+
 ## Next steps
 
 - [Shapes, clips and masks](geometry.md)

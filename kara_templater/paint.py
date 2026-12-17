@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -31,6 +32,48 @@ class Extrusion:
 
 
 @dataclass(frozen=True, slots=True)
+class VariableBlur:
+    """Vary mask softness by local position and elapsed draw time.
+
+    Keyframes pair seconds with the position of the focus boundary in local pixels.
+    Positive feather blurs the side with larger coordinates. A negative feather
+    reverses it. Radial distance is measured from the centre. For uniform blur
+    keyframe values give the radius directly, from zero to max_blur.
+    """
+
+    keyframes: tuple[tuple[float, float], ...]
+    max_blur: float = 8.0
+    feather: float = 16.0
+    axis: Literal["vertical", "horizontal", "radial", "uniform"] = "vertical"
+    center: Vec2 = Vec2()
+
+    def __post_init__(self) -> None:
+        if self.axis not in ("vertical", "horizontal", "radial", "uniform"):
+            raise ValueError("invalid variable blur axis")
+        if not all(map(math.isfinite, (self.max_blur, self.feather, self.center.x, self.center.y))):
+            raise ValueError("variable blur parameters must be finite")
+        if self.max_blur <= 0 or self.feather == 0 or not self.keyframes:
+            raise ValueError("variable blur needs a positive radius, nonzero feather and keyframes")
+        previous = -1.0
+        for time, value in self.keyframes:
+            if not math.isfinite(time) or time < 0 or time <= previous or not math.isfinite(value):
+                raise ValueError("use finite blur keys with increasing nonnegative times")
+            if self.axis == "uniform" and not 0 <= value <= self.max_blur:
+                raise ValueError("uniform blur radius must be between zero and max_blur")
+            previous = time
+
+    def to_portable(self) -> dict[str, object]:
+        """Serialize focus geometry and relative keyframes."""
+        return {
+            "axis": self.axis,
+            "center": self.center.to_list(),
+            "maxBlur": self.max_blur,
+            "feather": self.feather,
+            "keyframes": [list(frame) for frame in self.keyframes],
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class Brush:
     """Appearance for standalone text and vector shapes."""
 
@@ -44,6 +87,7 @@ class Brush:
     filled: bool = True
     scale_border: bool = False
     extrusion: Extrusion | None = None
+    variable_blur: VariableBlur | None = None
 
     def to_portable(self) -> dict[str, object]:
         """Serialize to the native Rust portable_scene wire format."""
@@ -57,6 +101,10 @@ class Brush:
             "filled": self.filled,
             "scaleBorder": self.scale_border,
         }
+        if self.variable_blur is not None:
+            if self.extrusion is not None:
+                raise ValueError("variable blur cannot combine with extrusion")
+            out["variableBlur"] = self.variable_blur.to_portable()
         if self.extrusion is not None:
             out["side"] = self.extrusion.to_portable()
         return out

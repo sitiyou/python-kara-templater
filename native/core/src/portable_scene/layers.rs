@@ -397,6 +397,21 @@ impl Layer {
         }))
     }
 
+    // Reserve the largest requested outline once, then evaluate the pen per frame.
+    pub(super) fn tween_border(&self) -> Result<Option<f64>> {
+        let mut width = None;
+        for call in self.calls.iter().filter(|c| c.effect == "Tween" && c.channels & BORDER != 0) {
+            let index = 2 * (call.channels & (POSITION | SCALE | SKEW)).count_ones()
+                + (call.channels & (ROTATION | OPACITY)).count_ones();
+            let target = *call.parameters.get(index as usize).ok_or("missing border target")?;
+            if !target.is_finite() || target < 0. {
+                return Err("invalid border target");
+            }
+            width = Some(width.unwrap_or(self.base.border).max(target));
+        }
+        Ok(width)
+    }
+
     pub(super) fn writes_colors(&self) -> bool {
         self.calls
             .iter()

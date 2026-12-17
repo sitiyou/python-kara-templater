@@ -93,6 +93,26 @@ scene.add(TextDraw("揺らめく旋律", 0, 3, font="Noto Sans CJK JP",
 
 `ink.a` 表示材质的不透明度。渲染器会把着色器返回的 Alpha 与字形覆盖率和绘制项的动画不透明度相乘。`PaintInput` 命名可交给预览宿主调节的参数。读取 `scene.material_inputs()` 即可生成对应的颜色控件。画廊的色带用同样方式调节宽度、柔度和强度。[WGSL 与扩展](wgsl-and-extensions.md)
 
+## 用渐变模糊逐渐对焦
+
+在同一个字内，让上方笔画先清晰，下方笔画继续模糊。播放到 0.75 秒时，分界线经过文字中心。
+
+```python
+from kara_templater import Brush, Scene, TextDraw, VariableBlur, Vec2
+
+focus = VariableBlur(((0, -70), (1.5, 70)), max_blur=10, feather=44)
+scene = Scene(width=640, height=240, end=2).add(
+    TextDraw("揺らめく旋律", 0, 2, Vec2(320, 120), size=86,
+             font="Noto Serif CJK JP", brush=Brush(variable_blur=focus))
+)
+```
+
+`VariableBlur` 的每个关键帧写作 `(相对秒数, 分界位置)`。位置在绘制对象的局部坐标中以像素计，关键帧间线性插值，首尾保持。默认沿纵向移动。正的 `feather` 表示分界下方更模糊，负值反向，绝对值控制过渡区宽度。用 `axis="horizontal"` 沿横向移动，或用 `axis="radial"` 从 `center` 向外展开。`axis="uniform"` 下第二项直接指定模糊半径，取 0 到 `max_blur`。
+
+`TextDraw` 和 `PathDraw` 通过 `Brush` 设置。`Track(variable_blur=focus)` 作用于正文和注音，每个字形使用自己的局部坐标和绘制时钟。要让分界穿过整行，可用单个 `TextDraw`。参见[拼图字幕](objects.md)及[组件预览](../examples/component-coverage.md)中的 `variable-blur`。
+
+编译时从包含固定 `blur` 的基础遮罩生成四档额外模糊，半径为 `max_blur` 的 1/8、1/4、1/2 和全值。播放时每个像素在相邻两档之间插值。较大的半径使用降采样遮罩。描边随对象缩放，额外遮罩会占用纹理空间。同一绘制对象不能同时使用挤出、分带着色或自定义覆盖率。普通 `ShaderPaint` 可以读取模糊后的覆盖率。
+
 ## 下一步
 
 - [图形、裁剪与遮罩](geometry.md)

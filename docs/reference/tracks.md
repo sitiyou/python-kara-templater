@@ -41,6 +41,7 @@ Track(
     outline_color: Color = Color(r=0, g=0, b=0, a=255),
     ruby_outline_color: Color | None = None,
     blur: float = 0.0,
+    variable_blur: VariableBlur | None = None,
     shadow: Vec2 = Vec2(x=0.0, y=0.0),
     ruby_shadow: Vec2 | None = None,
     shadow_color: Color = Color(r=0, g=0, b=0, a=128),

@@ -56,6 +56,7 @@ impl<'a> Records<'a> {
         };
         let draw = Draw {
             _nested: (),
+            animated_border: false,
             lyric_cell: None,
             wipe_waiting: false,
             fragment_clip: None,

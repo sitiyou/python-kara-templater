@@ -16,12 +16,36 @@ Brush(
     filled: bool = True,
     scale_border: bool = False,
     extrusion: Extrusion | None = None,
+    variable_blur: VariableBlur | None = None,
 )
 ```
 
 ### Methods
 
 - `Brush.to_portable(self) -> 'dict[str, object]'` — Serialize to the native Rust portable_scene wire format.
+
+## `VariableBlur`
+
+Vary mask softness by local position and elapsed draw time.
+
+Keyframes pair seconds with the position of the focus boundary in local pixels.
+Positive feather blurs the side with larger coordinates. A negative feather
+reverses it. Radial distance is measured from the centre. For uniform blur
+keyframe values give the radius directly, from zero to max_blur.
+
+```python
+VariableBlur(
+    keyframes: tuple[tuple[float, float], ...],
+    max_blur: float = 8.0,
+    feather: float = 16.0,
+    axis: Literal['vertical', 'horizontal', 'radial', 'uniform'] = 'vertical',
+    center: Vec2 = Vec2(x=0.0, y=0.0),
+)
+```
+
+### Methods
+
+- `VariableBlur.to_portable(self) -> 'dict[str, object]'` — Serialize focus geometry and relative keyframes.
 
 ## `Gradient`
 

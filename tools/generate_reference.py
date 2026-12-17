@@ -86,6 +86,7 @@ SECTIONS: list[tuple[str, str, list[str]]] = [
         "Brushes, Gradients & WGSL Materials",
         [
             "Brush",
+            "VariableBlur",
             "Gradient",
             "DrawGradient",
             "Glow",

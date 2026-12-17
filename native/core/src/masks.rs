@@ -33,13 +33,13 @@ fn bounds(mask: &[u8], size: Size) -> Option<Rect> {
     (rect.b != 0).then_some(rect)
 }
 
-struct Blur {
+pub(super) struct Blur {
     radius: usize,
     inner: u32,
     outer: u32,
 }
 impl Blur {
-    fn new(sigma: f32) -> Self {
+    pub(super) fn new(sigma: f32) -> Self {
         let variance = sigma * sigma / 3.;
         let len = (12. * f64::from(variance) + 1.).sqrt() as f32;
         let r = ((len - 1.) / 2.).floor();
@@ -69,7 +69,7 @@ impl Blur {
             sum = sum + right - u32::from(input[i.saturating_sub(r)]);
         }
     }
-    fn apply(&self, input: &[u8], size: Size) -> Vec<u8> {
+    pub(super) fn apply(&self, input: &[u8], size: Size) -> Vec<u8> {
         let mut a = input.to_vec();
         let mut b = vec![0; input.len()];
         for _ in 0..3 {

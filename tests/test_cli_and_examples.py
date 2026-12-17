@@ -336,6 +336,11 @@ def test_downloaded_gallery_template(slug: str):
     code = recipe_source(slug, as_template=as_template)
     namespace: dict[str, Any] = {"__name__": "download"}
     exec(compile(code, f"{slug}.py", "exec"), namespace)
+    if slug == "puzzle-caption":
+        if resolve_font("Pinyon Script")["match"] == "fallback":
+            pytest.skip("The script heading needs Pinyon Script")
+        assert b"//!HOOK MAIN" in namespace["puzzle_caption"]().compile_hook()
+        return
     build = namespace["build"]
     if slug == "lollipop" and resolve_font("Zen Maru Gothic Black").get("match") == "fallback":
         pytest.skip("Lollipop requires the documentation site's Zen Maru Gothic Black")
@@ -415,4 +420,66 @@ def test_press_follows_each_glyph_crossing_in_a_shared_unit():
         _, start, end, at, _, duration = instance
         assert (start, end) == cell.body_range
         assert at + duration / 2 == pytest.approx(cell.sweeps[0].center)
-        assert 0 < duration <= .22
+        assert 0 < duration <= 0.22
+
+
+def test_puzzle_caption_short_lines_and_continuous_ornaments():
+    lines = ((1, 1.1, "Air", "The air", ""), (1.1, 3, "Sea", "The sea", "海"))
+    scene = component_previews.puzzle_caption(
+        lines,
+        fonts=("DejaVu Sans", "DejaVu Sans", "Noto Sans CJK JP"),
+        origin=Vec2(0, 840),
+        canvas=(1920, 1080),
+        meter_speed=0,
+    )
+    [group] = scene._items
+    assert isinstance(group, component_previews.Group)
+    assert group.position == Vec2(0, 840)
+    paths = [draw for draw in group.draws if isinstance(draw, PathDraw)]
+    assert not any(clip.program == "caption_meter" for draw in paths for clip in draw.materials)
+    titles = [draw for draw in paths if draw.materials and draw.materials[0].arguments[0] == 0]
+    assert len(titles) == 2
+    assert titles[0].start == 1 and titles[0].end == 1.1
+    assert 1 <= titles[1].start < titles[0].end
+    assert titles[1].end == 3
+    body = [draw for draw in paths if draw.materials and draw.materials[0].arguments[0] == 1]
+    assert len({(draw.start, draw.shape) for draw in body}) == len(body)
+    assert body[0].motion and body[1].motion
+    assert body[0].motion.keyframes[1].time < body[1].motion.keyframes[1].time
+    for draw in body:
+        assert draw.motion
+        assert draw.motion.keyframes[0].skew_x < 0
+        assert draw.motion.keyframes[-1].skew_x == 0
+        assert draw.brush.variable_blur is not None
+        times = [frame.time for frame in draw.motion.keyframes]
+        assert times == sorted(set(times))
+    assert paths[0].start == 1 and paths[0].end == 3
+    assert b"//!HOOK MAIN" in scene.compile_hook()
+    with pytest.raises(ValueError, match="non-overlapping"):
+        component_previews.puzzle_caption(lines[::-1])
+
+
+def test_caption_measured_bars():
+    frames = ((1,) * 8, (1, 7, 4, 14, 2, 2, 4, 1))
+    fonts = ("DejaVu Sans", "DejaVu Sans", "DejaVu Sans")
+    scene = component_previews.puzzle_caption(
+        ((0, 2, "I", "A line", ""),),
+        fonts=fonts,
+        meter_levels=frames,
+    )
+    [group] = scene._items
+    assert isinstance(group, component_previews.Group)
+    for time, heights in zip((0, 1), frames, strict=True):
+        assert (
+            tuple(
+                clip.arguments[1]
+                for draw in group.draws
+                if isinstance(draw, PathDraw) and draw.start <= time < draw.end
+                for clip in draw.materials
+                if clip.program == "caption_meter"
+            )
+            == heights
+        )
+    assert b"//!HOOK MAIN" in scene.compile_hook()
+    with pytest.raises(ValueError, match="eight heights"):
+        component_previews.puzzle_caption(fonts=fonts, meter_levels=((1, 2),))

@@ -300,3 +300,18 @@ still = 1.30
 title = "穿越回弹"
 summary = "金色前沿扫到字心时，蓝边正文向基线轻压再弹回，注音稳在原处。"
 details = "用 SweepBinding 读取前沿穿越每个字的时刻。看「声」在长音中段压低，再恢复字高。动作最长 0.22 秒，短音按实际穿越时长缩短。"
+
+[[demo]]
+id = "puzzle-caption"
+components = ["puzzle-caption", "variable-blur", "object-group", "path-draw", "linear-gradient"]
+related = ["lyric-badge", "porcelain-mincho", "scanline-and-glow"]
+title = "Bilingual puzzle caption"
+summary = "A script heading floats above two lines of text. The puzzle piece and meter stay in place when the words change."
+details = "Install Pinyon Script for the heading. Pass start and end times in seconds, a heading, a line and its translation to puzzle_caption. Letters straighten as focus moves across the body and down the translation. The bars follow a synthetic rhythm. Set meter_speed to zero to hide them."
+guide = "guides/objects/"
+accent = "#327ce2"
+still = 1.25
+[demo.zh-cn]
+title = "拼图双语字幕"
+summary = "花体关键词悬在双语正文上方。换句时文字向左退去，拼图和跳动的分段柱留在原位。"
+details = "安装标题字体 Pinyon Script。给 puzzle_caption 传入每句的起止秒数、标题、原文和译文，原文从左往右逐字回正、对焦，译文从上往下变清晰。分段柱按程序节奏起伏，设 meter_speed 为零即可隐藏。"

@@ -36,6 +36,11 @@ Keyframe(
     rotation: float = 0.0,
     opacity: float = 1.0,
     easing: Curve = 'linear',
+    skew_x: float = 0.0,
+    skew_y: float = 0.0,
+    border: float | None = None,
+    fill: Color | None = None,
+    outline: Color | None = None,
 )
 ```
 

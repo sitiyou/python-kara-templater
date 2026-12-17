@@ -1464,3 +1464,25 @@ details = "The body compresses as the wipe crosses the letter centre, then sprin
 zh_details = "走字前沿经过字心时，正文向基线压缩后弹回，注音保持原高。"
 aliases = ["穿越触发", "sweep press"]
 still = 1.30
+
+[[component]]
+id = "puzzle-caption"
+group = "layout"
+api = "puzzle_caption(lines, meter_speed=1)"
+reference = "scenes#group"
+title = "Bilingual puzzle caption"
+zh = "拼图双语字幕"
+details = "Heavy script strokes appear first. Letters straighten and close up in sequence as the translation sharpens from top to bottom. Both lines clear from the left. The puzzle piece and eight animated bars stay in place across captions."
+zh_details = "花体先露粗笔画，正文逐字回正并收拢，译文由上向下变清晰。退场时双语文字从左向右擦除。换句时拼图和八根跳动的分段柱留在原位。"
+still = 1.25
+
+[[component]]
+id = "variable-blur"
+group = "paint"
+api = "VariableBlur(((0, -70), (1.5, 70)), max_blur=10, feather=44)"
+reference = "paint#variableblur"
+title = "Moving focus"
+zh = "渐变模糊"
+details = "The top strokes sharpen while the lower strokes remain blurred. The focus boundary travels down and then back up."
+zh_details = "上方笔画先清晰，下方笔画仍然模糊。清晰与模糊的分界向下移动，再反向收回。"
+still = 0.85

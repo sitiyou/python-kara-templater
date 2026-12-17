@@ -363,6 +363,9 @@ pub(super) fn expand(
         draws: Vec::with_capacity(entries.len()),
     };
     composition.expand(entries, shape_draws, &Default::default())?;
+    for draw in &mut composition.draws {
+        draw.prepare_border()?;
+    }
     Ok(Scene {
         _schema_version: (),
         width,
