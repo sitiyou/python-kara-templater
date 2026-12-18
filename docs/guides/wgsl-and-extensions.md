@@ -148,3 +148,27 @@ export function compileHook(scene, fonts) {
 `exportDraws` returns Hook bytes. For repeated window exports, create
 `new core.PreparedScene(scene, faces)`, call `compile({start, end})`
 for each window, and close it before releasing the font faces.
+
+## Load fonts directly in the browser
+
+With a core loaded as above, read a user-selected OpenType file before
+compiling a scene that names its font family. Each collection entry includes
+its own index, family names, style, weight and PostScript name.
+
+```js
+const data = await file.arrayBuffer();
+const [info] = core.registerFont(data);
+const face = new core.FontFace(data, info.index);
+try {
+    console.log(info.families, face.missing("Hello"));
+    console.log(face.shapedOutlines("Hello", 64));
+} finally {
+    face.close();
+}
+```
+
+Use a registered name for the track's `font`. Then call
+`core.layoutScene(scene)` and `core.exportDraws(scene)` on the same instance.
+To supply additional glyphs, register the extra files and call
+`core.setFallbacks(["Second Family"])` in the desired search order.
+Use `core.clearFonts()` to release the registry and its fallback list.

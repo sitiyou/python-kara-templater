@@ -61,8 +61,24 @@ export async function loadCore(wasmBytes, {onWarning = message => console.warn(m
     }
   }
 
+  function withBytes(bytes, fn) {
+    const data = allocBytes(bytes);
+    try {
+      return fn(data.ptr, data.len);
+    } finally {
+      freeBytes(data);
+    }
+  }
+
+  function decodeJson(bytes) {
+    return JSON.parse(decoder.decode(bytes));
+  }
+
   class FontFace {
     constructor(data, index = 0) {
+      if (!Number.isInteger(index) || index < 0 || index > 0xffffffff) {
+        throw new RangeError("invalid font index");
+      }
       const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
       this._alloc = allocBytes(bytes);
       this.handle = exports.kara_font_new(this._alloc.ptr, bytes.length, index >>> 0);
@@ -72,6 +88,24 @@ export async function loadCore(wasmBytes, {onWarning = message => console.warn(m
       }
     }
 
+    missing(text) {
+      if (!this.handle) throw new Error("font face is closed");
+      return withBytes(encoder.encode(text), (ptr, len) =>
+        decodeJson(withOutLen(out => exports.kara_font_missing(this.handle, ptr, len, out))));
+    }
+
+    shapedOutlines(text, size) {
+      const run = decodeJson(fontRun(this, text, size, false));
+      if (!run) throw new Error("font does not cover the text");
+      return run;
+    }
+
+    textOutline(text, size) {
+      const packet = fontRun(this, text, size, true);
+      if (!packet.length) throw new Error("font does not cover the text");
+      return packet.slice(32);
+    }
+
     close() {
       if (this.handle) {
         exports.kara_font_free(this.handle);
@@ -79,6 +113,16 @@ export async function loadCore(wasmBytes, {onWarning = message => console.warn(m
         this.handle = 0;
       }
     }
+  }
+
+  function fontRun(face, text, size, path) {
+    if (!Number.isFinite(size) || size <= 0) throw new RangeError("invalid font size");
+    const options = new Uint8Array(Float64Array.of(size, 100, 100, 0, 0, 0).buffer);
+    return withFontTable([face], (faces, count) =>
+      withBytes(encoder.encode(text), (ptr, len) =>
+        withBytes(options, opts => withOutLen(out => path
+          ? exports.kara_font_text_path(faces, count, ptr, len, opts, 0, 5, 65536, out)
+          : exports.kara_font_layout(faces, count, 0, 0, ptr, len, opts, 2 | 4 | 16, out)))));
   }
 
   function withFontTable(faces, fn) {
@@ -153,6 +197,50 @@ export async function loadCore(wasmBytes, {onWarning = message => console.warn(m
   return {
     FontFace,
     PreparedScene,
+    registerFont(data) {
+      return withBytes(new Uint8Array(data), (ptr, len) =>
+        decodeJson(withOutLen(out => exports.kara_register_font(ptr, len, out))));
+    },
+    resolveFont(family, bold = false, italic = false, codepoint = 0, withData = false) {
+      if (!Number.isInteger(codepoint) || codepoint < 0 || codepoint > 0x10ffff) {
+        throw new RangeError("invalid codepoint");
+      }
+      const {ptr, ...info} = withBytes(encoder.encode(family), (name, len) =>
+        decodeJson(withOutLen(out => exports.kara_resolve_font(name, len, bold, italic, codepoint, out))));
+      if (withData) info.data = new Uint8Array(memory.buffer, ptr, info.bytes_len).slice();
+      return info;
+    },
+    setFallbacks(names) {
+      withBytes(encoder.encode(JSON.stringify(names)), (ptr, len) =>
+        withOutLen(out => exports.kara_set_fallbacks(ptr, len, out)));
+    },
+    clearFonts() {
+      exports.kara_clear_fonts();
+    },
+    portableFonts(json, callerCount = 0) {
+      if (!Number.isSafeInteger(callerCount) || callerCount < 0 || callerCount > 0xffffffff) {
+        throw new RangeError("invalid font count");
+      }
+      return withBytes(encoder.encode(json), (ptr, len) => {
+        const slot = exports.kara_alloc(1);
+        const read = addr => new DataView(memory.buffer).getUint32(addr, true);
+        let handle;
+        try {
+          const body = withOutLen(out => exports.kara_portable_fonts(ptr, len, callerCount, out, slot));
+          handle = read(slot);
+          const views = exports.kara_portable_font_views(handle, slot);
+          const fonts = Array.from({length: read(slot)}, (_, i) => {
+            const view = views + 12 * i;
+            const data = new Uint8Array(memory.buffer, read(view), read(view + 4)).slice();
+            return {data, index: read(view + 8)};
+          });
+          return {bindings: decodeJson(body), fonts};
+        } finally {
+          if (handle) exports.kara_free_portable_fonts(handle);
+          exports.kara_free(slot, 1);
+        }
+      });
+    },
     exportDraws(scene, faces = []) {
       const payload = allocBytes(packScenePayload(scene));
       try {
@@ -177,21 +265,15 @@ export async function loadCore(wasmBytes, {onWarning = message => console.warn(m
         freeBytes(payload);
       }
     },
-  layoutScene(scene, faces = [], { includeSyllables = false } = {}) {
-      const payload = allocBytes(packScenePayload(scene));
-      let request;
-      try {
-        if (includeSyllables) request = allocBytes(encoder.encode('{"type":"layout","syllables":true}'));
-        const body = withFontTable(faces, (facesPtr, count) =>
-          withOutLen((lenSlot) =>
-            exports.kara_layout_scene(payload.ptr, payload.len, lenSlot, facesPtr, count, request?.ptr ?? 0, request?.len ?? 0)
-          )
-        );
-        return JSON.parse(decoder.decode(body));
-      } finally {
-        freeBytes(payload);
-        if (request) freeBytes(request);
-      }
+    layoutScene(scene, faces = [], { includeSyllables = false, request } = {}) {
+      if (includeSyllables && request !== undefined) throw new Error("conflicting layout options");
+      const query = includeSyllables ? {type: "layout", syllables: true} : request;
+      const bytes = query === undefined ? new Uint8Array() : encoder.encode(JSON.stringify(query));
+      return withBytes(packScenePayload(scene), (ptr, len) =>
+        withBytes(bytes, (req, size) =>
+          withFontTable(faces, (table, count) =>
+            decodeJson(withOutLen(out =>
+              exports.kara_layout_scene(ptr, len, out, table, count, req, size))))));
     },
     translateWgsl(wgsl, namespace = "kara_effect_user", entry = "main") {
       const parts = [wgsl, namespace, entry].map((s) => encoder.encode(s));

@@ -5,6 +5,9 @@ mod outlines;
 mod positioned;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod system;
+#[cfg(target_arch = "wasm32")]
+#[path = "font/browser.rs"]
+pub(crate) mod system;
 #[cfg(not(target_arch = "wasm32"))]
 mod woff;
 pub(crate) use clusters::Cluster;
@@ -161,6 +164,19 @@ struct Fonts<'a> {
 }
 
 impl Fonts<'_> {
+    fn coverage_error(&self, text: &str) -> String {
+        let Some(ch) = text.chars().find(|&ch| !ch.is_control() && self.face_for(ch, false).is_none()) else {
+            return "font stack does not cover text".into();
+        };
+        let names = self.faces.iter().map(|font| {
+            font.face.names().into_iter()
+                .filter(|name| name.name_id == rustybuzz::ttf_parser::name_id::FAMILY)
+                .find_map(|name| name.to_string())
+                .unwrap_or_else(|| "<unnamed>".into())
+        }).collect::<Vec<_>>();
+        format!("font stack does not cover text: {ch} (U+{:04X}) in {}", ch as u32, names.join(", "))
+    }
+
     fn face_for(&self, ch: char, resolved: bool) -> Option<usize> {
         if let Some(&i) = self.selectors.get(&ch) {
             return (resolved || self.faces[i].face.glyph_index(ch).is_some()).then_some(i);
@@ -457,7 +473,7 @@ pub(crate) fn lyric_clusters<'a>(
     };
     let mut cells = Vec::new();
     let run = clusters::measure(&fonts, text, opts, flags | 16, |c| cells.push(c))?
-        .ok_or("font stack does not cover text")?;
+        .ok_or_else(|| fonts.coverage_error(text))?;
     Ok((run.metrics, cells))
 }
 
@@ -478,7 +494,7 @@ pub(super) fn text_path(
     let mut glyphs = Vec::new();
     let [width, height, _, baseline] =
         layout(&fonts, text, options, flags | 2, |g| glyphs.push(g))?
-            .ok_or("font stack does not cover text")?;
+            .ok_or_else(|| fonts.coverage_error(text))?;
     let mut outlines = Vec::new();
     for g in glyphs {
         outlines.extend(outline(faces[g.face], &g, options, flags)?.contours);

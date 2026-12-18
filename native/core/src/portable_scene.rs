@@ -1572,7 +1572,6 @@ struct ParsedScene<'a> {
 /// input spans len UTF-8 scene bytes. size and handle point to writable storage.
 /// Release the status-prefixed font bindings with kara_free_bytes and the font
 /// handle returned on success with kara_free_portable_fonts.
-#[cfg(not(target_arch = "wasm32"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_portable_fonts(
     input: *const u8,
@@ -1593,7 +1592,6 @@ pub unsafe extern "C" fn kara_portable_fonts(
 /// # Safety
 /// handle is live, and count points to writable storage. The returned views and
 /// their data stay valid until the caller frees the font handle.
-#[cfg(not(target_arch = "wasm32"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_portable_font_views(
     handle: &fonts::PortableFonts,
@@ -1606,7 +1604,6 @@ pub unsafe extern "C" fn kara_portable_font_views(
 
 /// # Safety
 /// handle is owned by the caller and no views into it are in use.
-#[cfg(not(target_arch = "wasm32"))]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kara_free_portable_fonts(handle: *mut fonts::PortableFonts) {
     drop(unsafe { Box::from_raw(handle) });

@@ -140,3 +140,25 @@ export function compileHook(scene, fonts) {
 `exportDraws` 返回 Hook 字节。反复导出不同时间窗时，可创建
 `new core.PreparedScene(scene, faces)`，对每个窗口调用
 `compile({start, end})`，并在释放字体前关闭预处理场景。
+
+## 在浏览器直接加载字体
+
+按上文加载编译器后，先读取用户选择的 OpenType 文件，再按字体名编译场景。
+字体集合中的每个字面都有独立的索引、家族名列表、样式、字重和 PostScript 名。
+
+```js
+const data = await file.arrayBuffer();
+const [info] = core.registerFont(data);
+const face = new core.FontFace(data, info.index);
+try {
+    console.log(info.families, face.missing("Hello"));
+    console.log(face.shapedOutlines("Hello", 64));
+} finally {
+    face.close();
+}
+```
+
+把已注册的名称填到轨道的 `font`，在同一实例上调用
+`core.layoutScene(scene)` 和 `core.exportDraws(scene)`。需要补字时先注册
+额外的字体文件，再按查找顺序调用 `core.setFallbacks(["第二字体"])`。
+用 `core.clearFonts()` 释放字体库并清空补字列表。

@@ -47,3 +47,17 @@ Cargo 在构建时编译内置粒子特效的 WGSL。内置着色器通过只读
 命名引用与绑定选区共用同一批测量。
 省略着色器动作或材质的时长时，
 取目标字形的演唱时长。字体、歌词、计时或排版有变化时需重新生成便携场景。
+
+## 在浏览器中编写模板
+
+运行 `uv run --no-sync python -m tools.build_wasm`，将生成的
+`build/wasm/` 文件一起部署。在 Pyodide Worker 内，先将
+`loadCore(wasmBytes)` 的返回值赋给 `globalThis.karaCore`，再用
+`pyodide.unpackArchive(bytes, "zip")` 将 `kara_templater.zip` 解压到
+Python 工作目录，最后导入 Python 包。Emscripten 下 `_core.py` 选择
+`_wasm.py`，桌面 Python 使用 `_native.py` 和 ctypes。
+
+在同步执行模板前加载所需字体。Wasm 实例负责按名称查找字体。两端共用场景遍历
+逻辑，覆盖文字形状、歌词轨道、嵌套组和注音。在浏览器中填写明确的字体家族名
+或 PostScript 名。找不到或无法唯一确定字体时会报错。为新的可信工程创建独立
+Worker，清空字体库前先关闭预编译场景。

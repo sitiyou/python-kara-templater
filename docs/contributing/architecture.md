@@ -60,3 +60,19 @@ draws for an animated cell extend to its explicit finish. Neither measurements
 nor other rows change. Named references share the same measurement batch.
 Omitted shader and material durations come from the target's singing interval.
 Rebuild the portable scene after changing fonts, lyrics, timing or layout.
+
+## Browser authoring
+
+Build with `uv run --no-sync python -m tools.build_wasm`. Serve the resulting
+`build/wasm/` files together. In a Pyodide worker, assign the result of
+`loadCore(wasmBytes)` to `globalThis.karaCore` before importing the Python
+package. Unpack `kara_templater.zip` into the Python working directory with
+`pyodide.unpackArchive(bytes, "zip")`. On Emscripten, `_core.py` selects
+`_wasm.py`. Desktop Python uses `_native.py` and ctypes.
+
+Load all requested faces before synchronous template execution. Font names
+resolve inside the Wasm instance. Both platforms use the same scene traversal
+for text shapes, tracks, nested groups and ruby. Use an explicit family or
+PostScript name in the browser. A missing or ambiguous face raises an error.
+Use a fresh worker for a new trusted project and close retained scenes before
+discarding the font registry.

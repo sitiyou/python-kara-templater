@@ -1,19 +1,12 @@
-//! Desktop system font auto-resolution for declarative scenes and tracks.
-//! On WebAssembly targets this module is a zero-cost no-op; callers pass explicit font faces.
-#[cfg(not(target_arch = "wasm32"))]
+//! Bind scene fonts using the platform registry.
 use super::shapes;
 use super::{composition, Error, Font, Scene};
-#[cfg(not(target_arch = "wasm32"))]
 use crate::font::system::FaceBytes;
-#[cfg(not(target_arch = "wasm32"))]
 use crate::row_layout::source::Source;
 use serde::Deserialize;
-#[cfg(not(target_arch = "wasm32"))]
 use serde_json::Value;
-#[cfg(not(target_arch = "wasm32"))]
 use std::{collections::HashMap, rc::Rc, sync::Arc};
 
-#[allow(dead_code)]
 #[derive(Clone, Deserialize)]
 #[serde(untagged)]
 pub(crate) enum FontSpec {
@@ -25,7 +18,6 @@ pub(crate) enum FontSpec {
     },
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl FontSpec {
     fn family(&self) -> &str {
         match self {
@@ -47,14 +39,12 @@ impl FontSpec {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) struct ResolvedPool {
     caller_count: usize,
     backing: FaceBytes,
     dedup: HashMap<(usize, u32), usize>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 enum FontBinding<'a> {
@@ -73,7 +63,6 @@ enum FontBinding<'a> {
     },
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn text_fonts(shape: &shapes::Shape) -> Option<&[usize]> {
     match &shape.source {
         shapes::Source::Text(text) => text.fonts.as_deref(),
@@ -81,7 +70,6 @@ fn text_fonts(shape: &shapes::Shape) -> Option<&[usize]> {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn draw_bindings<'a>(
     entries: &'a [composition::Input],
     indices: &mut Vec<usize>,
@@ -116,7 +104,6 @@ fn draw_bindings<'a>(
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl ResolvedPool {
     pub(crate) fn new(caller_count: usize) -> Self {
         Self {
@@ -134,7 +121,7 @@ impl ResolvedPool {
         text: &str,
     ) -> Result<Vec<usize>, Error> {
         let faces = crate::font::system::resolve_face_bytes(family, bold, italic, text)
-            .map_err(Error::from)?;
+            .map_err(|message| Error::Message(message.to_string()))?;
         let mut indices = Vec::with_capacity(faces.len());
         for (bytes, face_index) in faces {
             let key = (Arc::as_ptr(&bytes) as *const u8 as usize, face_index);
@@ -302,7 +289,6 @@ impl ResolvedPool {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[repr(C)]
 pub struct PortableFace {
     data: *const u8,
@@ -310,20 +296,17 @@ pub struct PortableFace {
     index: u32,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub struct PortableFonts {
     _backing: FaceBytes,
     views: Vec<PortableFace>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 impl PortableFonts {
     pub(super) fn views(&self) -> &[PortableFace] {
         &self.views
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn portable_fonts(
     input: &[u8],
     caller_count: usize,
@@ -365,7 +348,6 @@ pub(super) fn portable_fonts(
     ))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn extract_source_text(source: &Source) -> String {
     let mut text = String::new();
     let lines = match source {
@@ -385,7 +367,6 @@ fn extract_source_text(source: &Source) -> String {
     text
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn extract_ass_text(ass: &str, text: &mut String) {
     let mut in_events = false;
     let mut text_col: Option<usize> = None;
@@ -410,25 +391,6 @@ fn extract_ass_text(ass: &str, text: &mut String) {
                 }
             }
         }
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-pub(crate) struct ResolvedPool;
-
-#[cfg(target_arch = "wasm32")]
-impl ResolvedPool {
-    pub(crate) fn new(_caller_count: usize) -> Self {
-        Self
-    }
-    pub(crate) fn resolve_scene(
-        &mut self,
-        _scene: &mut Scene<composition::Input>,
-    ) -> Result<(), Error> {
-        Ok(())
-    }
-    pub(crate) fn parse_fonts(&self) -> Result<Vec<Font<'_>>, Error> {
-        Ok(Vec::new())
     }
 }
 

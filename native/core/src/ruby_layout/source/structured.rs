@@ -68,7 +68,6 @@ impl Mode {
     }
 }
 impl Line {
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn append_font_text(&self, text: &mut String) {
         text.push_str(&self.text);
         for reading in self.units.iter().flat_map(|unit| &unit.segments)

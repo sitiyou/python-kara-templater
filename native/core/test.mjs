@@ -12,6 +12,19 @@ const fontBytes = fs.readFileSync(path.resolve("tests/fonts/DejaVuSans.ttf"));
 const face = new core.FontFace(fontBytes, 0);
 
 try {
+  assert.deepEqual(face.missing("ABC歌歌"), [0x6b4c]);
+  const run = face.shapedOutlines("ABC", 64);
+  assert.deepEqual(run.glyphs.map(g => g.cluster), [0, 1, 2]);
+  assert.ok(run.baseline > 0 && run.glyphs.every(g => g.id && g.advance && g.contours.length));
+  assert.ok(face.textOutline("ABC", 64).length);
+  assert.throws(() => face.shapedOutlines("歌", 64), /cover/);
+  assert.throws(() => new core.FontFace(fontBytes, -1), /index/);
+  assert.throws(() => new core.FontFace(new Uint8Array(10)), /OpenType/);
+  const closed = new core.FontFace(fontBytes);
+  closed.close();
+  assert.throws(() => closed.missing("A"), /closed/);
+  assert.throws(() => closed.textOutline("A", 64), /open FontFace/);
+
   // 1. ASS document parsing
   const ass = `[Script Info]
 ScriptType: v4.00+
@@ -41,6 +54,58 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\k50}Hel{\\k50}lo {\\k100}Wo
     draws: [{ group: { draws: [{ track: { id: "vocals", source: ass, layout: { size: 48, border: 2 }, fonts: [0] } }] } }],
   };
   const layout = core.layoutScene(grouped, [face]);
+  const named = structuredClone(grouped);
+  const track = named.draws[0].group.draws[0].track;
+  delete track.fonts;
+  track.font = "DejaVu Sans";
+  track.rubyFont = "DejaVu Sans";
+  assert.throws(() => core.layoutScene(named), /unregistered font/);
+  const [info] = core.registerFont(fontBytes);
+  assert.ok(info.families.includes(track.font));
+  assert.equal(info.index, 0);
+  assert.deepEqual(core.layoutScene(named), layout);
+  const portable = core.portableFonts(JSON.stringify(named), 1);
+  assert.equal(portable.fonts.length, 1);
+  assert.deepEqual(portable.bindings[0].fonts, [1]);
+  assert.deepEqual(portable.bindings[0].ruby, [1]);
+  assert.deepEqual(core.exportDraws(named), core.exportDraws(grouped, [face]));
+  assert.equal(core.resolveFont(track.font).family, track.font);
+  assert.throws(() => core.resolveFont(track.font, false, false, 0x6642), /U\+6642/);
+  const cjk = fs.readFileSync("tests/fonts/KaraTestCJK.ttf");
+  core.registerFont(cjk);
+  core.setFallbacks(["Kara Test CJK"]);
+  assert.equal(core.resolveFont(track.font, false, false, 0x6642).family, "Kara Test CJK");
+  assert.throws(() => core.setFallbacks(["Absent"]), /unregistered/);
+  const bilingual = structuredClone(named);
+  bilingual.draws[0].group.draws[0].track.source = ass.replace("World", "時");
+  assert.ok(core.exportDraws(bilingual).length);
+  core.clearFonts();
+
+  // Assemble a TTC with absolute table offsets from the two checked-in faces.
+  const header = Buffer.alloc(20);
+  header.write("ttcf");
+  header.writeUInt32BE(0x10000, 4);
+  header.writeUInt32BE(2, 8);
+  let offset = header.length;
+  const parts = [fontBytes, cjk].map((source, index) => {
+    const copy = Buffer.from(source);
+    header.writeUInt32BE(offset, 12 + index * 4);
+    for (let t = 0; t < copy.readUInt16BE(4); t++) {
+      const pos = 20 + 16 * t;
+      copy.writeUInt32BE(copy.readUInt32BE(pos) + offset, pos);
+    }
+    offset += copy.length;
+    return copy;
+  });
+  const collection = Buffer.concat([header, ...parts]);
+  assert.equal(core.registerFont(collection).length, 2);
+  assert.equal(core.resolveFont("Kara Test CJK").index, 1);
+  const second = new core.FontFace(collection, 1);
+  assert.deepEqual(second.missing("時"), []);
+  second.close();
+  assert.throws(() => new core.FontFace(collection, 2), /OpenType/);
+  core.clearFonts();
+  assert.throws(() => core.layoutScene(named), /unregistered font/);
   assert.deepEqual(layout.tracks[0].path, [0, 0]);
   assert.equal(layout.tracks[0].id, "vocals");
   assert.ok(layout.tracks[0].bodySizeHint > 0);
@@ -48,6 +113,7 @@ Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\k50}Hel{\\k50}lo {\\k100}Wo
   assert.equal(layout.tracks[0].lines.length, 1);
   assert.equal(layout.conflicts.length, 0);
   assert.equal(layout.tracks[0].lines[0].syllables, undefined);
+  assert.deepEqual(core.layoutScene(grouped, [face], {request: {type: "layout"}}), layout);
   const [measured] = core.layoutScene(grouped, [face], { includeSyllables: true }).tracks[0].lines;
   assert.deepEqual(measured.syllables.map(syllable => syllable.segments), [
     [[1, 1.5]], [[1.5, 2]], [[2, 3]],

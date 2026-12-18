@@ -3,6 +3,7 @@
 import shutil
 import subprocess
 from pathlib import Path
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,6 +21,11 @@ def main() -> None:
     shutil.copy2(ROOT / "LICENSE", output)
     for name in ("core", "wgsl"):
         shutil.copy2(ROOT / "vendor/runtime-licenses" / name / "LICENSES.txt", output / f"{name}-licenses.txt")
+    with ZipFile(output / "kara_templater.zip", "w") as archive:
+        for source in sorted((ROOT / "kara_templater").rglob("*.py")):
+            if source.name != "_native.py":
+                archive.write(source, source.relative_to(ROOT))
+        archive.write(ROOT / "LICENSE", "kara_templater/LICENSE")
     print(output)
 
 
