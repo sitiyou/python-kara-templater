@@ -239,14 +239,40 @@ def editable_source(source: str, slug: str) -> tuple[str, list[dict[str, Any]]]:
         controls.append(
             {"key": "demo_finish", "min": 0.5, "max": 2.6, "step": 0.01, "unit": "s"}
         )
-    for node in sorted(
-        ast.walk(tree),
-        key=lambda n: (
-            2
-            if isinstance(n, ast.Call)
-            else int(isinstance(n, ast.keyword) and n.arg == "size")
+
+    # Keep the demonstrated parameter ahead of shared styling in the five slots.
+    primary = slug.removeprefix("sweep-")
+    swatch = {
+        "sweep-color": "PINK",
+        "sweep-front-tint": "GOLD",
+        "sweep-ruby": "GOLD",
+    }.get(slug)
+    primary_color = next(
+        (
+            stmt.value
+            for stmt in tree.body
+            if isinstance(stmt, ast.Assign)
+            and any(isinstance(t, ast.Name) and t.id == swatch for t in stmt.targets)
         ),
-    ):
+        None,
+    )
+    defaults = {
+        node
+        for fn in tree.body
+        if isinstance(fn, ast.FunctionDef) and fn.name == "sample_track"
+        for node in ast.walk(fn)
+    }
+
+    def priority(node: ast.AST) -> int:
+        if node in defaults:
+            return 4
+        if isinstance(node, ast.keyword):
+            if node.arg == primary:
+                return 0
+            return 2 if node.arg == "size" else 1
+        return 0 if node is primary_color else 3
+
+    for node in sorted(ast.walk(tree), key=priority):
         if isinstance(node, ast.keyword) and node.arg in CONTROL_RANGES:
             name = node.arg
             if (name == "exit_duration" and slug.startswith("entry-")) or (

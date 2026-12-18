@@ -144,7 +144,7 @@ The editor check runs Chromium headlessly by default. Set `CHROMIUM` to select t
 
 Run `npm --prefix site run check:renderers` on a GPU workstation after building. This runs the editor suite twice with strict backend selection. Each test starts a temporary Chromium process with `--enable-gpu`. WebGPU enables Vulkan and WebGL 2 uses ANGLE with OpenGL. An unavailable backend fails its check. The separate `node site/check-editor.mjs` run simulates a missing adapter and verifies the automatic WebGL 2 fallback.
 
-By default the site requests a hardware WebGPU adapter and device, then translates the scene shader to WGSL in a worker. If initialization fails, the console reports why WebGL 2 was selected. Linux RDNA 4 uses WebGL 2 automatically because the WebGPU gallery triggered a graphics queue reset in testing. Inspect `canvas.dataset.renderer` to verify the active backend. The `renderer=webgpu` and `renderer=webgl2` query parameters force one backend for diagnostics. Shader errors and device loss are reported without retrying the scene on another backend.
+By default the site requests a hardware WebGPU adapter and device, then translates the scene shader to WGSL in a worker. If initialization fails, the console reports why WebGL 2 was selected. Inspect `canvas.dataset.renderer` to verify the active backend. The `renderer=webgpu` and `renderer=webgl2` query parameters force one backend for diagnostics. Shader errors and device loss are reported without retrying the scene on another backend.
 
 ## Deploy to GitHub Pages
 

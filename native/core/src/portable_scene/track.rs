@@ -662,27 +662,11 @@ impl Output {
                     }
                 }
             }
-            if rim {
-                for (line, bands) in plan.lines.iter().zip(&bands) {
-                    if !bands.overlay_above_faces() {
-                        bands.overlays(line, body, reading, true, &mut palettes, &mut draws);
-                    }
-                }
-            }
-        }
-        // A translucent shader overlay keeps the source rim's layer offset
-        // above the ordinary faces. Solid strips below the faces use their own layer.
-        if let Some((body, reading)) = layers.iter().find(|(body, _)| !body.base.filled) {
-            for (line, bands) in plan.lines.iter().zip(&bands) {
-                if bands.overlay_above_faces() {
-                    bands.overlays(line, body, reading, true, &mut palettes, &mut draws);
-                }
-            }
         }
         let (body, reading) = layers.last().unwrap();
         for (index, line) in plan.lines.iter().enumerate() {
             if let Some(band) = bands.get(index) {
-                band.overlays(line, body, reading, false, &mut palettes, &mut draws);
+                band.overlays(line, body, reading, &mut palettes, &mut draws);
             }
             if self.stroke_flash && !plan.vertical {
                 ornaments::flashes(body, line, shine, fonts, &mut draws)?;

@@ -308,7 +308,11 @@ float fixedCoverage(int stroke,int geom,vec2 local,mat2 basis,mat2 toLocal,int r
 }
 vec4 karaSceneAt(vec4 bg, vec2 uv, float time) {
     if(time<item(1) || time>=item(2)) return bg;
-    vec2 screen=uv*pairAt(3);
+    // Edge quads can run helper invocations outside an odd-sized viewport.
+    // Never interpret data past the tile directory as a command list.
+    vec2 extent=pairAt(3);
+    vec2 screen=uv*extent;
+    if(any(lessThan(screen,vec2(0.))) || any(greaterThanEqual(screen,extent))) return bg;
     ivec2 tile=ivec2(screen)/TILESIZE;
     int track=refAt(refAt(6)+tile.y*refAt(5)+tile.x);
     if(track<0) return bg;

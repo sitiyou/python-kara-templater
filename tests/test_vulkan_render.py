@@ -158,6 +158,29 @@ def _diff_pixels(a: bytes, b: bytes) -> int:
     return sum(1 for i in range(0, len(a), 3) if a[i : i + 3] != b[i : i + 3])
 
 
+def test_scene_rejects_right_edge_before_tile_lookup(tmp_path: Path):
+    # Model the extra lane of an odd-width fragment quad with a visible pixel.
+    # Use the first row so an unchecked x == width aliases a valid second row,
+    # never the padding after the last row, even if the guard regresses.
+    scene = Scene(width=W, height=H, fps=24, end=1).add(
+        PathDraw(
+            VectorPath.rectangle(W + 160, H + 140), 0, 1,
+            position=Vec2(W / 2, H / 2), brush=Brush(Color(245, 60, 55)),
+        )
+    )
+    source = scene.compile_hook()
+    probe = source.replace(
+        b", HOOKED_pos, time);",
+        b", vec2(HOOKED_pos.x < 0.5 ? 0.999 : 1.0, 0.1), time);",
+    )
+    assert probe != source
+    hook = tmp_path / "tile-edge.hook"
+    hook.write_bytes(probe)
+    pixels = _render_frame(hook)
+    assert pixels[0] > 200
+    assert pixels[-3] < 50
+
+
 def test_dry_ink_preserves_the_fill_and_moves_with_the_draw(tmp_path: Path):
     scene = Scene(width=W, height=H, fps=24)
     panel = VectorPath.rectangle(144, 100)
@@ -1042,6 +1065,125 @@ def test_independent_fill_and_outline_wipes_use_separate_times(tmp_path: Path):
     assert before_outline[0] > 50 and before_outline[1] == 0
     assert complete[0] > overlap[0] > before_outline[0]
     assert complete[1] > overlap[1] > 50
+
+
+def test_independent_wipe_sweeps_across_multiple_lyric_units_sequentially(tmp_path: Path):
+    source = LyricSource(
+        "duet",
+        0.2,
+        1.1,
+        "OOO",
+        (
+            LyricUnit(0, 1, (LyricSegment(0.2, 0.5),)),
+            LyricUnit(1, 2, (LyricSegment(0.5, 0.8),)),
+            LyricUnit(2, 3, (LyricSegment(0.8, 1.1),)),
+        ),
+    )
+    selected = LyricSpan(line="duet")
+    track = Track(
+        source=(source,),
+        rows=1,
+        anchor="center",
+        size=96,
+        border=6,
+        tail=0.4,
+        font="DejaVu Sans",
+        color=Color(230, 230, 230),
+        outline_color=Color(55, 55, 55),
+        highlight=WipeHighlight(Color(230, 230, 230)),
+        wipes=(
+            LyricWipe(selected, 0.4, 1.0, Color(255, 20, 20)),
+            LyricWipe(selected, 0.7, 1.3, Color(20, 255, 20), target="outline"),
+        ),
+    )
+    scene = Scene(width=W, height=H, end=1.5, fps=24).add(track)
+    boxes = scene.measure(
+        track,
+        {
+            "first": LyricSpan("duet").slice(0, 1),
+            "last": LyricSpan("duet").slice(2, 3),
+        },
+    )
+    hook = tmp_path / "duet-multi-unit.hook"
+    scene.export(hook)
+    frames = _render_frames(hook, (13, 20, 32))
+
+    def counts(frame: bytes, ink: Rect) -> tuple[int, int]:
+        red = green = 0
+        for y in range(max(0, round(ink.top) - 8), min(H, round(ink.bottom) + 8)):
+            for x in range(max(0, round(ink.left) - 8), min(W, round(ink.right) + 8)):
+                i = (y * W + x) * 3
+                r, g, b = frame[i : i + 3]
+                red += r > 130 and r > g + 50 and r > b + 50
+                green += g > 130 and g > r + 50 and g > b + 50
+        return red, green
+
+    first_box = boxes["first"].body_ink_bounds()
+    last_box = boxes["last"].body_ink_bounds()
+    # Early in the fill wipe: only the first unit is swept, not the last unit.
+    assert counts(frames[13], first_box)[0] > 40
+    assert counts(frames[13], last_box)[0] == 0
+    # Early in the outline wipe: only the first unit has green outline, not the last unit.
+    assert counts(frames[20], first_box)[1] > 40
+    assert counts(frames[20], last_box)[1] == 0
+    # After both sweeps finish, the last unit has both red fill and green outline.
+    end_red, end_green = counts(frames[32], last_box)
+    assert end_red > 80 and end_green > 80
+
+
+@pytest.mark.parametrize(
+    "strength,feather,contour",
+    [
+        pytest.param(1.0, 0, False, id="paired"),
+        pytest.param(0.92, 0, False, id="translucent"),
+        pytest.param(1.0, 6, False, id="feathered-strips"),
+        pytest.param(0.92, 6, False, id="feathered-overlay"),
+        pytest.param(0.92, 0, True, id="contour"),
+    ],
+)
+def test_scanline_preserves_glyph_outline_color(
+    tmp_path: Path, strength: float, feather: float, contour: bool
+):
+    face = Color(80, 80, 80)
+    band = Scanline(Color(255, 255, 0), width=42, softness=4, strength=strength)
+    source = LyricSource(
+        "band",
+        0.2,
+        1.0,
+        "O",
+        (LyricUnit(0, 1, (LyricSegment(0.2, 1.0),)),),
+    )
+    track = Track(
+        source=(source,),
+        rows=1,
+        anchor="center",
+        size=110,
+        border=8,
+        tail=0.2,
+        font="DejaVu Sans",
+        color=face,
+        outline_color=Color(20, 40, 255),
+        highlight=ContourHighlight(face, band)
+        if contour
+        else WipeHighlight(face, feather=feather, scanline=band),
+    )
+    hook = tmp_path / "scanline-outline.hook"
+    Scene(width=W, height=H, end=1.2, fps=24).add(track).export(hook)
+    frames = _render_frames(hook, (3, 14))
+
+    def counts(frame: bytes) -> tuple[int, int]:
+        yellow = blue = 0
+        for r, g, b in zip(frame[::3], frame[1::3], frame[2::3], strict=True):
+            yellow += r > 160 and g > 160 and b < 80
+            blue += b > 150 and b > r + 80 and b > g + 60
+        return yellow, blue
+
+    before_yellow, before_blue = counts(frames[3])
+    mid_yellow, mid_blue = counts(frames[14])
+    assert before_yellow == 0 and before_blue > 400
+    assert mid_yellow > 150
+    # Outline pixels stay intact while the scanline passes across the face.
+    assert mid_blue >= before_blue * 0.95
 
 
 def test_independent_wipes_drive_backing_and_one_scanline_without_retiming_the_pulse(tmp_path: Path):

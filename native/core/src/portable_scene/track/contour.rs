@@ -102,7 +102,7 @@ impl<'a> Grids<'a> {
         draw.clock_start = Some(start);
         draw.paint = Some(ShaderPaint {
             program: GlslProgram {
-                source: "if(coverage>0. && (component==0 || (component==1 && item(data+11)>0.))) contourHighlight(data,local,basis,time/paintBorder,component,ink,alpha);".into(),
+                source: "if(coverage>0. && component==0) contourHighlight(data,local,basis,time/paintBorder,component,ink,alpha);".into(),
                 functions: include_str!("../../../shaders/contour_highlight.glsl").into(),
             },
             parameters: parameters.into(),

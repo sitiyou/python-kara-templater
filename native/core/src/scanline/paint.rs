@@ -57,7 +57,6 @@ pub(crate) struct Paint {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Pen {
-    pub replacement: Option<f64>,
     pub padding: f64,
     inside: bool,
     keep_rims: bool,
@@ -115,7 +114,6 @@ impl Paint {
             }
         }
         Pen {
-            replacement,
             padding: padding + 2.,
             inside,
             keep_rims,

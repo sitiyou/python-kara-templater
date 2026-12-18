@@ -65,29 +65,21 @@ struct GlyphBand {
     axis: [f64; 2],
     rows: [f64; 2],
     overlay: bool,
-    hard_rim: bool,
-    pen: f64,
     pivot_y: f64,
 }
 pub(super) struct Bands {
-    strength: f64,
     color: u32,
-    transformed: bool,
     glyphs: Vec<GlyphBand>,
 }
 impl Bands {
-    pub(super) fn overlay_above_faces(&self) -> bool {
-        self.strength != 1.
+    pub(super) fn paint(&self, slot: usize, draw: &mut Draw) {
+        self.paint_at(slot, draw, draw.first);
     }
 
-    pub(super) fn paint(&self, slot: usize, rim: bool, draw: &mut Draw) {
-        self.paint_at(slot, rim, draw, draw.first);
-    }
-
-    pub(super) fn paint_at(&self, slot: usize, rim: bool, draw: &mut Draw, source_origin: f64) {
+    pub(super) fn paint_at(&self, slot: usize, draw: &mut Draw, source_origin: f64) {
         let shift = draw.clock_start.unwrap_or(draw.first) - source_origin;
         let g = &self.glyphs[slot];
-        if g.overlay && !(rim && g.hard_rim && !self.transformed) {
+        if g.overlay {
             return;
         }
         for keys in &g.keys {
@@ -112,7 +104,6 @@ impl Bands {
         line: &TrackLine,
         body: &super::Role,
         reading: &super::Role,
-        rim: bool,
         palettes: &mut crate::portable_scene::band::ScanlinePalettes,
         draws: &mut Vec<Draw>,
     ) {
@@ -128,7 +119,7 @@ impl Bands {
             let count = crate::scanline::strips::count(width, softness);
             let half = width / 2.;
             if !g.overlay
-                || (rim && (!g.hard_rim || !self.transformed))
+                || !role.base.filled
                 || c.text.trim_matches(crate::ass::whitespace).is_empty()
                 || g.rows[0] >= g.rows[1]
             {
@@ -143,9 +134,7 @@ impl Bands {
                     continue;
                 }
                 let mut brush = role.base;
-                if !rim {
-                    brush.border = g.pen;
-                }
+                brush.border = 0.;
                 brush.blur = 0.;
                 brush.shadow = [0.; 2];
                 if strength != 1. {
@@ -160,7 +149,6 @@ impl Bands {
                     continue;
                 }
                 brush.color = self.color;
-                brush.outline_color = self.color;
                 let mut draw = role.draw(c, line, display, brush);
                 if count > 1 {
                     draw.band = Some(crate::portable_scene::band::Band::scanline(
@@ -337,7 +325,7 @@ pub(super) fn prepare(
     for (c, style, axis) in spatial {
         let sx = style.scale_x / 100.;
         let reading = c.slot >= layout.body.cells.len();
-        let [width, softness, _] = brushes[usize::from(reading)];
+        let [width, _, _] = brushes[usize::from(reading)];
         let (paint, pen) = &pens[usize::from(reading)];
         let (bounds, rows) = axis.ink(c, style).bounds(width, pen.padding, transformed);
         let mut pulses = Vec::new();
@@ -397,15 +385,11 @@ pub(super) fn prepare(
             axis: [axis.slope, axis.slope * axis.pivot_y],
             rows,
             overlay,
-            hard_rim: !independent && softness == 0. && layers[0].rim,
-            pen: pen.replacement.unwrap_or(style.border),
             pivot_y: axis.pivot_y,
         });
     }
     Ok(Bands {
         glyphs,
-        strength,
         color: settings.color,
-        transformed,
     })
 }

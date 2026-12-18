@@ -6,7 +6,7 @@ fn shade(ink: vec4<f32>, ctx: KaraPaintContext, front: f32, inverse_scale: f32,
     let distance = abs(dot(ctx.local, axis) - origin - front);
     let half_width = width * 0.5;
     let room = half_width * inverse_scale - distance;
-    if ctx.component <= 1 && ctx.local.y >= rows.x && ctx.local.y < rows.y && room > 0.0 {
+    if ctx.component == 0 && ctx.local.y >= rows.x && ctx.local.y < rows.y && room > 0.0 {
         let transition = min(softness, half_width) * inverse_scale;
         weight = strength * smoothstep(0.0, max(transition, 0.000001), room);
     }

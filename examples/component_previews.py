@@ -84,11 +84,14 @@ from kara_templater import (
 from kara_templater.particles import ParticleKind
 
 WIDTH, HEIGHT = 640, 240
-GOLD = Color.hex("#ffcf83")
-CYAN = Color.hex("#78dbea")
-PINK = Color.hex("#ed92ba")
-WHITE = Color.hex("#fbf6eb")
-GRADIENT = Gradient(((0, CYAN), (1, PINK)))
+GOLD = Color.hex("#ffd27d")
+CYAN = Color.hex("#67e2f8")
+PINK = Color.hex("#f47fb3")
+WHITE = Color.hex("#f5f7fc")
+INK_EDGE = Color.hex("#151d30")
+GRADIENT = Gradient(
+    ((0, Color.hex("#aef4ff")), (0.55, Color.hex("#5cc8ff")), (1, Color.hex("#d896ff")))
+)
 
 
 def sample_line(
@@ -174,9 +177,13 @@ def sample_track(*lines: LyricSource, font: str = "Noto Sans CJK JP") -> Track:
         size=39,
         font=font,
         color=WHITE,
+        outline_color=INK_EDGE,
+        border=2.2,
+        ruby_border=1.1,
+        spacing=2,
         preview=1.0,
         tail=0.65,
-        highlight=WipeHighlight(color=CYAN),
+        highlight=WipeHighlight(color=CYAN, feather=3),
     )
 
 
@@ -216,19 +223,34 @@ def soft_shadow_comparison() -> Scene:
 def scanline_and_glow(document: Document | None = None) -> Scene:
     if document is None:
         scene = Scene(width=WIDTH, height=HEIGHT, end=4)
-        base = sample_track(
-            sample_line(("夜空", 0.30), ("に", 0.25), ("響く", 0.40), ("光の中", 1.05))
+        base = replace(
+            sample_track(
+                sample_line(("夜空", 0.30), ("に", 0.25), ("響く", 0.40), ("光の中", 1.05))
+            ),
+            size=48,
+            bold=True,
         )
     else:
         scene, base, _ = lettering_sample(document)
-    px = base.size / 39  # The original preview uses a 39 px em.
-    band = Scanline(color=GOLD, width=16 * px, softness=5 * px)
+    px = base.size / 48
+    band = Scanline(
+        color=Color.hex("#fff7d6"), width=15 * px, softness=6 * px, strength=0.92
+    )
     track = replace(
         base,
         color=WHITE,
-        glow=Glow(PINK, border=3 * px, blur=6 * px),
-        after_glow=Glow(CYAN, border=3 * px, blur=6 * px),
-        highlight=WipeHighlight(color=CYAN, feather=8 * px, scanline=band),
+        outline_color=Color.hex("#1a1834"),
+        border=1.9 * px,
+        ruby_border=0.95 * px,
+        spacing=2.2 * px,
+        glow=Glow(Color.hex("#c084fc"), border=3.0 * px, blur=7.5 * px, opacity=0.65),
+        after_glow=Glow(
+            Color.hex("#38e8ff"), border=3.5 * px, blur=8.5 * px, opacity=0.85
+        ),
+        after_gradient=Gradient(
+            ((0, Color.hex("#e0fbff")), (0.55, Color.hex("#6ee7ff")), (1, Color.hex("#38bdf8")))
+        ),
+        highlight=WipeHighlight(color=CYAN, feather=10 * px, scanline=band),
     )
     return scene.add(track)
 
@@ -269,14 +291,27 @@ def gradient_outline(document: Document | None = None) -> Scene:
                 line_id="next",
             ),
         )
-        base = replace(base, preview=0.2, tail=0.1)
+        base = replace(base, size=50, bold=True, preview=0.2, tail=0.1)
     else:
         scene, base, _ = lettering_sample(document)
-    px = base.size / 39
-    return scene.add(replace(
-        base, color=WHITE, highlight=WipeHighlight(color=CYAN),
-        after_gradient=GRADIENT, secondary_outline=SecondaryOutline(2 * px, PINK),
-    ))
+    px = base.size / 50
+    return scene.add(
+        replace(
+            base,
+            color=WHITE,
+            outline_color=Color.hex("#11192e"),
+            border=2.1 * px,
+            ruby_border=1.0 * px,
+            spacing=2.2 * px,
+            highlight=WipeHighlight(color=Color.hex("#5cc8ff"), feather=7 * px),
+            after_gradient=GRADIENT,
+            secondary_outline=SecondaryOutline(1.9 * px, Color.hex("#43547c")),
+            after_secondary_outline=SecondaryOutline(2.1 * px, Color.hex("#9be7ff")),
+            after_glow=Glow(
+                Color.hex("#38bdf8"), border=2.6 * px, blur=7 * px, opacity=0.45
+            ),
+        )
+    )
 
 
 def moving_gradient(text: str = "光る夜空") -> Scene:
@@ -325,9 +360,17 @@ def independent_wipes() -> Scene:
     lead = LyricWipe(word, 1.4, 2.9, GOLD)
     reply = LyricWipe(word, 1.94, 3.15, CYAN, target="outline")
     track = replace(
-        sample_track(line), size=57, preview=0.7, border=3.6, bold=True,
-        outline_color=Color.hex("#334561"),
-        highlight=WipeHighlight(color=GOLD, feather=3),
+        sample_track(line),
+        size=58,
+        preview=0.7,
+        border=3.2,
+        ruby_border=1.5,
+        bold=True,
+        spacing=2,
+        color=WHITE,
+        outline_color=Color.hex("#273552"),
+        after_glow=Glow(Color.hex("#38bdf8"), border=2.4, blur=6.5, opacity=0.42),
+        highlight=WipeHighlight(color=GOLD, feather=5),
         wipes=(lead, reply),
     )
     return Scene(width=WIDTH, height=HEIGHT, end=3.53).add(track)
@@ -1694,7 +1737,7 @@ def word(text: str = "響く") -> TextDraw:
         bold=True,
         size=64,
         position=Vec2(WIDTH / 2, HEIGHT / 2),
-        brush=Brush(color=CYAN),
+        brush=Brush(color=CYAN, border=2.2, outline_color=INK_EDGE),
     )
 
 
@@ -1939,10 +1982,10 @@ fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {{
 def band_study(effect: str) -> Scene:
     scene = Scene(width=WIDTH, height=HEIGHT, start=1.2, end=2.85)
     inks = {
-        "sweep-brighten": "mix(base, vec3<f32>(1.0), 0.55)",
+        "sweep-brighten": "mix(base, vec3<f32>(1.0, 0.98, 0.92), 0.62)",
         "sweep-follow-before": "waiting",
         "sweep-follow-after": "sung",
-        "sweep-gradient": "mix(waiting, sung, clamp((ctx.screen.y-75.0)/90.0,0.0,1.0))",
+        "sweep-gradient": "mix(vec3<f32>(0.55, 0.92, 1.0), vec3<f32>(1.0, 0.80, 0.45), clamp((ctx.screen.y-75.0)/90.0,0.0,1.0))",
     }
     scene.register_material(
         ShaderPaint(
@@ -1950,10 +1993,10 @@ def band_study(effect: str) -> Scene:
             f"""
 fn shade(ink: vec4<f32>, ctx: KaraPaintContext) -> vec4<f32> {{
     let front = 140.0 + 360.0 * clamp((ctx.time-1.0)/2.0, 0.0, 1.0);
-    let waiting = vec3<f32>(0.44,0.35,0.66);
-    let sung = vec3<f32>(0.90,0.55,0.18);
-    let base = mix(sung,waiting,smoothstep(front-0.5,front+0.5,ctx.screen.x));
-    let band = 1.0 - smoothstep(16.0,19.0,abs(ctx.screen.x-front));
+    let waiting = vec3<f32>(0.58,0.68,0.86);
+    let sung = vec3<f32>(0.98,0.78,0.42);
+    let base = mix(sung,waiting,smoothstep(front-2.0,front+2.0,ctx.screen.x));
+    let band = 1.0 - smoothstep(10.0,19.0,abs(ctx.screen.x-front));
     return vec4<f32>(mix(base,{inks[effect]},band),ink.a);
 }}""",
         )
@@ -2474,7 +2517,7 @@ fn shade(c: vec4<f32>, ctx: KaraPaintContext, axis: vec2<f32>, tint: vec3<f32>) 
             bold=True,
         )
     track = base
-    band = Scanline(color=GOLD, width=16, softness=5)
+    band = Scanline(color=Color.hex("#fff5d4"), width=18, softness=7, strength=0.92)
     if effect == "karaoke-rows":
         scene.start, scene.end = 0.5, 2.95
         lines = (
@@ -2586,11 +2629,12 @@ fn shade(c: vec4<f32>, ctx: KaraPaintContext, axis: vec2<f32>, tint: vec3<f32>) 
         return scene.add(
             replace(
                 base,
-                border=3.8 if effect == "duotone" else base.border,
-                outline_color=Color.hex("#334155") if effect == "duotone" else base.outline_color,
-                color=PINK if effect == "karaoke-theme" else WHITE,
+                border=3.4 if effect == "duotone" else base.border,
+                outline_color=Color.hex("#26344d") if effect == "duotone" else base.outline_color,
+                color=Color.hex("#ffd6e8") if effect == "karaoke-theme" else WHITE,
                 highlight=WipeHighlight(
                     color=CYAN,
+                    feather=5,
                     pulse="utopia" if effect == "default-recipe" else None,
                     outline_color=GOLD if effect == "duotone" else None,
                 ),
@@ -2608,8 +2652,10 @@ fn shade(c: vec4<f32>, ctx: KaraPaintContext, axis: vec2<f32>, tint: vec3<f32>) 
         return scene.add(
             replace(
                 base,
+                after_glow=Glow(Color.hex("#38bdf8"), border=2.5, blur=6.5, opacity=0.45),
                 highlight=WipeHighlight(
                     color=CYAN,
+                    feather=6,
                     scanline=band,
                     pulse=cast(Literal["utopia", "zoom"] | None, mode),
                 ),
@@ -2719,21 +2765,26 @@ fn shade(c: vec4<f32>, ctx: KaraPaintContext, axis: vec2<f32>, tint: vec3<f32>) 
     elif effect == "glow":
         track = replace(
             base,
-            glow=Glow(PINK, border=3, blur=6),
-            after_glow=Glow(CYAN, border=3, blur=6),
-            highlight=WipeHighlight(color=CYAN, feather=8, scanline=band),
+            outline_color=Color.hex("#1a1834"),
+            glow=Glow(Color.hex("#c084fc"), border=3.2, blur=7.5, opacity=0.68),
+            after_glow=Glow(Color.hex("#38e8ff"), border=3.5, blur=8.5, opacity=0.85),
+            after_gradient=Gradient(((0, Color.hex("#e0fbff")), (1, Color.hex("#4cc9f0")))),
+            highlight=WipeHighlight(color=CYAN, feather=9, scanline=band),
         )
     elif effect.startswith("decoration-"):
         kind = cast(ParticleKind, effect.removeprefix("decoration-").replace("-", "_"))
         track = replace(base, particles=ParticlePreset(kind, seed=4))
     elif effect in {"highlight-utopia", "highlight-zoom-pulse"}:
         pulse = "zoom" if effect == "highlight-zoom-pulse" else "utopia"
-        track = replace(base, highlight=WipeHighlight(color=GOLD, pulse=pulse))
+        track = replace(base, highlight=WipeHighlight(color=GOLD, feather=5, pulse=pulse))
     elif effect in {"secondary-outline", "lyric-gradient"}:
         track = replace(
             base,
             after_gradient=GRADIENT if effect != "secondary-outline" else None,
-            secondary_outline=SecondaryOutline(2, PINK)
+            secondary_outline=SecondaryOutline(2.2, Color.hex("#4c5d87"))
+            if effect != "lyric-gradient"
+            else None,
+            after_secondary_outline=SecondaryOutline(2.4, PINK)
             if effect != "lyric-gradient"
             else None,
         )
@@ -2741,12 +2792,12 @@ fn shade(c: vec4<f32>, ctx: KaraPaintContext, axis: vec2<f32>, tint: vec3<f32>) 
         scene.end = 2.55  # The last syllable switches colour at its onset.
         track = replace(base, highlight=SwitchHighlight(color=CYAN))
     elif effect.startswith("sweep-"):
-        wipe = WipeHighlight(color=CYAN)
+        wipe = WipeHighlight(color=CYAN, feather=5)
         bands = {
-            "color": replace(band, color=PINK),
-            "width": replace(band, width=32),
-            "softness": replace(band, softness=8),
-            "strength": replace(band, strength=0.45),
+            "color": replace(band, color=PINK, width=20, softness=7),
+            "width": replace(band, width=32, softness=11),
+            "softness": replace(band, width=24, softness=8),
+            "strength": replace(band, width=22, softness=7, strength=0.45),
         }
         name = effect.removeprefix("sweep-")
         if name in bands:
@@ -2755,14 +2806,22 @@ fn shade(c: vec4<f32>, ctx: KaraPaintContext, axis: vec2<f32>, tint: vec3<f32>) 
             wipe = replace(
                 wipe,
                 ruby_color=GOLD,
-                scanline=replace(band, reading_only=True),
+                scanline=replace(band, width=14, softness=5, reading_only=True),
             )
         elif name == "feather":
-            wipe = replace(wipe, feather=18)
+            wipe = replace(wipe, feather=22)
         elif name == "angle":
-            wipe = replace(wipe, angle=28)
+            wipe = replace(
+                wipe,
+                angle=28,
+                scanline=Scanline(color=Color.hex("#fff6d6"), width=10, softness=4, strength=0.88),
+            )
         elif name == "reverse":
-            wipe = replace(wipe, reverse=True)
+            wipe = replace(
+                wipe,
+                reverse=True,
+                scanline=Scanline(color=Color.hex("#fff6d6"), width=10, softness=4, strength=0.88),
+            )
         else:
             raise ValueError(effect)
         track = replace(base, highlight=wipe)

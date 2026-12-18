@@ -13,6 +13,7 @@ import pytest
 
 from examples import component_previews, stipple
 from kara_templater import (
+    Color,
     Document,
     LyricSegment,
     LyricSource,
@@ -32,6 +33,7 @@ from kara_templater import (
 )
 from kara_templater.__main__ import _build_parser, _default_scene
 from tools.build_docs_site import recipe_source, validate_related
+from tools.live_examples import component_source, editable_source, run_script
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "examples"
@@ -310,6 +312,44 @@ def test_stipple_lyric_inputs(builder: Callable[[Document], Scene]):
     ):
         with pytest.raises(ValueError, match="non-empty lyrics"):
             builder(empty)
+
+
+def _edited_highlight(code: str, slug: str, **values: object) -> WipeHighlight:
+    lines = []
+    for line in code.splitlines():
+        key = line.partition(" = ")[0]
+        lines.append(f"{key} = {values[key]!r}" if key in values else line)
+    [track] = run_script("\n".join(lines), slug)._items
+    assert isinstance(track, Track) and isinstance(track.highlight, WipeHighlight)
+    return track.highlight
+
+
+@pytest.mark.parametrize(
+    "slug,key,attribute,value",
+    [
+        ("sweep-width", "demo_width", "width", 48),
+        ("sweep-softness", "demo_softness", "softness", 3),
+        ("sweep-strength", "demo_strength", "strength", 0.7),
+        ("sweep-color", "demo_tone_1", "color", "#123456"),
+    ],
+)
+def test_scanline_control_edits_featured_parameter(slug, key, attribute, value):
+    code, controls = editable_source(component_source(slug), slug)
+    assert controls[0]["key"] == key
+    band = _edited_highlight(code, slug, **{key: value}).scanline
+    assert band is not None
+    expected = Color.hex(value) if attribute == "color" else value
+    assert getattr(band, attribute) == expected
+
+
+def test_stipple_wake_controls_include_palette():
+    slug = "stipple-wake"
+    code, controls = editable_source(component_source(slug), slug)
+    keys = {control["key"] for control in controls}
+    assert {"demo_density", "demo_seed", "demo_tone_1", "demo_tone_2"} <= keys
+    wake = _edited_highlight(code, slug, demo_tone_1="#123456", demo_tone_2="#abcdef").wake
+    assert isinstance(wake, StippleWake)
+    assert wake.colors[:2] == (Color.hex("#123456"), Color.hex("#abcdef"))
 
 
 def test_particle_preview_triggers():

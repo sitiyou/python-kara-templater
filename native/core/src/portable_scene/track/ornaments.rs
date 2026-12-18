@@ -154,7 +154,7 @@ pub(super) fn row(
                     ink.paint(&mut draw);
                 }
                 if let Some(bands) = bands {
-                    bands.paint_at(cell.slot, false, &mut draw, line.schedule.authored[0]);
+                    bands.paint_at(cell.slot, &mut draw, line.schedule.authored[0]);
                 }
                 draws.push(draw);
             }

@@ -144,7 +144,7 @@ npm --prefix site run preview
 
 构建后在有 GPU 的开发机上运行 `npm --prefix site run check:renderers`。测试分别强制指定 WebGPU 和 WebGL 2，各自启动临时 Chromium 进程并传入 `--enable-gpu`。WebGPU 启用 Vulkan，WebGL 2 用 ANGLE 的 OpenGL 后端。指定的后端不可用时直接报错。另用 `node site/check-editor.mjs` 模拟无适配器环境，验证自动回退到 WebGL 2。
 
-文档站默认申请硬件 WebGPU 适配器和设备，在工作线程中将场景着色器转成 WGSL。初始化失败时，控制台会记录使用 WebGL 2 的原因。Linux RDNA 4 环境下的画廊测试曾触发 GPU 队列重置，因此自动模式在该组合上使用 WebGL 2。可通过 `canvas.dataset.renderer` 检查实际后端。查询参数 `renderer=webgpu` 和 `renderer=webgl2` 用于强制指定后端。着色器错误和设备丢失会明确报告，不自动切换后端重试。
+文档站默认申请硬件 WebGPU 适配器和设备，在工作线程中将场景着色器转成 WGSL。初始化失败时，控制台会记录使用 WebGL 2 的原因。可通过 `canvas.dataset.renderer` 检查实际后端。查询参数 `renderer=webgpu` 和 `renderer=webgl2` 用于强制指定后端。着色器错误和设备丢失会明确报告，不自动切换后端重试。
 
 ## 部署到 GitHub Pages
 

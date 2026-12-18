@@ -70,17 +70,17 @@ const groups = order.map((id) => ({
   description: copy.groupDetails[id],
 }));
 const featured = [
-  "sweep-width",
   "stipple-wake",
+  "sweep-front-tint",
   "sweep-gradient",
-  "sweep-ruby",
-  "sweep-color",
   "sweep-angle",
+  "sweep-ruby",
+  "sweep-width",
 ];
 ---
 
 <StarlightPage frontmatter={{title: copy.title, description: copy.description, template: "splash"}}>
-  <div class="catalog library not-content" data-default="sweep-width">
+  <div class="catalog library not-content" data-default="stipple-wake">
     <div class="title">
       <div class="title-copy">
         <p class="catalog-eyebrow">

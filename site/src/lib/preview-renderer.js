@@ -43,10 +43,6 @@ async function selectRenderer() {
   try {
     const adapter = await navigator.gpu?.requestAdapter();
     if (!adapter || adapter.info?.isFallbackAdapter) throw Error("No hardware WebGPU adapter");
-    // Chromium on Linux/RDNA 4 reset the graphics queue under a full gallery.
-    // Leave forced backends explicit so regression tests never pass via fallback.
-    if (requested === "auto" && adapter.info?.architecture === "rdna-4" && /Linux/.test(navigator.userAgent))
-      throw Error("WebGPU preview disabled on Linux RDNA 4 after a GPU timeout");
     if (!document.createElement("canvas").getContext("webgpu")) throw Error("No WebGPU canvas support");
     device = await adapter.requestDevice();
   } catch (error) {

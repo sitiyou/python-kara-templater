@@ -428,6 +428,7 @@ impl Wipe {
                 self.paint_glyph(
                     body,
                     c,
+                    Some(&geometry.cells[i]),
                     line,
                     &passes,
                     rect,
@@ -464,6 +465,7 @@ impl Wipe {
                     self.paint_glyph(
                         reading,
                         c,
+                        None,
                         line,
                         &own,
                         rect,
@@ -497,6 +499,7 @@ impl Wipe {
         &self,
         role: &Role,
         cell: &PlacedCell,
+        body_cell: Option<&Cell>,
         line: &TrackLine,
         passes: &Passes,
         rect: [f64; 4],
@@ -514,6 +517,9 @@ impl Wipe {
             );
         };
         let local_passes = |s| Passes::local(s, geometry, vertical);
+        let local_rect = |s: &local_wipes::Sweep| {
+            geometry.bounds(s.range, (!vertical).then_some(body_cell).flatten())
+        };
         if !matches!(layer, Layer::Face) {
             let sweep = match layer {
                 Layer::Glow => local.fill.as_ref(),
@@ -526,7 +532,7 @@ impl Wipe {
                 cell,
                 line,
                 own.as_ref().unwrap_or(passes),
-                rect,
+                sweep.map_or(rect, local_rect),
                 vertical,
                 bands,
                 None,
@@ -551,7 +557,7 @@ impl Wipe {
                 cell,
                 line,
                 own.as_ref().unwrap_or(passes),
-                rect,
+                sweep.map_or(rect, local_rect),
                 vertical,
                 None,
                 Some(channel),
@@ -622,8 +628,8 @@ impl Wipe {
             let mut draw = role.draw(cell, line, display, brush);
             draw.wipe_waiting = waiting;
             draw.gradient = gradient;
-            if let Some(bands) = bands.filter(|_| role.scanline) {
-                bands.paint(cell.slot, !role.base.filled, &mut draw);
+            if let Some(bands) = bands.filter(|_| role.scanline && role.base.filled) {
+                bands.paint(cell.slot, &mut draw);
             }
             draw
         };
