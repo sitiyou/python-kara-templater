@@ -2,6 +2,8 @@
 
 先选动作的时钟。整行按显示窗口入场，音节在演唱时间换色，装饰还可以使用独立区间。
 
+<!-- live-example id="word-bounce" -->
+
 ## 整行与音节动作
 
 行的进退场用 `TransitionPreset`；要跟随演唱的音节脉冲，用 `WipeHighlight(pulse="zoom", color=...)`。较长的入场应在第一个难唱音节前结束。换行拥挤时请检查实际显示区间。

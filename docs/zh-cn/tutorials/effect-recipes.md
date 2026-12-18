@@ -2,6 +2,8 @@
 
 选择一个想调整的环节，如入场、起音或退场。在短乐句上运行配方，对照第一拍、长音和换句时的画面。
 
+<!-- live-example id="entry-wave-in" -->
+
 ## 组合内置入场、高亮、退场与装饰
 
 ![四种内置入场、高亮与退场组合效果](../../examples/assets/karaoke-builtins.gif)
@@ -99,6 +101,8 @@ for i, ch in enumerate("夜空に響く"):
 scene.export("build/typewriter.hook")
 ```
 
+<!-- live-example id="typewriter" -->
+
 短示例使用等间距日文字符。比例字体或带注音的歌词请使用布局返回的位置。
 
 ## 让各音节从不同边缘切入汇合
@@ -151,6 +155,8 @@ for i, (lo, hi) in enumerate(((-1000, 18), (18, 40), (40, 1000))):
                     motion=Motion((Keyframe(2), Keyframe(3, x=(i-1)*32, y=18, opacity=0)))))
 scene.export("build/shards.hook")
 ```
+
+<!-- live-example id="shards" -->
 
 ## 下一步
 

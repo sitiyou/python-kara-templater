@@ -2,6 +2,8 @@
 
 Style lyrics and shapes with RGB colours, gradients, outlines, glows and custom WGSL shaders. Use this guide to move beyond flat fills and write per-pixel effects.
 
+<!-- live-example id="dry-ink" -->
+
 ## Colours and visual roles
 
 Set a lyric’s waiting fill with `Track.color` and its sung fill on the highlight. Give small readings a separate border when their counters close up. Standalone text and paths use `Brush`. Its opacity runs from zero to one.

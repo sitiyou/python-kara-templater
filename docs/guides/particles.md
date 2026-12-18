@@ -2,6 +2,8 @@
 
 Choose between an ornament triggered by the singer and a separate drawing with its own clock. A fixed seed lets you compare the same flight after seeking.
 
+<!-- live-example id="stipple-wake" -->
+
 ## Choose when particles appear
 
 | Trigger | Setting and visible change | Preview ID |

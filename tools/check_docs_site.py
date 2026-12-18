@@ -2,12 +2,15 @@
 
 import json
 import os
+import re
+from decimal import Decimal
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urljoin, urlsplit
 
 from tools.build_docs_site import BUILD, DOCS, document_path, validate_related
+from tools.live_examples import run_script
 
 BODY_BLOCKS = {"blockquote", "dd", "li", "p", "pre", "td"}
 
@@ -134,6 +137,26 @@ def check_links(dist: Path, prefix: str) -> tuple[int, list[str]]:
 def check_scene(dist: Path, entry: dict[str, Any]) -> None:
     path = dist / entry["scene"]
     manifest = json.loads(path.read_text(encoding="utf-8"))
+    source = (path.parent / manifest["script"]).read_text(encoding="utf-8")
+    if not manifest["controls"]:
+        raise ValueError(f"{entry['id']}: missing controls")
+    for spec in manifest["controls"]:
+        key = spec["key"]
+        assignment = re.compile(rf"^{re.escape(key)} = (.+)$", re.M)
+        values = assignment.findall(source)
+        if len(values) != 1:
+            raise ValueError(f"{entry['id']}: expected one assignment to {key}")
+        if "step" in spec:
+            low, high, step = (Decimal(str(spec[k])) for k in ("min", "max", "step"))
+            default = Decimal(values[0])
+            if not low <= default <= high or (default - low) % step:
+                raise ValueError(f"{entry['id']}: invalid slider default for {key}")
+            probes = [str(low), str(high)]
+        else:
+            probes = ['"#123456"']
+        for value in probes:
+            edited = assignment.sub(f"{key} = {value}", source)
+            run_script(edited, entry["id"]).to_portable()
     runtime = (path.parent / manifest["runtime"]).resolve()
     if not runtime.is_relative_to(dist) or not (runtime / manifest["wasm"]).is_file():
         raise ValueError(f"{entry['id']}: missing static Wasm compiler")

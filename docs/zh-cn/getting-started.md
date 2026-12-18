@@ -2,6 +2,10 @@
 
 安装 kara-templater，从带时间轴的歌词编译第一个卡拉 OK Hook，并叠加到视频中预览或压制。
 
+在文档站上，点击「编辑 Python」就能在浏览器中运行示例。试着修改颜色，暂停后逐帧比较。点击「工作台」可放大编辑区，下载代码或导出 Hook。只粘贴可信代码，修改会自动运行。
+
+<!-- live-example id="gradient-outline-wipe" -->
+
 ## 安装
 
 使用 Python 3.12 或更高版本。对应平台的预编译 Wheel 已包含桌面库和 WebAssembly 文件，直接安装即可：

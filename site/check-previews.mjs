@@ -12,10 +12,13 @@ const dist = resolve(build, "dist");
 const gallery = JSON.parse(readFileSync(resolve(build, "gallery.json"), "utf8"));
 const {cards} = JSON.parse(readFileSync(resolve(build, "components.json"), "utf8"));
 const studies = JSON.parse(readFileSync(resolve(build, "caption-studies.json"), "utf8"));
-const entries = [...gallery, ...Object.values(cards), ...Object.values(studies)
+const tutorials = JSON.parse(readFileSync(resolve(build, "tutorials.json"), "utf8"));
+const entries = [...Object.values(tutorials), ...gallery, ...Object.values(cards), ...Object.values(studies)
   .flatMap(study => [study.combined, study.comparison, ...study.steps, ...study.variants.flat()])];
 const scenes = [...new Set(entries.map(entry => entry.scene))].sort();
 assert.deepEqual(globSync("scenes/*.json", {cwd: dist}).sort(), scenes);
+const index = JSON.parse(readFileSync(resolve(dist, "examples.json"), "utf8"));
+assert.deepEqual([...new Set(Object.values(index).map(item=>item.scene))].sort(),scenes);
 const fontCache = new Map();
 const first = JSON.parse(readFileSync(resolve(dist, scenes[0]), "utf8"));
 const wasmPath = resolve(dist, dirname(scenes[0]), first.runtime, first.wasm);
@@ -23,8 +26,9 @@ const core = await loadCore(gunzipSync(readFileSync(wasmPath)));
 
 try {
   for (const file of scenes) {
-    const {scene, runtime, fonts, wasm} = JSON.parse(readFileSync(resolve(dist, file), "utf8"));
+    const {scene, runtime, fonts, wasm, script} = JSON.parse(readFileSync(resolve(dist, file), "utf8"));
     assert.equal(resolve(dist, dirname(file), runtime, wasm), wasmPath);
+    assert.match(readFileSync(resolve(dist, dirname(file), script), "utf8"), /\bbuild\(\)/, file);
     const faces = fonts.map(font => {
       const path = resolve(dist, dirname(file), runtime, "fonts", font);
       if (!fontCache.has(path)) {

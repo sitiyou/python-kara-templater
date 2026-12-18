@@ -2,6 +2,8 @@
 
 Readings belong to timed segments. Count-ins use a separate marker, so the first sung unit keeps its own start time.
 
+<!-- live-example id="sweep-ruby" -->
+
 ## Position and group ruby readings
 
 ```python

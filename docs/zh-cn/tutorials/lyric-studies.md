@@ -4,6 +4,8 @@
 
 ![八种日语卡拉 OK 动效对比预览](../../examples/assets/lyric-studies.gif)
 
+<!-- live-example id="decoration-twinkle" -->
+
 ## 八项研究对照
 
 | 研究名 | 聚焦的技术点 |

@@ -4,6 +4,8 @@ The historical GIF compares eight karaoke motion patterns on a shared lyric samp
 
 ![Eight Japanese karaoke motion studies](../examples/assets/lyric-studies.gif)
 
+<!-- live-example id="decoration-twinkle" -->
+
 ## Compare the eight studies
 
 | Study | What it isolates |

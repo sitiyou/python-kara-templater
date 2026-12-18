@@ -2,6 +2,8 @@
 
 Send four sparks across a line on a wave. One WGSL function defines the trajectory, and each star starts on its own clock.
 
+<!-- live-example id="wave-sparks" -->
+
 ## Animate a row of sparks
 
 ```python

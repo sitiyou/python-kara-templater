@@ -2,31 +2,34 @@
 import {getUi, type Locale} from "../lib/i18n";
 
 interface Props {
-	scene: string;
-	still: number;
-	hold?: number;
-	width?: number;
-	height?: number;
-	title: string;
-	locale: Locale;
-	animated?: boolean;
+  scene: string;
+  still: number;
+  hold?: number;
+  width?: number;
+  height?: number;
+  title: string;
+  locale: Locale;
+  animated?: boolean;
 }
 
 const {scene, title, locale, still, hold = 0, width, height, animated = true} = Astro.props;
-const {playCard, pauseCard, unavailable, noscript} = getUi(locale).preview;
-const play = playCard.replace("{title}", title);
-const pause = pauseCard.replace("{title}", title);
+const {unavailable, noscript} = getUi(locale).preview;
 ---
 
-<div class="card-preview" data-scene={scene} data-still={still} data-hold={hold} data-width={width} data-height={height}>
-	<span class="card-status" role="status" hidden>{unavailable}</span>
-	<noscript><span class="card-status">{noscript}</span></noscript>
-	{animated && (
-		<>
-			<button class="preview-play card-play" type="button" data-play={play} data-pause={pause} aria-label={play} title={play} hidden>
-				<span class="icon-play" aria-hidden="true">▶</span>
-				<span class="icon-pause" aria-hidden="true">Ⅱ</span>
-			</button>
-		</>
-	)}
+<div
+  class="card-preview"
+  data-animated={animated}
+  aria-label={title}
+  data-scene={scene}
+  data-still={still}
+  data-hold={hold}
+  data-width={width}
+  data-height={height}
+>
+  <span class="card-status" role="status" hidden>
+    {unavailable}
+  </span>
+  <noscript>
+    <span class="card-status">{noscript}</span>
+  </noscript>
 </div>

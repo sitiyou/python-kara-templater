@@ -7,7 +7,7 @@ const bandControls = {
 };
 
 async function loadPreview(gl, base, signal, report, showAdvisory, tunable) {
-  let latest = 0, queued = false, lastFrame = 0;
+  let latest = 0, queued = false, lastFrame = 0, disposed = false;
   const values = {};
   const first = await compileScene(base);
   signal.throwIfAborted();
@@ -27,7 +27,7 @@ async function loadPreview(gl, base, signal, report, showAdvisory, tunable) {
       do {
         version = latest;
         const data = await compileScene(base, values);
-        if (signal.aborted) return;
+        if (signal.aborted || disposed) return;
         if (version === latest) {
           const next = compiledPreview(gl, data.buffer);
           current.dispose();
@@ -39,7 +39,7 @@ async function loadPreview(gl, base, signal, report, showAdvisory, tunable) {
     } catch (error) { report(error); }
     finally { queued = false; }
   }
-  return {...current, parameters, dispose() { current.dispose(); },
+  return {...current, parameters, dispose() { disposed = true; current.dispose(); },
     draw(frame) { lastFrame = frame; current.draw(frame); },
     setParameter(slot, channels) {
       const value = slot.kind === "color" ? channels.reduce((n,c) => n * 256 + Math.round(c * 255), 0) * 256 : channels[0];
@@ -92,8 +92,8 @@ class LivePreview extends HTMLElement {
   async initialize(signal) {
     const status = this.querySelector(".preview-status");
     const canvas = this.querySelector("canvas");
-    const sceneWidth = canvas.width;
-    const sceneHeight = canvas.height;
+    let sceneWidth = canvas.width;
+    let sceneHeight = canvas.height;
     canvas.style.aspectRatio = `${sceneWidth} / ${sceneHeight}`;
     const controls = this.querySelector(".preview-controls");
     const button = this.querySelector(".preview-play");
@@ -116,7 +116,6 @@ class LivePreview extends HTMLElement {
     let animation = 0;
     let elapsed = 0;
     const hold = Number(this.dataset.hold ?? 0);
-    const staticPreview = this.dataset.mode === "static";
 
     function setPlaying(active) {
       const label = active ? pauseText : playText;
@@ -167,7 +166,7 @@ class LivePreview extends HTMLElement {
       this.gl ??= createContext(canvas);
       scene = await loadPreview(this.gl, this.dataset.resources, signal, report, showAdvisory, Boolean(parameters));
       signal.throwIfAborted();
-      const {fps, frames, continuous, duration} = scene;
+      let {fps, frames, continuous, duration} = scene;
 
       function sizeCanvas() {
         const width = Math.max(sceneWidth, Math.round(canvas.getBoundingClientRect().width * previewPixelRatio()));
@@ -187,6 +186,7 @@ class LivePreview extends HTMLElement {
       signal.addEventListener("abort", () => resize.disconnect(), {once: true});
       observePreviewPixelRatio(resizeCanvas, signal);
 
+      const thisPlayer = this;
       function draw(next) {
         frame = next;
         scene.draw(frame);
@@ -194,16 +194,19 @@ class LivePreview extends HTMLElement {
         const pct = continuous ? (frame / fps / duration) * 100
           : frames > 1 ? (frame / (frames - 1)) * 100 : 0;
         seek.style.setProperty("--progress", `${pct.toFixed(2)}%`);
-        const time = (frame / fps).toFixed(2);
+        const absolute = scene.start + frame / fps;
+        const time = absolute.toFixed(2);
+        thisPlayer.onFrame?.(absolute);
         seek.setAttribute("aria-valuetext", `${time}${secondsUnit}`);
-        position.textContent = `${time} / ${duration.toFixed(2)}${secondsUnit}`;
+        position.textContent = `${time} / ${(scene.start + duration).toFixed(2)}${secondsUnit}`;
       }
 
+      let speed = 1;
       function play() {
-        const start = performance.now() - (hold ? elapsed : frame / fps) * 1000;
+        const start = performance.now() - (hold ? elapsed : frame / fps) * 1000 / speed;
         setPlaying(true);
         function tick(now) {
-          elapsed = Math.max(0, (now - start) / 1000);
+          elapsed = Math.max(0, (now - start) * speed / 1000);
           const next = hold ? loopFrame(scene, elapsed, hold, 30)
             : continuous ? (elapsed % duration) * fps : Math.floor(elapsed * fps) % frames;
           if (next !== frame) draw(next);
@@ -213,12 +216,60 @@ class LivePreview extends HTMLElement {
       }
 
       const still = Math.min(frames - 1, Math.round(Number(this.dataset.still ?? 0) * fps));
-      if (staticPreview) {
-        frame = still;
-        sizeCanvas();
-        scene.draw(frame);
-        return;
+      const edit = this.querySelector("[data-edit]");
+      if (edit) {
+        const transport = {
+          step: delta => {pause(); draw(Math.max(0, Math.min(frames - 1, frame + delta)));},
+          speed: value => {
+            speed = value;
+            if (animation) {pause(); play();}
+          },
+          get progress(){return frame/Math.max(1,frames-1);},
+          get time() {return scene.start + frame / fps;},
+          replace: ({buffer, width, height}) => {
+            const next = compiledPreview(this.gl, buffer);
+            const playing = Boolean(animation);
+            const time = transport.time;
+            pause();
+            scene.dispose();
+            scene = next;
+            ({fps, frames, continuous, duration} = next);
+            sceneWidth = width;
+            sceneHeight = height;
+            canvas.style.aspectRatio = width + " / " + height;
+            sizeCanvas();
+            seek.max = String(frames - 1);
+            const target = Math.round((time - scene.start) * fps);
+            draw(Math.min(frames - 1, Math.max(0, target)));
+            elapsed = frame / fps + hold;
+            showAdvisory(null);
+            if (playing) play();
+            return target < 0 || target >= frames;
+          },
+        };
+        edit.disabled = false;
+        edit.addEventListener("click", async () => {
+          if (resetButton && !resetButton.hidden && !confirm(
+            document.documentElement.lang.toLowerCase().startsWith("zh")
+              ? "编辑器将从示例原始代码开始。放弃当前预览调参？"
+              : "The editor starts from the original script. Discard preview adjustments?"
+          )) return;
+          edit.disabled = true;
+          try {
+            const {openEditor} = await import("./editor.js");
+            if (!signal.aborted) await openEditor(this, transport, signal);
+          } catch (error) {
+            edit.disabled = false;
+            showAdvisory(String(error));
+          }
+        }, {signal});
+        if (this.dataset.open === "true") edit.click();
       }
+      const visibility = new IntersectionObserver(([entry]) => {
+        if (!entry.isIntersecting) pause();
+      });
+      visibility.observe(this);
+      signal.addEventListener("abort", () => visibility.disconnect(), {once:true});
       const toggle = () => (animation ? pause() : play());
       button.addEventListener("click", toggle, {signal});
       canvas.addEventListener("click", toggle, {signal});
@@ -367,12 +418,10 @@ class LivePreview extends HTMLElement {
       }
 
       seek.max = String(frames - 1);
-      const autoplay = this.dataset.mode === "autoplay";
-      frame = autoplay ? 0 : still;
+      frame = still;
       sizeCanvas();
       draw(frame);
       controls.hidden = false;
-      if (autoplay && !document.hidden) play();
     } catch (error) {
       report(error);
     }

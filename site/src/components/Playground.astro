@@ -1,0 +1,29 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import LivePreview from "./LivePreview.astro";
+import {url, type Locale} from "../lib/i18n";
+interface Props { locale: Locale }
+const {locale} = Astro.props;
+const zh = locale === "zh-cn";
+---
+<StarlightPage frontmatter={{title:zh ? "模板工作台" : "Playground", template:"splash"}}>
+  <div class="not-content">
+    <p>{zh ? "选择示例，修改 Python 并在浏览器中预览。切换示例前请下载修改后的代码。" :
+      "Edit Python and preview it in your browser. Save your code before switching examples."}</p>
+    <nav class="samples">
+      {[
+        ["lesson-scanline","Scanline","扫描线"], ["highlight-dust","Dust","点彩"],
+        ["song-layout","Two tracks","双声部"], ["contour-highlight","Contour","轮廓"],
+        ["shader-paint","WGSL","WGSL"], ["gradient-outline-wipe","ASS template","ASS 模板"]
+      ].map(([key,en,cn]) => <a href={url("playground/?example="+key, locale)}>{zh ? cn : en}</a>)}
+    </nav>
+    <template id="inline-player"><LivePreview locale={locale} compact /></template>
+    <kara-example data-playground data-example="lesson-scanline"></kara-example>
+  </div>
+</StarlightPage>
+<script>
+  import "../lib/inline.js";
+</script>
+<style>
+  .samples {display:flex;flex-wrap:wrap;gap:1rem;margin-block:1rem;font-size:.88rem}
+</style>

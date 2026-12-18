@@ -9,7 +9,7 @@
 					? window.matchMedia("(prefers-color-scheme: light)").matches
 						? "light"
 						: "dark"
-					: "dark";
+					: /\/(components|gallery)\/$/.test(location.pathname) ? "light" : "dark";
 		document.documentElement.dataset.theme = theme;
 	})();
 </script>

@@ -5,275 +5,221 @@ import catalog from "../../../build/docs-site/components.json";
 import {selectRecipes} from "../lib/gallery";
 import {assetUrl, getUi, type Locale, url} from "../lib/i18n";
 import CardPreview from "./CardPreview.astro";
-import ComponentCategoryIcon from "./ComponentCategoryIcon.astro";
-import ComponentCategoryPicker from "./ComponentCategoryPicker.astro";
 import LivePreview from "./LivePreview.astro";
 import PreviewGrid from "./PreviewGrid.astro";
 
 interface Props {
-	locale: Locale;
+  locale: Locale;
 }
 
 interface Component {
-	id: string;
-	group: string;
-	kind: "primitive" | "preset" | "example";
-	uses?: string[];
-	studies?: Array<keyof typeof studies>;
-	api: string;
-	reference: string;
-	guide?: string;
-	zh_guide?: string;
-	title: string;
-	zh: string;
-	details?: string;
-	zh_details?: string;
-	galleries: string[];
-	aliases?: string[];
-	sampled?: boolean;
-	live: boolean;
-	scene: string;
-	width: number;
-	height: number;
-	still: number;
-	animated: boolean;
-	hold: number;
+  id: string;
+  group: string;
+  kind: "primitive" | "preset" | "example";
+  uses?: string[];
+  studies?: Array<keyof typeof studies>;
+  api: string;
+  reference: string;
+  guide?: string;
+  zh_guide?: string;
+  title: string;
+  zh: string;
+  details?: string;
+  zh_details?: string;
+  galleries: string[];
+  aliases?: string[];
+  sampled?: boolean;
+  scene: string;
+  width: number;
+  height: number;
+  still: number;
+  animated: boolean;
+  hold: number;
 }
 
 const {locale} = Astro.props;
 const ui = getUi(locale);
 const copy = ui.components;
-const trial = locale === "zh-cn" ? "实时试调" : "Try live controls";
-const close = locale === "zh-cn" ? "关闭预览" : "Close preview";
-const liveLabels = locale === "zh-cn" ? {
-	scanline_color: "线条颜色",
-	scanline_strength: "着色强度",
-	scanline_width: "宽度",
-	scanline_softness: "柔边",
-} : {};
 const components: Component[] = Object.values(catalog.cards);
 const zh = locale === "zh-cn";
 const kindTerms = {
-	primitive: "基础能力 primitives",
-	preset: "效果预设 presets",
-	example: "用法示例 examples",
+  primitive: "基础能力 primitives",
+  preset: "效果预设 presets",
+  example: "用法示例 examples",
 };
-const lookup = new Map(components.map(c => [c.id, c]));
-const groups = Object.entries(copy.groups).map(([id, label]) => ({
-	id,
-	label,
-	items: components.filter(component => component.group === id),
-	hint: copy.groupHints[id],
-	description: copy.groupDetails[id],
-})).filter(group => group.items.length);
-const unknownGroup = components.find((entry) => !(entry.group in copy.groups));
-if (unknownGroup) throw new Error(`Unknown component group: ${unknownGroup.group}`);
-
+const lookup = new Map(components.map((c) => [c.id, c]));
+const order = [
+  "highlight",
+  "sweep",
+  "entry",
+  "exit",
+  "post",
+  "particles",
+  "cues",
+  "typography",
+  "paint",
+  "layout",
+  "motion",
+  "geometry",
+];
+const groups = order.map((id) => ({
+  id,
+  label: copy.groups[id],
+  items: components.filter((component) => component.group === id),
+  description: copy.groupDetails[id],
+}));
+const featured = [
+  "sweep-width",
+  "stipple-wake",
+  "sweep-gradient",
+  "sweep-ruby",
+  "sweep-color",
+  "sweep-angle",
+];
 ---
 
 <StarlightPage frontmatter={{title: copy.title, description: copy.description, template: "splash"}}>
-	<div class="gallery-page component-library">
-		<div class="gallery-intro">
-			<p class="gallery-lede">{copy.description}</p>
-			<div class="gallery-more">
-				<a class="inline-action" href={url("gallery/", locale)}>{zh ? "特效画廊" : "Gallery"} ↗</a>
-				<a class="inline-action" href={url("caption-lab/", locale)}>{zh ? "字幕动效实验室" : "Caption lab"} ↗</a>
-				<a class="inline-action" href={assetUrl("component-previews/component_previews.py")} download>{copy.componentSource}</a>
-			</div>
-		</div>
-
-		<PreviewGrid locale={locale}>
-			<nav slot="index" class="component-index" aria-label={copy.navigation}>
-				{groups.map(({id, label, hint, items}) => (
-					<a href={`#${id}`}>
-						<ComponentCategoryIcon category={id} />
-						<span class="component-index-label">
-							<span class="component-index-head">
-								<strong>{label}</strong>
-								<span class="component-index-count">{items.length}</span>
-							</span>
-							<span>{hint}</span>
-						</span>
-					</a>
-				))}
-			</nav>
-			<Fragment slot="navigation">
-				<ComponentCategoryPicker label={copy.navigation} groups={groups} />
-				<label class="component-search" hidden>
-					<span class="sr-only">{copy.search}</span>
-					<input type="search" placeholder={copy.search} />
-				</label>
-			</Fragment>
-			<p class="component-results" role="status" data-matches={copy.matches} data-empty={copy.noMatches}></p>
-			{groups.map(({id, label, description, items}) => (
-				<section class="component-section" aria-labelledby={id}>
-					<div class="component-section-head">
-						<h2 id={id}>{label}</h2>
-						<span class="component-section-count">{items.length}</span>
-					</div>
-					{description && <p class="component-description">{description}</p>}
-					<div class="gallery-grid component-grid">
-						{items.map((item) => {
-							const title = locale === "zh-cn" ? item.zh : item.title;
-							const details = locale === "zh-cn" ? item.zh_details : item.details;
-							const guide = zh ? item.zh_guide : item.guide;
-							const [page, anchor] = item.reference.split("#");
-							const scene = assetUrl(item.scene);
-							const parts = (item.uses ?? []).map(pid=>lookup.get(pid)!);
-							const search = [kindTerms[item.kind], ...parts.flatMap(c=>[c.zh,c.title,c.api]),item.title, item.zh, item.api, item.details, item.zh_details, ...(item.aliases ?? [])].join(" ");
-							const examples = selectRecipes(item.galleries, locale);
-							return (
-								<article class="gallery-card" data-paper={item.id==="ink-develop" ? "light" : undefined} id={item.id} data-search={search}>
-									<div class="component-card-media">
-										<CardPreview scene={scene} title={title} locale={locale} animated={item.animated} still={item.still} hold={item.hold} width={item.width} height={item.height} />
-										{!item.animated && (
-											<div class="component-badges">
-												<span class="component-badge component-badge-static">{copy.badgeStatic}</span>
-											</div>
-										)}
-										<button
-											type="button"
-											class="component-inspect-btn"
-											data-inspect={item.id}
-											data-title={title}
-											data-api={item.api}
-											data-details={details ?? ""}
-											aria-label={`${copy.inspectLabel}: ${title}`}
-											title={copy.inspectLabel}
-										>
-											{copy.inspectLabel}
-										</button>
-									</div>
-									<div class="gallery-caption">
-										<h3>{title}</h3>
-										<a class="component-api" href={url(`reference/${page}/#${anchor}`, locale)} title={copy.reference}>
-											<code>{item.api}</code>
-										</a>
-										{details && <p class="component-detail">{details}</p>}
-										{parts.length>0 && <div class="pieces not-content">
-											{parts.map(c=><a href={`#${c.id}`}>{zh?c.zh:c.title}</a>)}
-										</div>}
-										<div class="component-actions">
-											{guide && <a class="inline-action" href={url(guide, locale)}>{zh ? "查看示例代码" : "View example code"} ↗</a>}
-											{(item.id==="ink-develop" ? ["ink-develop" as const] : item.studies ?? []).map(key=>
-												<a class="inline-action" href={url("caption-lab/#"+key,locale)}>{zh?"例 · "+studies[key].zh:"Study · "+studies[key].title} ↗</a>
-											)}
-											{examples.map((demo) => (
-												<a class="component-example" href={url(`gallery/${demo.id}/`, locale)}>{demo.title}</a>
-											))}
-											{item.live && <button type="button" class="component-trial" data-trial={item.id} data-title={title}>
-												{trial}
-											</button>}
-										</div>
-										{item.sampled && <p class="component-note">{copy.sampled}</p>}
-									</div>
-								</article>
-							);
-						})}
-					</div>
-				</section>
-			))}
-		</PreviewGrid>
-		<dialog class="component-live-dialog" aria-labelledby="component-live-title">
-			<div class="component-live-heading">
-				<h2 id="component-live-title"></h2>
-				<form method="dialog"><button type="submit" aria-label={close} autofocus>×</button></form>
-			</div>
-			<div data-live-player></div>
-		</dialog>
-		<dialog class="component-inspect-dialog" aria-labelledby="component-inspect-title">
-			<div class="component-live-heading">
-				<h2 id="component-inspect-title"></h2>
-				<form method="dialog"><button type="submit" aria-label={copy.closeInspect} autofocus>×</button></form>
-			</div>
-			<div class="component-inspect-stage" data-inspect-stage></div>
-			<div class="component-inspect-meta">
-				<code data-inspect-api></code>
-				<p data-inspect-details></p>
-			</div>
-		</dialog>
-		<template id="component-player"><LivePreview locale={locale} labels={liveLabels} /></template>
-		<template id="component-inspect-player"><LivePreview locale={locale} compact /></template>
-	</div>
+  <div class="catalog library not-content" data-default="sweep-width">
+    <div class="title">
+      <h1>
+        {copy.title}
+        <span class="no">{components.length}</span>
+      </h1>
+      <label class="lookup">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+          <circle cx="8" cy="8" r="6" />
+          <path d="M13 13l5 5" />
+        </svg>
+        <input
+          type="search"
+          aria-label={copy.search}
+          placeholder={zh ? "查找效果、参数或 API" : "Find effects, parameters or APIs"}
+        />
+      </label>
+    </div>
+    <div class="work">
+      <nav class="side" aria-label={copy.navigation}>
+        {groups.map(({id, label, items}) => (
+          <>
+            {id === "highlight" && <h3>{zh ? "歌词演出" : "Lyrics"}</h3>}
+            {id === "typography" && <h3>{zh ? "字形与构图" : "Type & layout"}</h3>}
+            <button data-group={id}>
+              {label}
+              <span class="mono">{String(items.length).padStart(2, "0")}</span>
+            </button>
+          </>
+        ))}
+      </nav>
+      <div class="middle">
+        <div class="row">
+          <h2 data-group-name data-results={zh ? "搜索结果" : "Search results"}></h2>
+          <small role="status" data-total></small>
+        </div>
+        <p hidden data-empty>
+          {copy.noMatches}
+        </p>
+        <PreviewGrid>
+          {groups.map(({id, label, description, items}) => (
+            <section class="component-section" aria-labelledby={id}>
+              <h2 class="sr-only" id={id}>
+                {label}
+              </h2>
+              {items.map((item) => {
+                const title = locale === "zh-cn" ? item.zh : item.title;
+                const details = locale === "zh-cn" ? item.zh_details : item.details;
+                const guide = zh ? item.zh_guide : item.guide;
+                const [page, anchor] = item.reference.split("#");
+                const scene = assetUrl(item.scene);
+                const parts = (item.uses ?? []).map((pid) => lookup.get(pid)!);
+                const search = [
+                  item.id,
+                  kindTerms[item.kind],
+                  ...parts.flatMap((c) => [c.zh, c.title, c.api]),
+                  item.title,
+                  item.zh,
+                  item.api,
+                  item.details,
+                  item.zh_details,
+                  ...(item.aliases ?? []),
+                ].join(" ");
+                const examples = selectRecipes(item.galleries, locale);
+                return (
+                  <article
+                    class="tile"
+                    id={item.id}
+                    data-search={search}
+                    style={`--bg:${item.id === "ink-develop" ? "#eef0f3" : "#191b24"};order:${featured.includes(item.id) ? featured.indexOf(item.id) - featured.length : 0}`}
+                  >
+                    <CardPreview
+                      scene={scene}
+                      title={title}
+                      locale={locale}
+                      animated={item.animated}
+                      still={item.still}
+                      hold={item.hold}
+                      width={item.width}
+                      height={item.height}
+                    />
+                    <button class="label" data-inspect={item.id}>
+                      {title}
+                    </button>
+                    <small class="mono">{item.api}</small>
+                    <div hidden data-info>
+                      <div class="smallhead">
+                        <h2>{title}</h2>
+                        <a class="mono" href={url(`reference/${page}/#${anchor}`, locale)}>
+                          {item.api} ↗
+                        </a>
+                      </div>
+                      <p>{details || description}</p>
+                      <div class="related">
+                        {parts.length > 0 && (
+                          <div class="pieces not-content">
+                            {parts.map((c) => (
+                              <a href={`#${c.id}`}>{zh ? c.zh : c.title}</a>
+                            ))}
+                          </div>
+                        )}
+                        <div class="component-actions">
+                          {guide && (
+                            <a class="inline-action" href={url(guide, locale)}>
+                              {zh ? "查看示例代码" : "View example code"} ↗
+                            </a>
+                          )}
+                          {(item.id === "ink-develop" ? ["ink-develop" as const] : (item.studies ?? [])).map(
+                            (key) => (
+                              <a class="inline-action" href={url("caption-lab/#" + key, locale)}>
+                                {zh ? "例 · " + studies[key].zh : "Study · " + studies[key].title} ↗
+                              </a>
+                            ),
+                          )}
+                          {examples.map((demo) => (
+                            <a class="component-example" href={url(`gallery/${demo.id}/`, locale)}>
+                              {demo.title}
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                      {item.sampled && <p>{copy.sampled}</p>}
+                    </div>
+                  </article>
+                );
+              })}
+            </section>
+          ))}
+        </PreviewGrid>
+      </div>
+      <div class="inspect" data-stage></div>
+    </div>
+    <div class="related">
+      <a href={url("gallery/", locale)}>{ui.gallery.title} ↗</a>
+      <a href={url("caption-lab/", locale)}>{zh ? "字幕动效实验室" : "Caption lab"} ↗</a>
+      <a href={assetUrl("component-previews/component_previews.py")} download>
+        {copy.componentSource} ↓
+      </a>
+    </div>
+    <template>
+      <LivePreview locale={locale} compact />
+    </template>
+  </div>
 </StarlightPage>
-<script>
-	import "../lib/player";
-
-	function mountPlayer(target: Element, templateId: string, button: HTMLButtonElement, inspect: boolean) {
-		const template = document.getElementById(templateId);
-		const id = button.dataset.trial ?? button.dataset.inspect;
-		const card = document.getElementById(id ?? "")?.querySelector<HTMLElement>(".card-preview");
-		if (!(template instanceof HTMLTemplateElement) || !card) return;
-		const contents = template.content.cloneNode(true) as DocumentFragment;
-		const player = contents.querySelector<HTMLElement>("kara-preview");
-		const canvas = player?.querySelector("canvas");
-		if (!player || !canvas || !card.dataset.scene || !card.dataset.still || !card.dataset.hold) return;
-		player.dataset.resources = card.dataset.scene;
-		player.dataset.still = card.dataset.still;
-		if (inspect) {
-			player.dataset.mode = card.querySelector(".card-play") ? "autoplay" : "static";
-			player.dataset.hold = card.dataset.hold;
-		}
-		canvas.width = Number(card.dataset.width);
-		canvas.height = Number(card.dataset.height);
-		canvas.setAttribute("aria-label", button.dataset.title ?? "");
-		target.toggleAttribute("data-paper", !!card.closest("[data-paper]"));
-		target.replaceChildren(contents);
-	}
-
-	function bindComponentDialogs() {
-		const gallery = document.querySelector(".component-library");
-		const liveDialog = gallery?.querySelector<HTMLDialogElement>("dialog.component-live-dialog");
-		const liveTarget = liveDialog?.querySelector("[data-live-player]");
-		const liveHeading = liveDialog?.querySelector("h2");
-		const inspectDialog = gallery?.querySelector<HTMLDialogElement>("dialog.component-inspect-dialog");
-		const inspectStage = inspectDialog?.querySelector("[data-inspect-stage]");
-		const inspectTitle = inspectDialog?.querySelector("#component-inspect-title");
-		const inspectApi = inspectDialog?.querySelector("[data-inspect-api]");
-		const inspectDetails = inspectDialog?.querySelector("[data-inspect-details]");
-		if (!gallery || gallery.dataset.connected) return;
-		gallery.dataset.connected = "true";
-		let opener: HTMLButtonElement | undefined;
-
-		gallery.addEventListener("click", (event) => {
-			if (!(event.target instanceof Element)) return;
-			const trialBtn = event.target.closest<HTMLButtonElement>("button[data-trial]");
-			if (trialBtn && liveDialog && liveTarget && liveHeading) {
-				opener = trialBtn;
-				liveHeading.textContent = trialBtn.dataset.title ?? "";
-				liveDialog.showModal();
-				mountPlayer(liveTarget, "component-player", trialBtn, false);
-				return;
-			}
-			const inspectBtn = event.target.closest<HTMLButtonElement>("button[data-inspect]");
-			if (inspectBtn && inspectDialog && inspectStage && inspectTitle && inspectApi && inspectDetails) {
-				opener = inspectBtn;
-				inspectTitle.textContent = inspectBtn.dataset.title ?? "";
-				inspectApi.textContent = inspectBtn.dataset.api ?? "";
-				const desc = inspectBtn.dataset.details ?? "";
-				inspectDetails.textContent = desc;
-				inspectDetails.toggleAttribute("hidden", !desc);
-				inspectDialog.showModal();
-				mountPlayer(inspectStage, "component-inspect-player", inspectBtn, true);
-			}
-		});
-
-		liveDialog?.addEventListener("close", () => {
-			liveTarget?.replaceChildren();
-			opener?.focus();
-		});
-		inspectDialog?.addEventListener("close", () => {
-			inspectStage?.replaceChildren();
-			opener?.focus();
-		});
-	}
-	bindComponentDialogs();
-	document.addEventListener("astro:page-load", bindComponentDialogs);
-</script>
-
-<style>
-  .pieces{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem}
-  .pieces a{color:var(--sl-color-gray-2);text-decoration:none}
-  .pieces a{border:1px solid var(--sl-color-hairline);padding:.16rem .45rem;border-radius:.45rem;font-size:.78rem}
-  .pieces a:hover{color:var(--kara-gold)}
-</style>

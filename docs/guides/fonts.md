@@ -4,6 +4,8 @@ Pick readable typefaces for main vocals, harmonies, and ruby, adjust proportiona
 
 Font size sets the em in canvas pixels. At size 50, a 1000-unit em scales by 0.05 pixels per font unit. Each fallback face uses its own units per em. The font’s ascender and descender set the baseline and row height, and the outlines determine the visible ink.
 
+<!-- live-example id="type-family" -->
+
 ## Choose a typeface for lyrics
 
 Lead and harmony tracks start at 72 script px for body text and 36 for ruby. When you change `Track.size`, ruby follows at half that size unless you set `ruby_size`.

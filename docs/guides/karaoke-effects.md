@@ -2,6 +2,8 @@
 
 Choose the waiting paint, sung paint, motion and ornaments independently. Compare changes on the same short pickup and held note.
 
+<!-- live-example id="contour-highlight" -->
+
 ## Start with a karaoke wipe
 
 ```python

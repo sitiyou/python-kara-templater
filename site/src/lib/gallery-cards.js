@@ -1,94 +1,11 @@
 import {compileScene} from "./preview-compiler";
-import {compiledPreview, createContext, loopFrame, observePreviewPixelRatio, previewPixelRatio} from "./preview-renderer";
-
-function setupComponentNavigation(grid, signal, onFilter) {
-  const nav = grid.querySelector(".component-index");
-  if (!nav) return;
-
-  const toolbar = grid.querySelector(".gallery-toolbar");
-  const picker = grid.querySelector("kara-dropdown");
-  const pickerMenu = picker.querySelector(".site-dropdown-menu");
-  const searchLabel = grid.querySelector(".component-search");
-  const search = searchLabel.querySelector("input");
-  const status = grid.querySelector(".component-results");
-  const motion = toolbar.querySelector("[data-motion]");
-  const links = nav.querySelectorAll("a");
-  const groups = [...grid.querySelectorAll(".component-section")].map((section) => {
-    const id = section.getAttribute("aria-labelledby");
-    const category = document.getElementById(id).textContent;
-    const cards = [...section.querySelectorAll(".gallery-card")].map((card) => ({
-      card,
-      terms: `${category} ${card.id} ${card.dataset.search}`.toLowerCase(),
-      animated: Boolean(card.querySelector(".card-play")),
-    }));
-    return {id, section, cards};
-  });
-
-  function update(scroll = false) {
-    const target = document.getElementById(location.hash.slice(1));
-    const match = target?.closest(".component-section");
-    const selected = match ?? groups[0].section;
-    const category = selected.getAttribute("aria-labelledby");
-    const query = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const searching = query.length > 0;
-    let count = 0;
-    let canPlay = false;
-    for (const {section, cards} of groups) {
-      const inCategory = section === selected;
-      let matches = 0;
-      for (const {card, terms, animated} of cards) {
-        const visible = searching ? query.every((term) => terms.includes(term)) : inCategory;
-        card.hidden = !visible;
-        matches += Number(visible);
-        canPlay ||= visible && animated;
-      }
-      section.hidden = matches === 0;
-      section.querySelector(".component-section-count").textContent = matches;
-      count += matches;
-    }
-    for (const link of links) {
-      if (!searching && link.hash === `#${category}`) link.setAttribute("aria-current", "location");
-      else link.removeAttribute("aria-current");
-    }
-    picker.dataset.value = category;
-    status.textContent = !searching ? "" :
-      count ? status.dataset.matches.replace("{count}", count) : status.dataset.empty;
-    motion.hidden = !canPlay;
-    onFilter();
-    if (scroll && match) target.scrollIntoView();
-  }
-
-  searchLabel.hidden = false;
-  picker.hidden = false;
-  function measureToolbar() {
-    grid.style.setProperty("--component-toolbar-height", `${toolbar.offsetHeight}px`);
-  }
-  measureToolbar();
-  const resize = new ResizeObserver(measureToolbar);
-  resize.observe(toolbar);
-  signal.addEventListener("abort", () => resize.disconnect(), {once: true});
-  search.addEventListener("input", () => update(), {signal});
-  grid.addEventListener("click", (event) => {
-    if (event.target.closest(".component-index a, .pieces a") && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
-      search.value = "";
-      update();
-    }
-  }, {signal});
-  pickerMenu.addEventListener("click", (event) => {
-    const link = event.target.closest("a");
-    if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    search.value = "";
-    if (location.hash === link.hash) update(true);
-    else location.hash = link.hash;
-  }, {signal});
-  window.addEventListener("hashchange", () => {
-    picker.close?.();
-    search.value = "";
-    update(true);
-  }, {signal});
-  update(true);
-}
+import {
+  compiledPreview,
+  createContext,
+  loopFrame,
+  observePreviewPixelRatio,
+  previewPixelRatio,
+} from "./preview-renderer";
 
 const maxLoading = 2;
 
@@ -96,14 +13,15 @@ class GalleryCards extends HTMLElement {
   connectedCallback() {
     this.lifecycle = new AbortController();
     const {signal} = this.lifecycle;
-    const motion = this.querySelector("[data-motion]");
+
     const preference = matchMedia("(prefers-reduced-motion: reduce)");
     const previews = new Map();
     const playing = new Set();
     const shown = new Set();
     const grid = this;
     const surface = this.querySelector(".gallery-surface");
-    let autoplay = !preference.matches;
+
+    let covered = false;
     let animation = 0;
     let loading = 0;
     let gl;
@@ -114,15 +32,6 @@ class GalleryCards extends HTMLElement {
     let lastTick = 0;
     let slowFrames = 0;
     let fastFrames = 0;
-
-    function updateButton(preview, active) {
-      const {button} = preview;
-      if (!button) return;
-      const label = active ? button.dataset.pause : button.dataset.play;
-      button.setAttribute("aria-label", label);
-      button.setAttribute("aria-pressed", String(active));
-      button.title = label;
-    }
 
     function requestTick() {
       if (gl && !signal.aborted && !animation && !document.hidden) animation = requestAnimationFrame(tick);
@@ -157,12 +66,20 @@ class GalleryCards extends HTMLElement {
         const right = Math.round(rect.right - left);
         const bottom = Math.round(rect.top - top + preview.element.clientHeight);
         const radius = preview.radius;
-        const px = Math.round(x * scale);
-        const py = Math.round(bottom * scale);
-        preview.viewport = [px, pixelHeight - py,
-          Math.round(right * scale) - px, py - Math.round(y * scale)];
-        clipping.push(`M ${x} ${bottom} V ${y + radius} Q ${x} ${y} ${x + radius} ${y} `
-          + `H ${right - radius} Q ${right} ${y} ${right} ${y + radius} V ${bottom} Z`);
+        const {width: sceneWidth, height: sceneHeight} = preview.element.dataset;
+        const fit = Math.min(rect.width / sceneWidth, rect.height / sceneHeight) * scale;
+        const w = Math.round(sceneWidth * fit),
+          h = Math.round(sceneHeight * fit);
+        preview.viewport = [
+          Math.round(((x + right) * scale - w) / 2),
+          pixelHeight - Math.round(((y + bottom) * scale + h) / 2),
+          w,
+          h,
+        ];
+        clipping.push(
+          `M ${x} ${bottom} V ${y + radius} Q ${x} ${y} ${x + radius} ${y} ` +
+            `H ${right - radius} Q ${right} ${y} ${right} ${y + radius} V ${bottom} Z`,
+        );
       }
       surface.style.clipPath = clipping.length ? `path("${clipping.join(" ")}")` : "";
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -193,7 +110,8 @@ class GalleryCards extends HTMLElement {
       for (const preview of shown) {
         if (playing.has(preview)) preview.elapsed = Math.max(0, (now - preview.started) / 1000);
         const {scene} = preview;
-        const frame = preview.startedOnce ? loopFrame(scene, preview.elapsed, preview.hold, 30)
+        const frame = preview.startedOnce
+          ? loopFrame(scene, preview.elapsed, preview.hold, 30)
           : Math.min(scene.frames - 1, Math.round(preview.still * scene.fps));
         if (dirty || frame !== preview.frame) {
           scene.draw(frame, ...preview.viewport);
@@ -213,7 +131,6 @@ class GalleryCards extends HTMLElement {
       } else {
         playing.delete(preview);
       }
-      updateButton(preview, active);
     }
 
     function release(preview) {
@@ -231,13 +148,19 @@ class GalleryCards extends HTMLElement {
     }
 
     function wantsPlayback(preview) {
-      return preview.button && !document.hidden && !preview.failed
-        && (preview.intent ?? autoplay) && (preview.visible || preview.manual)
-        && !preview.element.closest("[hidden]");
+      return (
+        preview.animated &&
+        !covered &&
+        !document.hidden &&
+        !preview.failed &&
+        preview.intent &&
+        preview.visible &&
+        !preview.element.closest("[hidden]")
+      );
     }
 
     function sync(preview) {
-      if (!inView(preview) && !preview.manual) release(preview);
+      if (!inView(preview)) release(preview);
       if (!preview.scene) return;
       const active = Boolean(wantsPlayback(preview));
       if (active) preview.startedOnce = true;
@@ -247,7 +170,6 @@ class GalleryCards extends HTMLElement {
     function showAvailability(preview) {
       const unavailable = preview.failed || contextLost;
       preview.status.hidden = !unavailable;
-      if (preview.button) preview.button.hidden = Boolean(unavailable);
     }
 
     function report(preview, error) {
@@ -257,31 +179,38 @@ class GalleryCards extends HTMLElement {
       console.warn(error);
     }
 
-    surface.addEventListener("webglcontextlost", event => {
-      event.preventDefault();
-      contextLost = true;
-      gl = null;
-      for (const preview of previews.values()) {
-        release(preview);
-        showAvailability(preview);
-      }
-      console.warn("Card preview WebGL context lost.");
-    }, {signal});
-    surface.addEventListener("webglcontextrestored", () => {
-      contextLost = false;
-      for (const preview of previews.values()) showAvailability(preview);
-      pump();
-    }, {signal});
+    surface.addEventListener(
+      "webglcontextlost",
+      (event) => {
+        event.preventDefault();
+        contextLost = true;
+        gl = null;
+        for (const preview of previews.values()) {
+          release(preview);
+          showAvailability(preview);
+        }
+        console.warn("Card preview WebGL context lost.");
+      },
+      {signal},
+    );
+    surface.addEventListener(
+      "webglcontextrestored",
+      () => {
+        contextLost = false;
+        for (const preview of previews.values()) showAvailability(preview);
+        pump();
+      },
+      {signal},
+    );
 
     async function load(preview) {
       preview.loading = true;
       loading++;
       try {
         const {buffer} = await compileScene(preview.element.dataset.scene);
-        if (signal.aborted || !gl || gl.isContextLost() || document.hidden
-            || (!inView(preview) && !preview.manual)) return;
+        if (signal.aborted || !gl || gl.isContextLost() || document.hidden || !inView(preview)) return;
         preview.scene = compiledPreview(gl, buffer);
-        preview.radius = Math.max(0, parseFloat(getComputedStyle(preview.element.closest(".gallery-card")).borderTopLeftRadius) - 1);
+        preview.radius = Math.max(0, parseFloat(getComputedStyle(preview.element).borderTopLeftRadius) - 1);
         shown.add(preview);
         invalidate();
         sync(preview);
@@ -295,9 +224,10 @@ class GalleryCards extends HTMLElement {
     }
 
     function pump() {
-      if (signal.aborted || contextLost || document.hidden || loading >= maxLoading) return;
-      const ready = [...previews.values()].filter(preview =>
-        !preview.scene && !preview.loading && !preview.failed && (inView(preview) || preview.manual));
+      if (covered || signal.aborted || contextLost || document.hidden || loading >= maxLoading) return;
+      const ready = [...previews.values()].filter(
+        (preview) => !preview.scene && !preview.loading && !preview.failed && inView(preview),
+      );
       if (!ready.length) return;
       try {
         gl ??= createContext(surface, true);
@@ -319,28 +249,28 @@ class GalleryCards extends HTMLElement {
       pump();
     }
 
-    function setAutoplay(active) {
-      autoplay = active;
-      motion.textContent = active ? motion.dataset.pause : motion.dataset.play;
-      for (const preview of previews.values()) {
-        preview.intent = undefined;
-        preview.manual = false;
-      }
-      update();
-    }
-
-    motion.hidden = false;
-    motion.addEventListener("click", () => setAutoplay(!autoplay), {signal});
-    preference.addEventListener("change", () => setAutoplay(!preference.matches), {signal});
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
-        cancelAnimationFrame(animation);
-        animation = 0;
-        lastTick = 0;
-      }
-      update();
-      if (shown.size) invalidate();
-    }, {signal});
+    this.addEventListener(
+      "catalog-change",
+      () => {
+        covered = !!this.closest(".catalog").querySelector(".expanded");
+        update();
+        invalidate();
+      },
+      {signal},
+    );
+    document.addEventListener(
+      "visibilitychange",
+      () => {
+        if (document.hidden) {
+          cancelAnimationFrame(animation);
+          animation = 0;
+          lastTick = 0;
+        }
+        update();
+        if (shown.size) invalidate();
+      },
+      {signal},
+    );
     window.addEventListener("scroll", invalidate, {signal, passive: true});
     window.addEventListener("resize", invalidate, {signal});
     const resize = new ResizeObserver(invalidate);
@@ -353,50 +283,61 @@ class GalleryCards extends HTMLElement {
       invalidate();
     }, signal);
 
-    const observer = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        const preview = previews.get(entry.target);
-        preview.intersecting = entry.isIntersecting;
-        preview.visible = entry.isIntersecting && entry.intersectionRatio >= 0.4;
-        preview.manual = false;
-        sync(preview);
-      }
-      pump();
-    }, {threshold: [0, 0.4]});
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const preview = previews.get(entry.target);
+          preview.intersecting = entry.isIntersecting;
+          preview.visible = entry.isIntersecting && entry.intersectionRatio >= 0.4;
+
+          sync(preview);
+        }
+        pump();
+      },
+      {threshold: [0, 0.4]},
+    );
 
     for (const element of this.querySelectorAll(".card-preview")) {
-      const button = element.querySelector(".card-play");
-      const preview = {element, button,
-        status: element.querySelector(".card-status"), hold: Number(element.dataset.hold),
-        still: Number(element.dataset.still), elapsed: 0};
+      const animated = element.dataset.animated === "true";
+      const preview = {
+        element,
+        animated,
+        status: element.querySelector(".card-status"),
+        hold: Number(element.dataset.hold),
+        still: Number(element.dataset.still),
+        elapsed: 0,
+      };
       previews.set(element, preview);
-      if (button) {
-        updateButton(preview, false);
-        button.hidden = false;
-        button.addEventListener("click", () => {
-          preview.intent = !(playing.has(preview) || (preview.loading && wantsPlayback(preview)));
-          preview.manual = preview.intent;
+      if (animated) {
+        const tile = element.closest(".tile");
+        const hover = (event) => {
+          preview.intent =
+            event.type === "pointerenter" && event.pointerType === "mouse" && !preference.matches;
+          if (!preview.intent) {
+            preview.startedOnce = false;
+            preview.elapsed = 0;
+            invalidate();
+          }
           sync(preview);
           pump();
-        }, {signal});
+        };
+        tile.addEventListener("pointerenter", hover, {signal});
+        tile.addEventListener("pointerleave", hover, {signal});
       }
       observer.observe(element);
     }
-    setupComponentNavigation(this, signal, () => {
-      for (const preview of previews.values()) {
-        if (preview.element.closest("[hidden]")) preview.manual = false;
-      }
-      update();
-    });
-    setAutoplay(autoplay);
 
-    signal.addEventListener("abort", () => {
-      observer.disconnect();
-      resize.disconnect();
-      cancelAnimationFrame(animation);
-      for (const preview of previews.values()) release(preview);
-      surface.width = surface.height = 1;
-    }, {once: true});
+    signal.addEventListener(
+      "abort",
+      () => {
+        observer.disconnect();
+        resize.disconnect();
+        cancelAnimationFrame(animation);
+        for (const preview of previews.values()) release(preview);
+        surface.width = surface.height = 1;
+      },
+      {once: true},
+    );
   }
 
   disconnectedCallback() {

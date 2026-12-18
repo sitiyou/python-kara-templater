@@ -2,6 +2,10 @@
 
 先建立唱后颜色，再叠加移动光带、脉冲和注音。在长音上分别观察每一层，最后组合。
 
+点击「编辑 Python」，在 2.35 秒拖动扫描线宽度。左侧显示你的修改，右侧用同一个时钟播放点彩版本。
+
+<!-- live-example id="lesson-scanline" compare="highlight-dust" -->
+
 ## 将动画绑定到走字前沿
 
 ```python
@@ -18,9 +22,13 @@ song = Document.from_lyrics([line], width=640, height=360)
 ```python
 from kara_templater import Color, Scanline, Scene, Track, TransitionPreset, WipeHighlight, em
 
-highlight = WipeHighlight(color=Color.hex("#68d8ff"), ruby_color=Color.hex("#ffe09a"),
+sung_color = "#68d8ff"
+reading_color = "#ffe09a"
+band_width = 0.12
+band_softness = 0.05
+highlight = WipeHighlight(color=Color.hex(sung_color), ruby_color=Color.hex(reading_color),
                           pulse="utopia",
-                          scanline=Scanline(width=em(0.12), softness=em(0.05)))
+                          scanline=Scanline(width=em(band_width), softness=em(band_softness)))
 lead = Track(source=song, font="Noto Sans CJK JP", highlight=highlight,
              transitions=TransitionPreset(enter="fade", exit="fade"))
 scene = Scene(width=song.width, height=song.height).add(lead)

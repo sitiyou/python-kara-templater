@@ -91,6 +91,9 @@ const ui = getUi(locale);
 			<div class="preview-fields"></div>
 		</div>
 	)}
+{id !== "hero-stage-preview" && <div class="edit-tools not-content">
+    <button type="button" disabled data-edit>{locale === "zh-cn" ? "编辑 Python" : "Edit Python"}</button>
+  </div>}
 </kara-preview>
 <script>
 	import "../lib/player.js";

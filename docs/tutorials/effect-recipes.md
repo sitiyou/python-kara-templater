@@ -2,6 +2,8 @@
 
 Choose an entrance, note accent or exit to adjust. Run the recipe on a short phrase and compare the first beat, the held note and the handoff.
 
+<!-- live-example id="entry-wave-in" -->
+
 ## Combine built-in entry, highlight, exit, and ornaments
 
 ![Four combinations of lyric entrances, timing highlights, and exits](../examples/assets/karaoke-builtins.gif)
@@ -99,6 +101,8 @@ for i, ch in enumerate("夜空に響く"):
 scene.export("build/typewriter.hook")
 ```
 
+<!-- live-example id="typewriter" -->
+
 The short example uses equally spaced Japanese characters. For proportional type or readings, use the positions reported by the lyric layout.
 
 ## Bring syllables in from different edges
@@ -151,6 +155,8 @@ for i, (lo, hi) in enumerate(((-1000, 18), (18, 40), (40, 1000))):
                     motion=Motion((Keyframe(2), Keyframe(3, x=(i-1)*32, y=18, opacity=0)))))
 scene.export("build/shards.hook")
 ```
+
+<!-- live-example id="shards" -->
 
 ## Next steps
 

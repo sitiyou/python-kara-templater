@@ -2,6 +2,8 @@
 
 Use one track for each voice you want to place or style independently. Set the canvas to the script resolution before measuring any line.
 
+<!-- live-example id="karaoke-rows" -->
+
 ## Build a scene with Track
 
 A track turns selected lines into a stream with its own font, cues and effects. The same source can be placed twice. With no region specified, a document track uses the source document’s dimensions. Keep the ASS script dimensions when creating the scene so placement and measurements use the original coordinate system.

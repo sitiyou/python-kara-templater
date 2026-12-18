@@ -2,6 +2,8 @@
 
 分别选择唱前与唱后样式、进退场动作和节奏装饰。在同一起唱短音和长音上比较每次调整。
 
+<!-- live-example id="contour-highlight" -->
+
 ## 从走字扫色开始
 
 ```python

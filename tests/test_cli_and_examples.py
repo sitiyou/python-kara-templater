@@ -1,6 +1,5 @@
 """Behavioral tests for the Hook-only CLI and all runnable examples."""
 
-import inspect
 import runpy
 import shutil
 import subprocess
@@ -331,9 +330,7 @@ with (ROOT / "docs/examples/gallery.toml").open("rb") as gallery_file:
 
 @pytest.mark.parametrize("slug", [demo["id"] for demo in GALLERY])
 def test_downloaded_gallery_template(slug: str):
-    factory = component_previews.GALLERY[slug]
-    as_template = "document" in inspect.signature(factory).parameters
-    code = recipe_source(slug, as_template=as_template)
+    code = recipe_source(slug)
     namespace: dict[str, Any] = {"__name__": "download"}
     exec(compile(code, f"{slug}.py", "exec"), namespace)
     build = namespace["build"]

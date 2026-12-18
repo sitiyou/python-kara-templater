@@ -100,6 +100,7 @@ npm --prefix site ci
 npm --prefix site run build
 uv run --no-sync python -m tools.check_docs_site
 node site/check-previews.mjs
+node site/check-editor.mjs
 npm --prefix site run preview
 ```
 
@@ -125,9 +126,17 @@ Add one bilingual record to [components.toml](../../docs/examples/components.tom
 
 Set `kind` to `primitive`, `preset` or `example`. Only list primitive IDs in `uses`. Register lab studies separately in `docs/examples/caption-studies.toml` and `CAPTION_STUDIES`. Keep complete recipes in the gallery.
 
-Set `static = true` for a still card and `live = true` for a card with interactive controls. Without `still`, static cards use the first frame and animated cards use the midpoint. Use `aliases` for common search terms missing from both translations.
+Set `static = true` for a still card. Every component and recipe needs at least one editable parameter. The builder tests candidate literals against the portable scene and exposes the active ones as named Python assignments. Extend `editable_source` in `tools/live_examples.py` and the labels in `site/src/lib/editor.js` for new parameter kinds. Assign new recipes to a filter in `GalleryIndexPage.astro`. Without `still`, static cards use the first frame and animated cards use the midpoint. Use `aliases` for common search terms missing from both translations.
 
 After editing either catalogue, run `python -m tools.generate_coverage` to regenerate both tables with the current gallery links. Verify them with `python -m tools.check_docs`.
+
+## Embed an editable Python example
+
+Add `<!-- live-example id="stipple-wake" -->` on its own line at the same point in each language. Keep ordinary code or a script link for repository readers. An optional `compare="highlight-dust"` names a second example on the same clock. The site loads a default scene near the viewport and requests CodeMirror and Pyodide on first edit.
+
+Use catalogue IDs for components and gallery scripts. For a standalone tutorial, register its Python fences in order in `lessons` in `tools/live_examples.py`. Check both translations and the scene window. Map historical captures to related editable experiments in `MEDIA_EXAMPLES`. Keep the original media for comparison. Review `build/docs-site/live-coverage.json` after building.
+
+The editor check requires Chromium. Set `CHROMIUM` to its executable path if needed. Run `LOCAL_FONTS=1 xvfb-run -a node site/check-editor.mjs` to exercise local fonts too. The temporary browser context grants access only to the loopback test origin and discards the permission on close.
 
 ## Deploy to GitHub Pages
 

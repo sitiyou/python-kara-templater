@@ -1,6 +1,6 @@
 //! Per-instance browser font registry. Files enter only through explicit registration.
 use rustybuzz::ttf_parser::{fonts_in_collection, name_id, Face};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, slice, sync::Arc};
 
 pub(crate) type FaceBytes = Vec<(Arc<[u8]>, u32)>;
@@ -16,6 +16,15 @@ struct Info {
     italic: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Alias {
+    family: String,
+    bold: bool,
+    italic: bool,
+    post_script_name: String,
+}
+
 struct File {
     data: Arc<[u8]>,
     faces: Vec<Info>,
@@ -23,6 +32,7 @@ struct File {
 
 thread_local! {
     static FALLBACKS: RefCell<FaceBytes> = const { RefCell::new(Vec::new()) };
+    static ALIASES: RefCell<Vec<Alias>> = const { RefCell::new(Vec::new()) };
     static FILES: RefCell<Vec<File>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -86,7 +96,64 @@ pub unsafe extern "C" fn kara_register_font(
 #[unsafe(no_mangle)]
 pub extern "C" fn kara_clear_fonts() {
     FALLBACKS.with_borrow_mut(Vec::clear);
+    ALIASES.with_borrow_mut(Vec::clear);
     FILES.with_borrow_mut(Vec::clear);
+}
+
+/// # Safety
+/// Input spans len JSON bytes. out points to a writable length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kara_set_font_aliases(
+    input: *const u8,
+    len: usize,
+    out: *mut usize,
+) -> *mut u8 {
+    let bytes = unsafe { slice::from_raw_parts(input, len) };
+    let result = (|| {
+        let aliases: Vec<Alias> = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        for (i, alias) in aliases.iter().enumerate() {
+            if alias.family.is_empty()
+                || aliases[..i].iter().any(|other| {
+                    other.family.eq_ignore_ascii_case(&alias.family)
+                        && other.bold == alias.bold
+                        && other.italic == alias.italic
+                })
+            {
+                return Err(format!("empty or duplicate font alias: {}", alias.family));
+            }
+            let count = FILES.with_borrow(|files| {
+                files
+                    .iter()
+                    .flat_map(|file| &file.faces)
+                    .filter(|face| {
+                        face.post_script_name.as_deref() == Some(&alias.post_script_name)
+                    })
+                    .count()
+            });
+            if count != 1 {
+                return Err(format!(
+                    "expected one registered PostScript name: {}",
+                    alias.post_script_name
+                ));
+            }
+        }
+        ALIASES.set(aliases);
+        Ok(())
+    })();
+    crate::ass::response(result, unsafe { &mut *out })
+}
+
+fn alias_for(family: &str, bold: bool, italic: bool) -> Option<String> {
+    ALIASES.with_borrow(|aliases| {
+        aliases
+            .iter()
+            .find(|alias| {
+                alias.family.eq_ignore_ascii_case(family)
+                    && alias.bold == bold
+                    && alias.italic == italic
+            })
+            .map(|alias| alias.post_script_name.clone())
+    })
 }
 
 /// # Safety
@@ -122,14 +189,19 @@ pub(crate) fn resolve_face_bytes(
 }
 
 fn primary(family: &str, bold: bool, italic: bool) -> Result<(Arc<[u8]>, u32), String> {
+    let alias = alias_for(family, bold, italic);
     FILES.with_borrow(|files| {
         let mut matches = Vec::new();
         for file in files {
             for face in &file.faces {
                 let named = face.families.iter().any(|f| f.eq_ignore_ascii_case(family));
-                if (named && face.italic == italic && (face.weight >= 600) == bold)
-                    || face.post_script_name.as_deref() == Some(family)
-                {
+                if alias.as_ref().map_or_else(
+                    || {
+                        (named && face.italic == italic && (face.weight >= 600) == bold)
+                            || face.post_script_name.as_deref() == Some(family)
+                    },
+                    |ps| face.post_script_name.as_ref() == Some(ps),
+                ) {
                     matches.push((
                         face.weight.abs_diff(if bold { 700 } else { 400 }),
                         file,
@@ -185,8 +257,15 @@ pub unsafe extern "C" fn kara_resolve_font(
                 })?
         };
         let info = inspect(data, *index)?;
+        let matched = if !Arc::ptr_eq(data, &faces[0].0) || *index != faces[0].1 {
+            "fallback"
+        } else if alias_for(name, bold, italic).is_some() {
+            "alias"
+        } else {
+            "family"
+        };
         Ok(
-            serde_json::json!({"family":info.families[0],"style":info.style,"registered":true,
+            serde_json::json!({"family":info.families[0],"style":info.style,"registered":true,"match":matched,
             "index":index,"bytes_len":data.len(),"ptr":data.as_ptr() as usize}),
         )
     })();

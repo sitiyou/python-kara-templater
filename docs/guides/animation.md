@@ -2,6 +2,8 @@
 
 Choose a clock first. The row enters during its display window, a syllable changes colour at its note, and an ornament can run on a separate interval.
 
+<!-- live-example id="word-bounce" -->
+
 ## Line and syllable motion
 
 Use `TransitionPreset` for row entry and exit, and `WipeHighlight(pulse="zoom", color=...)` for emphasis timed to a note. A long entry should finish before the first difficult syllable. Inspect the fitted display interval on a crowded handoff.

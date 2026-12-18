@@ -37,7 +37,7 @@ const themes = [
 	const systemTheme = matchMedia("(prefers-color-scheme: light)");
 
 	const parseTheme = (theme: unknown): Theme =>
-		theme === "auto" || theme === "dark" || theme === "light" ? theme : "dark";
+		theme === "auto" || theme === "dark" || theme === "light" ? theme : document.querySelector(".catalog") ? "light" : "dark";
 
 	function loadTheme(): Theme {
 		return parseTheme(localStorage.getItem(storageKey));

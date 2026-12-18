@@ -210,6 +210,10 @@ export async function loadCore(wasmBytes, {onWarning = message => console.warn(m
       if (withData) info.data = new Uint8Array(memory.buffer, ptr, info.bytes_len).slice();
       return info;
     },
+    setFontAliases(aliases) {
+      withBytes(encoder.encode(JSON.stringify(aliases)), (ptr, len) =>
+        withOutLen(out => exports.kara_set_font_aliases(ptr, len, out)));
+    },
     setFallbacks(names) {
       withBytes(encoder.encode(JSON.stringify(names)), (ptr, len) =>
         withOutLen(out => exports.kara_set_fallbacks(ptr, len, out)));

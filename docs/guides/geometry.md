@@ -2,6 +2,8 @@
 
 Build closed contours for lettering, badges and animated transitions. Keeping the shape in local coordinates lets several draws reuse it at different positions.
 
+<!-- live-example id="morph-path" -->
+
 ## Build shapes and convert text to paths
 
 ```python

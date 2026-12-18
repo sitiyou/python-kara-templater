@@ -100,6 +100,7 @@ npm --prefix site ci
 npm --prefix site run build
 uv run --no-sync python -m tools.check_docs_site
 node site/check-previews.mjs
+node site/check-editor.mjs
 npm --prefix site run preview
 ```
 
@@ -125,9 +126,17 @@ npm --prefix site run preview
 
 用 `kind` 区分基础能力（`primitive`）、效果预设（`preset`）和用法示例（`example`）。`uses` 只引用基础能力。字幕实验室的案例单独登记在 `docs/examples/caption-studies.toml` 和 `CAPTION_STUDIES`，完整配方放在画廊。
 
-用 `static = true` 标记静态卡，只有可实时调参的卡才设 `live = true`。未指定 `still` 时，静态卡取首帧，动画卡取中点。可用 `aliases` 补充双语标题和说明未涵盖的常用搜索词。
+用 `static = true` 标记静态卡。每个组件和画廊配方都需要至少一个可调参数。构建时会验证修改字面量是否会改变场景，并把生效的参数提取为 Python 变量。新增参数类型时，同步更新 `tools/live_examples.py` 中的 `editable_source` 和 `site/src/lib/editor.js` 的双语标签。新配方还要在 `GalleryIndexPage.astro` 中指定分类。未指定 `still` 时，静态卡取首帧，动画卡取中点。可用 `aliases` 补充双语标题和说明未涵盖的常用搜索词。
 
 修改任一目录后运行 `python -m tools.generate_coverage`，从组件与画廊的关联重新生成两份覆盖表。再运行 `python -m tools.check_docs` 检查内容。
+
+## 嵌入可编辑的 Python 示例
+
+在中英文指南的相同位置插入一行 `<!-- live-example id="stipple-wake" -->`，并在正文中保留普通代码或脚本链接。可选的 `compare="highlight-dust"` 指向同步播放的第二个示例。两边使用同一时间轴。站点在示例进入视口时加载默认场景，首次编辑时才加载 CodeMirror 和 Pyodide。
+
+组件和画廊沿用目录 ID。独立教程从 Markdown 的 Python 代码块生成，按顺序在 `tools/live_examples.py` 的 `lessons` 中登记。检查双语代码和场景起止时间。历史截图和动图通过 `MEDIA_EXAMPLES` 关联可编辑实验，原始媒体保留作对照。构建后查看 `build/docs-site/live-coverage.json`。
+
+浏览器检查需要 Chromium，可用 `CHROMIUM` 指定路径。用 `LOCAL_FONTS=1 xvfb-run -a node site/check-editor.mjs` 额外检查本机字体。测试只在临时浏览器上下文中对回环站点预授权，关闭后失效。
 
 ## 部署到 GitHub Pages
 

@@ -2,6 +2,10 @@
 
 Build the sung colour first, then add the moving band, pulse and reading. Inspect them separately on a held character before combining them.
 
+Select **Edit Python** and drag the width slider at 2.35 seconds. Your edits appear on the left. The dust version on the right follows the same clock.
+
+<!-- live-example id="lesson-scanline" compare="highlight-dust" -->
+
 ## Bind motion to the sweep front
 
 ```python
@@ -18,9 +22,13 @@ song = Document.from_lyrics([line], width=640, height=360)
 ```python
 from kara_templater import Color, Scanline, Scene, Track, TransitionPreset, WipeHighlight, em
 
-highlight = WipeHighlight(color=Color.hex("#68d8ff"), ruby_color=Color.hex("#ffe09a"),
+sung_color = "#68d8ff"
+reading_color = "#ffe09a"
+band_width = 0.12
+band_softness = 0.05
+highlight = WipeHighlight(color=Color.hex(sung_color), ruby_color=Color.hex(reading_color),
                           pulse="utopia",
-                          scanline=Scanline(width=em(0.12), softness=em(0.05)))
+                          scanline=Scanline(width=em(band_width), softness=em(band_softness)))
 lead = Track(source=song, font="Noto Sans CJK JP", highlight=highlight,
              transitions=TransitionPreset(enter="fade", exit="fade"))
 scene = Scene(width=song.width, height=song.height).add(lead)

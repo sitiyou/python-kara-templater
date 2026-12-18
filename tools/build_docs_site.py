@@ -1,6 +1,5 @@
 """Stage the bilingual documentation and its browser-rendered examples."""
 
-import ast
 import gzip
 import hashlib
 import inspect
@@ -9,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tomllib
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -18,9 +18,18 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 
 from examples import component_previews as examples
-from kara_templater import Document, Scene
+from kara_templater import Document, Scene, resolve_font
 from kara_templater.fonts import FontSource
 from tools.generate_coverage import load_catalog
+from tools.live_examples import (
+    add_media_examples,
+    component_source,
+    editable_source,
+    lessons,
+    package,
+    run_script,
+    study_source,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
@@ -190,6 +199,12 @@ def stage_docs(stage: Path, base: str, source_ref: str) -> None:
         staged_body = convert_github_alerts(
             rewrite_links(body, source, base, source_ref), in_zh=in_zh
         )
+        staged_body = re.sub(
+            r'^<!-- live-example id="([a-z0-9-]+)"(?: compare="([a-z0-9-]+)")? -->$',
+            lambda m: f'<kara-example data-example="{m[1]}" data-compare="{m[2] or ""}"></kara-example>',
+            staged_body, flags=re.M,
+        )
+        staged_body = add_media_examples(staged_body, in_zh)
         destination.write_text(
             "\n".join(frontmatter_lines) + staged_body, encoding="utf-8"
         )
@@ -242,7 +257,7 @@ def stage_scenes(
 ) -> None:
     # Keep one subset per source face so browsing new previews reuses its request.
     faces: dict[tuple[str, int], tuple[FontSource, set[str]]] = {}
-    scenes = []
+    scenes: list[PreviewScene] = []
     for entry, example in examples_to_stage:
         scene, sources = example.export_portable()
         chars = scene_characters(scene)
@@ -254,14 +269,36 @@ def stage_scenes(
         scenes.append(PreviewScene(entry, scene, keys))
 
     font_names = {}
+    # Caption.draws converts these strings to paths before export_portable.
+    # The editor needs their original glyphs to run the Python again.
+    for family, text in (("Pinyon Script", "Melody"), ("Noto Serif CJK JP", "夜空に響く声")):
+        info = resolve_font(family)
+        if info["match"] == "fallback":
+            raise ValueError(f"Missing caption font {family}")
+        path, index = info["path"], info["index"]
+        assert isinstance(path, str) and isinstance(index, int)
+        face = FontSource.load(path, index=index)
+        key = hashlib.sha256(face.data).hexdigest(), face.index
+        faces.setdefault(key, (face, set()))[1].update(text)
+    aliases = []
     for key, (face, chars) in faces.items():
         with TTFont(io.BytesIO(face.data), fontNumber=face.index, recalcTimestamp=False) as font:
+            family = font["name"].getDebugName(1)
+            assert family is not None
+            alias = "GallerySubset-" + hashlib.sha256(family.encode()).hexdigest()[:10]
+            ps = alias + "-" + key[0][:8]
+            bold = font["name"].getDebugName(2) == "Bold"
+            aliases.append({"family": family, "bold": bold, "italic": False, "postScriptName": ps})
+            if family == "Noto Sans CJK JP" and bold:
+                # The italic demonstrations use this upright face with a synthetic slant.
+                aliases.append({"family": family, "bold": True, "italic": True, "postScriptName": ps})
             subsetter = subset.Subsetter()
             subsetter.populate(text="".join(sorted(chars)))
             subsetter.subset(font)
             for record in font["name"].names:
                 if record.nameID in (1, 3, 4, 6, 16):
-                    record.string = ("GallerySubset-" + key[0][:8]).encode(record.getEncoding())
+                    name = alias if record.nameID in (1, 16) else ps
+                    record.string = name.encode(record.getEncoding())
             buffer = io.BytesIO()
             font.save(buffer)
             data = buffer.getvalue()
@@ -270,14 +307,28 @@ def stage_scenes(
         (runtime / "fonts" / name).write_bytes(data)
         font_names[key] = name
 
+    (runtime / "fonts.json").write_text(json.dumps({"aliases": aliases, "files": list(font_names.values())}))
+    # Isolate Python, Wasm, worker and font aliases as one cacheable build.
+    digest = hashlib.sha256()
+    for asset in sorted(runtime.iterdir()):
+        if asset.is_file():
+            digest.update(asset.name.encode())
+            digest.update(hashlib.sha256(asset.read_bytes()).digest())
+    runtime = runtime.rename(ASSETS / ("runtime-" + digest.hexdigest()[:20]))
     folder = ASSETS / "scenes"
     folder.mkdir()
     for entry, scene, keys in scenes:
+        script = entry.pop("_script", None) or entry["code"]
+        script_name = hashlib.sha256(script.encode()).hexdigest()[:24] + ".py"
+        (folder / script_name).write_text(script)
         manifest = json.dumps(
             {
                 "scene": scene,
+                "script": script_name,
+                "controls": entry.get("controls", []),
+                "acceptsLyrics": bool(entry.get("inputCommand")),
                 "fonts": [font_names[key] for key in keys],
-                "runtime": "../runtime/",
+                "runtime": f"../{runtime.name}/",
                 "wasm": wasm_name,
             },
             ensure_ascii=False,
@@ -294,41 +345,9 @@ def preview_window(entry: dict[str, Any], example: Scene, still: float) -> None:
     entry.update(width=example.width, height=example.height, still=still - example.start)
 
 
-def recipe_source(slug: str, *, as_template: bool = False) -> str:
-    """Package the actual preview builder as a standalone, editable example."""
-    recipe = examples.GALLERY[slug]
-    body = inspect.getsource(recipe)
-    for helper in (
-        examples.fold_phases, examples.add_badges, examples.press_on_crossing,
-        examples.lettering_sample, examples.sample_track, examples.sample_line,
-    ):
-        names = {node.id for node in ast.walk(ast.parse(body)) if isinstance(node, ast.Name)}
-        if helper.__name__ in names:
-            body = inspect.getsource(helper) + "\n\n" + body
-    if as_template:
-        body += f"\n\nbuild = {recipe.__name__}\n"
-    body += f'\n\nif __name__ == "__main__":\n    {recipe.__name__}().export("build/{slug}.hook")\n'
-    # Retain declarations from the original example, including transitive colour constants.
-    names = {n.id for n in ast.walk(ast.parse(body)) if isinstance(n, ast.Name)}
-    declarations = []
-    for node in reversed(ast.parse(SOURCE.read_text()).body):
-        if isinstance(node, ast.Assign):
-            targets = {
-                n.id
-                for target in node.targets
-                for n in ast.walk(target)
-                if isinstance(n, ast.Name)
-            }
-            if names & targets:
-                declarations.append(ast.unparse(node))
-                names.update(
-                    n.id for n in ast.walk(node.value) if isinstance(n, ast.Name)
-                )
-        elif isinstance(node, ast.ImportFrom):
-            imports = [n.name for n in node.names if n.name in names]
-            if imports:
-                declarations.append(f"from {node.module} import " + ", ".join(imports))
-    return "\n".join(reversed(declarations)) + "\n\n\n" + body.lstrip()
+def recipe_source(slug: str) -> str:
+    """Use the same entry point in the editor and the downloadable script."""
+    return package(f"build = {examples.GALLERY[slug].__name__}", slug)
 
 
 def validate_related(gallery: list[dict[str, Any]]) -> None:
@@ -346,7 +365,7 @@ def validate_related(gallery: list[dict[str, Any]]) -> None:
 
 
 def main() -> None:
-    for directory in (BUILD / "content", ASSETS):
+    for directory in (BUILD / "content", BUILD / "component-scripts", ASSETS):
         if directory.exists():
             shutil.rmtree(directory)
     stage_docs(
@@ -362,42 +381,64 @@ def main() -> None:
     runtime = ASSETS / "runtime"
     runtime.mkdir(exist_ok=True)
     for name in (
+        "kara_templater.zip",
+        "wrapper.mjs",
         "LICENSE",
         "core-licenses.txt",
         "wgsl-licenses.txt",
     ):
         shutil.copyfile(ROOT / "build/wasm" / name, runtime / name)
+    for name in ("pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"):
+        shutil.copyfile(ROOT / "site/node_modules/pyodide" / name, runtime / name)
+    for name in ("edit-worker.mjs", "execute.py"):
+        shutil.copyfile(ROOT / "site/runtime" / name, runtime / name)
     fonts = runtime / "fonts"
     fonts.mkdir()
     shutil.copyfile(ROOT / "tests/fonts/LICENSE", fonts / "DejaVu-LICENSE.txt")
-    for name in ("Noto-OFL.txt", "ZenMaruGothic-OFL.txt"):
+    for name in ("Noto-OFL.txt", "ZenMaruGothic-OFL.txt", "PinyonScript-OFL.txt"):
         shutil.copyfile(ROOT / "site/public-licenses" / name, fonts / name)
     # The binary extension keeps the gzip payload opaque to the static host.
     wasm = gzip.compress((ROOT / "build/wasm/kara_core.wasm").read_bytes(), mtime=0)
     wasm_name = f"kara_core-{hashlib.sha256(wasm).hexdigest()[:24]}.bin"
     (runtime / wasm_name).write_bytes(wasm)
-    scenes = []
+    scenes: list[tuple[dict[str, Any], Scene]] = []
+    # ast.unparse collapses multiline calls. Format the extracted functions
+    # together, then execute the exact text that the editor will receive.
+    scripts = BUILD / "component-scripts"
+    scripts.mkdir(exist_ok=True)
+    for cid in cards:
+        code, cards[cid]["controls"] = editable_source(component_source(cid), cid)
+        (scripts / f"{cid}.py").write_text(code)
+    for demo in gallery:
+        slug = demo["id"]
+        code, demo["controls"] = editable_source(recipe_source(slug), slug)
+        (scripts / f"gallery-{slug}.py").write_text(code)
+    subprocess.run(["ruff", "format", "--quiet", str(scripts)], check=True)
     for cid, card in cards.items():
-        example = examples.build(cid)
+        card["_script"] = (scripts / f"{cid}.py").read_text()
+        example = run_script(card["_script"], cid)
+        if example.to_portable() != examples.build(cid).to_portable():
+            raise ValueError(f"{cid}: extracted example differs from card")
         assert example.end is not None
         animated = not card.pop("static", False)
         default_time = (example.start + example.end) / 2 if animated else example.start
         preview_window(card, example, card.get("still", default_time))
         card["animated"] = animated
         card["hold"] = COMPONENT_HOLD if animated else 0
-        card.setdefault("live", False)
         scenes.append((card, example))
     for demo in gallery:
         slug = demo["id"]
         folder = ASSETS / "previews" / slug
         builder = examples.GALLERY[slug]
-        example = builder()
+        code = (scripts / f"gallery-{slug}.py").read_text()
+        example = run_script(code, slug)
+        if example.to_portable()!=builder().to_portable():
+            raise ValueError(f"{slug}: editable recipe differs from gallery")
         preview_window(demo, example, demo["still"])
         scenes.append((demo, example))
         folder.mkdir()
         filename = slug.replace("-", "_") + ".py"
         as_template = "document" in inspect.signature(builder).parameters
-        code = recipe_source(slug, as_template=as_template)
         (folder / filename).write_text(code, encoding="utf-8")
         demo.update(
             source=filename,
@@ -409,13 +450,13 @@ def main() -> None:
                 f"python -m kara_templater lyrics.ass build/lyrics.hook --effect {filename}"
             )
     studies = {}
-    combined: dict[str, Any] = {}
-    scenes.append((combined, examples.caption_combination()))
+    combined: dict[str, Any] = {"_script": study_source("caption_combination()")}
+    scenes.append((combined, run_script(combined["_script"], "combined")))
     with (DOCS/"examples/caption-studies.toml").open("rb") as handle:
-        lessons = tomllib.load(handle)["study"]
-    if [item["id"] for item in lessons] != list(examples.CAPTION_STUDIES):
+        studies_data = tomllib.load(handle)["study"]
+    if [item["id"] for item in studies_data] != list(examples.CAPTION_STUDIES):
         raise ValueError("caption study metadata and examples disagree")
-    for item in lessons:
+    for item in studies_data:
         cid = item["id"]
         param, values, option, choices = examples.CAPTION_STUDIES[cid]
         for part in item["uses"]:
@@ -427,16 +468,18 @@ def main() -> None:
             row = []
             for j in range(len(choices)):
                 entry: dict[str, Any] = {}
-                scenes.append((entry, examples.caption_study(cid, i, j)))
+                entry["_script"] = study_source(f"caption_study({cid!r}, {i}, {j})")
+                scenes.append((entry, run_script(entry["_script"], cid)))
                 row.append(entry)
             variants.append(row)
         steps = []
         for step in range(5):
             entry = {}
-            scenes.append((entry, examples.caption_study(cid, step=step)))
+            entry["_script"] = study_source(f"caption_study({cid!r}, step={step})")
+            scenes.append((entry, run_script(entry["_script"], cid)))
             steps.append(entry)
-        comparison: dict[str, Any] = {}
-        scenes.append((comparison, examples.caption_combination(omit=cid)))
+        comparison: dict[str, Any] = {"_script": study_source(f"caption_combination(omit={cid!r})")}
+        scenes.append((comparison, run_script(comparison["_script"], cid)))
         studies[cid] = {
             **item,
             "comparison": comparison,
@@ -448,7 +491,52 @@ def main() -> None:
             "variants": variants,
             "steps": steps,
         }
+    tutorials = {}
+    for slug, script in lessons(DOCS):
+        example = run_script(script, slug)
+        lesson: dict[str, Any] = {"id": slug, "_script": script}
+        if slug in ("lesson-scanline", "highlight-dust"):
+            controls: list[dict[str, Any]] = [{"key": "sung_color"}, {"key": "reading_color"}]
+            lesson["controls"] = controls
+            if slug == "lesson-scanline":
+                controls.extend(
+                    {"key": key, "min": 0.01, "max": 0.5, "step": 0.01, "unit": "em"}
+                    for key in ("band_width", "band_softness")
+                )
+        still = {"wave-sparks": 1.2, "slit-reveal": 0.32, "typewriter": 0.42}
+        preview_window(lesson, example, still.get(slug, 2.35))
+        tutorials[slug] = lesson
+        scenes.append((lesson, example))
     stage_scenes(scenes, runtime, wasm_name)
+    (BUILD / "tutorials.json").write_text(json.dumps(tutorials))
+    index = {entry["id"]: entry for entry in [*cards.values(), *gallery, *tutorials.values()]}
+    if len(index) != len(cards) + len(gallery) + len(tutorials):
+        raise ValueError("Duplicate example ID")
+    for entry, example in scenes:
+        if "id" not in entry:
+            entry.update(width=example.width, height=example.height, still=0)
+            index[Path(entry["scene"]).stem] = entry
+    coverage = {}
+    for page in (BUILD / "content").rglob("*.md"):
+        ids = re.findall(r'data-(?:example|compare)="([^"]+)"', page.read_text())
+        relative = page.relative_to(BUILD / "content").as_posix()
+        if ids:
+            coverage[relative] = ids
+        for slug in ids:
+            if slug not in index:
+                raise ValueError(f"{page}: unknown example {slug}")
+    for relative, ids in coverage.items():
+        mirror = relative.removeprefix("zh-cn/") if relative.startswith("zh-cn/") else f"zh-cn/{relative}"
+        if coverage.get(mirror) != ids:
+            raise ValueError(f"{relative}: live examples differ between languages")
+    (BUILD / "live-coverage.json").write_text(json.dumps(coverage, indent=2))
+    (ASSETS / "examples.json").write_text(json.dumps({
+        slug: {
+            **{field: item[field] for field in ("scene", "width", "height", "still")},
+            "paper": "id" not in item or slug in {"ink-develop", "azure-sweep"},
+        }
+        for slug, item in index.items()
+    }))
     (BUILD / "caption-studies.json").write_text(json.dumps(studies))
     (BUILD / "components.json").write_text(
         json.dumps({"cards": cards}, ensure_ascii=False)

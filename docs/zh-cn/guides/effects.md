@@ -1,5 +1,7 @@
 # 卡拉 OK 特效
 
+<!-- live-example id="independent-wipes" -->
+
 ## 高亮与着色
 
 `SwitchHighlight` 在音节起点切换填充色，`WipeHighlight` 沿整形后的文字

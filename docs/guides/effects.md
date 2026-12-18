@@ -1,5 +1,7 @@
 # Karaoke effects
 
+<!-- live-example id="independent-wipes" -->
+
 ## Highlight and paint
 
 `SwitchHighlight` changes the fill at syllable onset. `WipeHighlight`

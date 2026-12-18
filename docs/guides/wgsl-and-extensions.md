@@ -1,5 +1,7 @@
 # WGSL shaders and custom extensions
 
+<!-- live-example id="shader-paint" -->
+
 ## Shade a draw with WGSL
 
 Register a `ShaderPaint` on the scene and bind it to a `TextDraw` or `PathDraw`
@@ -172,3 +174,12 @@ Use a registered name for the track's `font`. Then call
 To supply additional glyphs, register the extra files and call
 `core.setFallbacks(["Second Family"])` in the desired search order.
 Use `core.clearFonts()` to release the registry and its fallback list.
+
+If a subset has a new name, bind the name and style in the template to its registered PostScript name. Each call replaces all aliases. `core.clearFonts()` clears aliases, fonts and the fallback list together.
+
+```js
+core.setFontAliases([{
+    family: "Example Sans", bold: false, italic: false,
+    postScriptName: info.postScriptName,
+}]);
+```

@@ -2,6 +2,8 @@
 
 Build a lead vocal with readable ruby, a separate harmony and a one-second count-in. Begin with the short structured phrase below so all three elements are visible.
 
+<!-- live-example id="song-layout" -->
+
 ## Start with a main vocal track
 
 ```python

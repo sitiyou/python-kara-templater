@@ -1,5 +1,7 @@
 # WGSL 着色器与自定义扩展
 
+<!-- live-example id="shader-paint" -->
+
 ## 用 WGSL 给绘制项着色
 
 在场景中注册 `ShaderPaint`，用 `MaterialClip` 绑定到 `TextDraw` 或
@@ -162,3 +164,12 @@ try {
 `core.layoutScene(scene)` 和 `core.exportDraws(scene)`。需要补字时先注册
 额外的字体文件，再按查找顺序调用 `core.setFallbacks(["第二字体"])`。
 用 `core.clearFonts()` 释放字体库并清空补字列表。
+
+若打包的字体子集改了名字，可以用下列调用将模板中的名称和字形样式绑定到已注册的 PostScript 名。每次调用都替换全部别名。用 `core.clearFonts()` 同时清除别名、字体和补字列表。
+
+```js
+core.setFontAliases([{
+    family: "Example Sans", bold: false, italic: false,
+    postScriptName: info.postScriptName,
+}]);
+```

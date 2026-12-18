@@ -63,6 +63,8 @@ async function update(reset = false) {
   $("#api").textContent = mode === 3 ? (omit ? 'caption_combination(omit="'+item.id+'")' : "caption_combination()") : "caption_study(\""+item.id+"\""+args+")";
   $("#note").textContent = item.note;
   const path = [item.single,item.variants[amount][variant].scene,item.steps[step].scene,omit ? item.comparison.scene : item.combined.scene][mode];
+  const link = $("#edit-study");
+  link.href = link.dataset.url + "?example=" + path.split("/").at(-1).replace(".json", "");
   if (player && activePath === path) return;
   player = null;
   status.textContent = zh ? "正在编译…" : "Compiling…";

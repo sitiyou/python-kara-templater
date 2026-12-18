@@ -1,35 +1,133 @@
 ---
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
-import GalleryCards from "./GalleryCards.astro";
-import {getUi, type Locale, url} from "../lib/i18n";
+import {assetUrl, getUi, type Locale, url} from "../lib/i18n";
+import {recipes, localizeDemo} from "../lib/gallery";
+import CardPreview from "./CardPreview.astro";
+import LivePreview from "./LivePreview.astro";
+import PreviewGrid from "./PreviewGrid.astro";
 
 interface Props {
-	locale: Locale;
+  locale: Locale;
 }
-
 const {locale} = Astro.props;
 const ui = getUi(locale);
+const zh = locale === "zh-cn";
+const collections = [
+  {
+    label: zh ? "清透" : "Airy",
+    ids: ["porcelain-mincho", "winter-frost", "frosted-coral", "azure-sweep", "mint-unwrite"],
+  },
+  {
+    label: zh ? "明快" : "Bright",
+    ids: ["lollipop", "sakura-breeze", "coral-italic", "retro-arcade", "lyric-badge"],
+  },
+  {label: zh ? "质感" : "Texture", ids: ["gold-foil", "ink-dust", "print-register", "gradient-outline-wipe"]},
+  {label: zh ? "光效" : "Light", ids: ["cyber-neon", "holo-prism", "scanline-and-glow"]},
+  {label: zh ? "字形动效" : "Kinetic type", ids: ["oblique-fold", "shape-handoff", "sweep-press"]},
+];
+const featured = ["porcelain-mincho", "lollipop", "gold-foil", "cyber-neon", "ink-dust", "azure-sweep"];
+const colors: Record<string, string> = {
+  lollipop: "radial-gradient(ellipse at 60% 120%,#c65274,#581836)",
+  "porcelain-mincho": "linear-gradient(125deg,#1e4143,#0d2225)",
+  "oblique-fold": "radial-gradient(ellipse at 34% 125%,#5c478d,#2c214d 55%,#181426)",
+  "gold-foil": "linear-gradient(120deg,#392a19,#15120f)",
+  "sakura-breeze": "#553741",
+  "cyber-neon": "#150e36",
+  "ink-dust": "#302a22",
+  "winter-frost": "#293b57",
+  "azure-sweep": "#dbeefa",
+  "coral-italic": "#37202a",
+  "retro-arcade": "#321c4a",
+};
 ---
 
 <StarlightPage
-	frontmatter={{
-		title: ui.gallery.title,
-		description: ui.gallery.description,
-		template: "splash",
-	}}
+  frontmatter={{title: ui.gallery.title, description: ui.gallery.description, template: "splash"}}
 >
-	<div class="gallery-page">
-		<div class="gallery-intro">
-			<p class="gallery-lede">{ui.gallery.lede}</p>
-			<a class="inline-action" href={url("components/", locale)}>
-				{ui.components.title} <span aria-hidden="true">→</span>
-			</a>
-		</div>
-		<GalleryCards locale={locale} />
-		<p class="gallery-more">
-			<a class="inline-action" href={url("examples/", locale)}>
-				{ui.gallery.moreLink} <span aria-hidden="true">→</span>
-			</a>
-		</p>
-	</div>
+  <div class="catalog showcase not-content" data-default="oblique-fold">
+    <div class="title">
+      <h1>
+        {ui.gallery.title}
+        <span class="no">{recipes.length}</span>
+      </h1>
+      <small>{zh ? "选择下方作品，在同一画面里预览与切换" : "Select a piece below to preview it here"}</small>
+    </div>
+    <section class="feature">
+      <div data-stage></div>
+      <div class="about">
+        <div data-description></div>
+        <div class="cta">
+          <button class="primary" disabled data-expand>
+            {zh ? "编辑模板" : "Edit template"} <span aria-hidden="true">↗</span>
+          </button>
+          <a data-detail>{zh ? "查看配方" : "View recipe"} →</a>
+        </div>
+        <button hidden data-song></button>
+        <div class="pager">
+          <button aria-label={zh ? "上一个" : "Previous"} data-step="-1">
+            ←
+          </button>
+          <button aria-label={zh ? "下一个" : "Next"} data-step="1">
+            →
+          </button>
+          <span class="mono muted" data-position></span>
+        </div>
+      </div>
+    </section>
+    <div class="bar">
+      <div class="filters">
+        <button data-group="">{zh ? "全部" : "All"}</button>
+        {collections.map((c) => (
+          <button data-group={c.label}>{c.label}</button>
+        ))}
+      </div>
+      <small data-total role="status"></small>
+    </div>
+    <PreviewGrid>
+      {recipes.map((raw) => {
+        const demo = localizeDemo(raw, locale);
+        const group = collections.find((c) => c.ids.includes(demo.id));
+        if (!group) throw new Error("Uncategorized recipe: " + demo.id);
+        return (
+          <article
+            class="tile"
+            id={demo.id}
+            data-collection={group.label}
+            style={`--bg:${colors[demo.id] ?? "#20222c"};order:${featured.includes(demo.id) ? featured.indexOf(demo.id) - featured.length : 0}`}
+          >
+            <CardPreview
+              scene={assetUrl(demo.scene)}
+              still={demo.still}
+              width={demo.width}
+              height={demo.height}
+              title={demo.title}
+              locale={locale}
+            />
+            <button class="label" data-inspect={demo.id}>
+              {demo.title}
+              <span class="no" aria-hidden="true">
+                ↗
+              </span>
+            </button>
+            <div hidden data-info>
+              <div class="kicker">
+                {zh ? "精选模板" : "FEATURED"}　/　{group.label}
+              </div>
+              <h2>
+                <a href={url(`gallery/${demo.id}/`, locale)}>{demo.title}</a>
+              </h2>
+              <p>{demo.summary}</p>
+            </div>
+          </article>
+        );
+      })}
+    </PreviewGrid>
+    <div class="related">
+      <a href={url("examples/", locale)}>{ui.gallery.moreLink} →</a>
+      <a href={url("components/", locale)}>{ui.components.title} →</a>
+    </div>
+    <template>
+      <LivePreview locale={locale} compact />
+    </template>
+  </div>
 </StarlightPage>

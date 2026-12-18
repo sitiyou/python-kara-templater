@@ -2,6 +2,10 @@
 
 Install kara-templater, compile your first karaoke Hook from timed lyrics, and preview or render it over video.
 
+On the documentation site, select **Edit Python** to run the example in your browser. Change a colour and pause to compare frames. Select **Playground** to expand the editor, save the script or export a Hook. Only paste trusted code. Edits run automatically.
+
+<!-- live-example id="gradient-outline-wipe" -->
+
 ## Install
 
 Use Python 3.12 or later. Install a prebuilt wheel for your platform, which includes both the desktop library and WebAssembly assets:

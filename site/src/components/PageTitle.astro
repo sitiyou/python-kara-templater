@@ -1,10 +1,15 @@
 ---
-import {detectLocale, sectionEyebrow} from "../lib/i18n";
+import catalog from "../../../build/docs-site/components.json";
+import LivePreview from "./LivePreview.astro";
+import {detectLocale, sectionEyebrow, url} from "../lib/i18n";
 
 const route = Astro.locals.starlightRoute;
 const {entry, id} = route;
 const isSplash = entry.data.template === "splash";
 const locale = detectLocale(route.locale);
+const reference = id.split("reference/")[1];
+const examples = reference && Object.values(catalog.cards)
+  .filter(item => item.reference.startsWith(reference+"#"));
 const eyebrow = !isSplash ? sectionEyebrow(id, locale) : "";
 const lede = !isSplash ? entry.data.description : "";
 ---
@@ -20,7 +25,19 @@ const lede = !isSplash ? entry.data.description : "";
 	{lede && <p class="page-lede">{lede}</p>}
 </div>
 
+{examples && examples.length > 0 && (
+  <details class="reference-examples not-content">
+    <summary>{locale === "zh-cn" ? "在工作台中体验" : "Try in Playground"} · {examples.length}</summary>
+    {examples.map(item => <a href={url("playground/?example="+item.id,locale)}>{locale === "zh-cn" ? item.zh : item.title}</a>)}
+  </details>
+)}
+{!isSplash && <template id="inline-player"><LivePreview locale={locale} compact /></template>}
+<script>
+  import "../lib/inline.js";
+</script>
 <style>
+  .reference-examples summary { cursor:pointer; color:var(--sl-color-accent-high); }
+  .reference-examples a { display:inline-block; margin:.4rem 1rem 0 0; font-size:.88rem; }
 	.page-head {
 		display: grid;
 		gap: 0.6rem;

@@ -2,6 +2,8 @@
 
 Use scene draws for titles, word backgrounds, and ornaments with their own lifetimes. Keep the timed lyrics in a track so those additions can be moved separately.
 
+<!-- live-example id="azure-sweep" -->
+
 ## Build objects and add them to a Scene
 
 ```python

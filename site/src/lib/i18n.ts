@@ -70,17 +70,12 @@ export interface UiStrings {
     description: string;
     navigation: string;
     groups: Record<string, string>;
-    groupHints: Record<string, string>;
     groupDetails: Record<string, string>;
     search: string;
-    matches: string;
     noMatches: string;
     sampled: string;
     reference: string;
     componentSource: string;
-    badgeStatic: string;
-    inspectLabel: string;
-    closeInspect: string;
   };
   preview: {
     play: string;
@@ -92,10 +87,6 @@ export interface UiStrings {
     secondsUnit: string;
     adjustTitle: string;
     reset: string;
-    playCard: string;
-    pauseCard: string;
-    autoPlay: string;
-    autoPause: string;
   };
   notFound: {
     title: string;
@@ -115,6 +106,7 @@ export function getUi(locale: Locale): UiStrings {
         {label: "组件库", href: url("components/", locale), match: "/zh-cn/components"},
         {label: "教程", href: url("tutorials/", locale), match: "/zh-cn/tutorials"},
         {label: "指南", href: url("guides/", locale), match: "/zh-cn/guides"},
+        {label: "工作台", href: url("playground/", locale), match: "/playground"},
         {label: "API", href: url("reference/", locale), match: "/zh-cn/reference"},
       ],
       hero: {
@@ -237,22 +229,8 @@ export function getUi(locale: Locale): UiStrings {
           motion: "动画与轨迹",
           geometry: "路径与遮罩",
         },
-        groupHints: {
-          entry: "滑入 · 波浪 · 聚合",
-          exit: "淡出 · 散开 · 消散",
-          highlight: "扫色 · 切色 · 弹动",
-          sweep: "色带 · 羽化 · 倾角",
-          post: "擦除 · 翻转 · 消散",
-          particles: "星光 · 花瓣 · 回声",
-          cues: "倒数条 · 指示灯 · 图标",
-          typography: "字体 · 描边 · 阴影",
-          paint: "渐变 · 辉光 · WGSL",
-          layout: "双行 · 变形 · 重排",
-          motion: "位移 · 回弹 · 曲线",
-          geometry: "遮罩 · 切分 · 路径",
-        },
         groupDetails: {
-          entry: "在相同多音节歌词上对比开唱前的入场动作，点击卡片右上角「放大」可暂停逐帧查看。",
+          entry: "在相同多音节歌词上对比开唱前的入场动作，在工作台中可以暂停逐帧查看。",
           exit: "展示歌词唱完后的离场方式，包括逐字淡出、径向散开、粒子消散与唱完即退。",
           highlight: "控制每个音节被唱到时的色彩变化与节拍反馈，涵盖连续扫色、起音切色、缩放弹动与描边闪光。",
           sweep: "扫描线是在走字前沿移动的一条光带，羽化则让唱前与唱后色在前沿柔和过渡，每张卡片直接呈现对应参数的实际视觉效果。",
@@ -266,14 +244,10 @@ export function getUi(locale: Locale): UiStrings {
           geometry: "矢量轮廓变形、字形碎片切分、逐笔书写与 WGSL 遮罩裁剪，画布内置参考轮廓便于观察裁剪边界。",
         },
         search: "搜中英文、ID 或参数",
-        matches: "找到 {count} 个组件",
         noMatches: "没有找到匹配的组件。",
         sampled: "逐帧求值预览",
         reference: "API 参考",
         componentSource: "下载示例源码",
-        badgeStatic: "静图",
-        inspectLabel: "放大细看",
-        closeInspect: "关闭大图",
       },
       preview: {
         play: "播放",
@@ -285,10 +259,6 @@ export function getUi(locale: Locale): UiStrings {
         secondsUnit: "s",
         adjustTitle: "参数",
         reset: "重置参数",
-        playCard: "播放「{title}」",
-        pauseCard: "暂停「{title}」",
-        autoPlay: "开启自动播放",
-        autoPause: "暂停全部预览",
       },
       notFound: {
         title: "页面未找到",
@@ -307,6 +277,7 @@ export function getUi(locale: Locale): UiStrings {
       {label: "Components", href: url("components/", locale), match: "/components"},
       {label: "Tutorials", href: url("tutorials/", locale), match: "/tutorials"},
       {label: "Guides", href: url("guides/", locale), match: "/guides"},
+      {label: "Playground", href: url("playground/", locale), match: "/playground"},
       {label: "API", href: url("reference/", locale), match: "/reference"},
     ],
     hero: {
@@ -429,22 +400,8 @@ export function getUi(locale: Locale): UiStrings {
         motion: "Animation and paths",
         geometry: "Paths and masks",
       },
-      groupHints: {
-        entry: "Slide · Wave · Assemble",
-        exit: "Fade · Scatter · Dissolve",
-        highlight: "Wipes · Switches · Pulses",
-        sweep: "Scanlines · Feather · Angle",
-        post: "Erase · Flip · Dissolve",
-        particles: "Stars · Petals · Echoes",
-        cues: "Bars · Lamps · Icons",
-        typography: "Face · Outline · Shadow",
-        paint: "Gradients · Glow · WGSL",
-        layout: "Rows · Morph · Reflow",
-        motion: "Movement · Bounce · Curves",
-        geometry: "Masks · Fragments · Paths",
-      },
       groupDetails: {
-        entry: "Compare entrance presets on the same multi-syllable lyric. Open Inspect on any card to pause and scrub frame by frame.",
+        entry: "Compare entrance presets on the same multi-syllable lyric. Open the playground to pause and scrub frame by frame.",
         exit: "How finished lines leave the screen, from staggered fades and radial scatters to particle dissolves and per-syllable exits.",
         highlight: "Control how sung syllables light up—continuous colour wipes, onset switches, scale pulses, duotone outlines, and stroke flashes.",
         sweep: "A scanline adds a moving band at the wipe front while feathering blends waiting and sung colours smoothly across the boundary.",
@@ -458,14 +415,10 @@ export function getUi(locale: Locale): UiStrings {
         geometry: "Vector morphs, clipped lyric fragments, stroke-by-stroke reveals, and WGSL masks with visible reference outlines.",
       },
       search: "Search English, Chinese, IDs or settings",
-      matches: "{count} matching components",
       noMatches: "No matching components.",
       sampled: "Frame-sampled preview",
       reference: "API reference",
       componentSource: "Download example code",
-      badgeStatic: "Static",
-      inspectLabel: "Inspect",
-      closeInspect: "Close preview",
     },
     preview: {
       play: "Play",
@@ -477,10 +430,6 @@ export function getUi(locale: Locale): UiStrings {
       secondsUnit: "s",
       adjustTitle: "Controls",
       reset: "Reset parameters",
-      playCard: "Play {title}",
-      pauseCard: "Pause {title}",
-      autoPlay: "Enable autoplay",
-      autoPause: "Pause all previews",
     },
     notFound: {
       title: "Page not found",

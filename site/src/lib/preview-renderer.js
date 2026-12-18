@@ -146,6 +146,7 @@ function createPreview(gl, data, frag, mask, table) {
         Math.ceil((data.time.end - data.time.start) * (data.previewSeekRate ?? 60))]
       : [data.clock[0], data.clock[1] / data.clock[0], data.clock[2] / data.clock[0], data.clock[2]];
     return {
+      start,
       fps,
       frames,
       continuous,
