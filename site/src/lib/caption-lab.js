@@ -74,17 +74,27 @@ async function update(reset = false) {
       const scale = Math.min(2, Math.max(1, window.devicePixelRatio));
       canvas.width = Math.round(800*scale);
       canvas.height = Math.round(240*scale);
-      gl = createContext(canvas,true);
+      gl = await createContext(canvas);
+      if (id !== request) return;
+      canvas.addEventListener("previewlost", () => {
+        playing = false;
+        status.textContent = zh ? "WebGPU 设备已断开" : "WebGPU device lost";
+      });
     }
     if (!players.has(path)) {
       const {buffer} = await compileScene(base + path);
       if (id !== request) return;
+      const next = await compiledPreview(gl, buffer);
+      if (id !== request) {
+        next.dispose();
+        return;
+      }
       if (players.size === 3) {
         const [old, preview] = players.entries().next().value;
         preview.dispose();
         players.delete(old);
       }
-      players.set(path, compiledPreview(gl,buffer));
+      players.set(path, next);
     }
     player = players.get(path);
     players.delete(path);

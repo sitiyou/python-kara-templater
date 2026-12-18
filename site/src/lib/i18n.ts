@@ -120,7 +120,7 @@ export function getUi(locale: Locale): UiStrings {
         cliLabel: "一行命令试跑预设",
         stageOpen: "查看参数与源码",
         stageSwitchLabel: "切换预览特效",
-        liveTag: "WebGL 2",
+        liveTag: "WebGPU / WebGL 2",
       },
       home: {
         pipelineEyebrow: "核心工作流",
@@ -196,7 +196,7 @@ export function getUi(locale: Locale): UiStrings {
       gallery: {
         title: "特效画廊",
         description: "可直接用于卡拉 OK 歌词的字体风格与特效组合。",
-        eyebrow: "WebGL 2",
+        eyebrow: "WebGPU / WebGL 2",
         lede: "浏览字体、扫色、阴影和动效搭配出的歌词风格。打开喜欢的示例，下载 Python 源码用于自己的计时歌词。",
         moreLink: "更多示例与长篇动效研究",
         breadcrumbHome: "特效画廊",
@@ -254,7 +254,7 @@ export function getUi(locale: Locale): UiStrings {
         pause: "暂停",
         loading: "加载中…",
         noscript: "启用 JavaScript 即可播放实时预览。",
-        unavailable: "当前环境不支持 WebGL 2 预览，仍可查看或下载源码。",
+        unavailable: "实时预览不可用，仍可查看或下载源码。",
         seekLabel: "播放时间",
         secondsUnit: "s",
         adjustTitle: "参数",
@@ -291,7 +291,7 @@ export function getUi(locale: Locale): UiStrings {
       cliLabel: "Try a preset in one command",
       stageOpen: "Inspect parameters & source",
       stageSwitchLabel: "Switch featured preview",
-      liveTag: "Live WebGL 2 preview",
+      liveTag: "Live GPU preview",
     },
     home: {
       pipelineEyebrow: "How it works",
@@ -367,7 +367,7 @@ export function getUi(locale: Locale): UiStrings {
     gallery: {
       title: "Effect gallery",
       description: "Reusable type styles and effects for karaoke lyrics.",
-      eyebrow: "WebGL 2",
+      eyebrow: "WebGPU / WebGL 2",
       lede: "Browse lyric styles made from type, colour sweeps, shadows and motion. Download the Python source for a style you like and try it on your own timed lyrics.",
       moreLink: "More examples & motion studies",
       breadcrumbHome: "Gallery",
@@ -425,7 +425,7 @@ export function getUi(locale: Locale): UiStrings {
       pause: "Pause",
       loading: "Loading…",
       noscript: "Enable JavaScript to play the live preview.",
-      unavailable: "WebGL 2 preview is unavailable. You can still read or download the example.",
+      unavailable: "Live preview is unavailable. You can still read or download the example.",
       seekLabel: "Playback time",
       secondsUnit: "s",
       adjustTitle: "Controls",

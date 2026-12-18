@@ -1,0 +1,14 @@
+---
+const {zh} = Astro.props;
+---
+<div class="catalog-playback">
+  <small role="status" data-total></small>
+  <button type="button" data-motion hidden>
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <path class="stop" d="M3 2h3.5v12H3zm6.5 0H13v12H9.5z"/>
+      <path class="start" d="M4 2l10 6-10 6z"/>
+    </svg>
+    <span class="stop">{zh ? "暂停动画" : "Pause animations"}</span>
+    <span class="start">{zh ? "播放动画" : "Play animations"}</span>
+  </button>
+</div>

@@ -104,7 +104,9 @@ node site/check-editor.mjs
 npm --prefix site run preview
 ```
 
-产物 `build/docs-site/dist/` 是静态目录，本地提供该目录即可检查发布效果。浏览器通过共享的 Wasm Worker 编译进入视口的示例。预览按屏幕像素密度绘制，倍率最高取 2×。详情播放器至少保留场景尺寸。卡片共用透明的 WebGL 2 绘制层，帧率下降时最低降至 1×。构建程序按源字体的字面生成子集，仅保留示例使用的字符。中英文页面、卡片、详情播放器和组件弹窗共用这些场景和字体地址。编辑 Astro 和 CSS 时可以使用开发服务器；修改指南和示例场景后重启以重新生成内容。
+产物 `build/docs-site/dist/` 是静态目录，本地提供该目录即可检查发布效果。浏览器通过共享的 Wasm Worker 编译进入视口的示例。预览按屏幕像素密度绘制，倍率最高取 2×。详情播放器至少保留场景尺寸。卡片共用透明的 GPU 绘制层，帧率下降时最低降至 1×。构建程序按源字体的字面生成子集，仅保留示例使用的字符。中英文页面、卡片、详情播放器和组件弹窗共用这些场景和字体地址。编辑 Astro 和 CSS 时可以使用开发服务器；修改指南和示例场景后重启以重新生成内容。
+
+动态卡片在可见面积达到 40% 时循环播放，目标为 24 fps，悬停时为 30 fps，高负载时可降到 15 fps。缩略图按网格宽度和视口高度估算绘制面积，在 1× 到 2× 之间选择倍率，目标约为 150 万像素。主预览独立计时，展开工作台后暂停卡片。组件库和画廊共用播放偏好，首次访问遵循系统的「减少动态效果」设置。验证滚动和筛选时分别测试播放和暂停，并区分首次编译着色器和命中缓存的情况。
 
 ## 选择预览放在哪里
 
@@ -137,6 +139,12 @@ npm --prefix site run preview
 组件和画廊沿用目录 ID。独立教程从 Markdown 的 Python 代码块生成，按顺序在 `tools/live_examples.py` 的 `lessons` 中登记。检查双语代码和场景起止时间。历史截图和动图通过 `MEDIA_EXAMPLES` 关联可编辑实验，原始媒体保留作对照。构建后查看 `build/docs-site/live-coverage.json`。
 
 编辑器检查默认以无头模式运行 Chromium，可用 `CHROMIUM` 指定可执行文件。安装 DejaVu Sans 后运行 `LOCAL_FONTS=1 node site/check-editor.mjs` 可额外检查本机字体，无需桌面或 Xvfb。测试只在临时浏览器上下文中对回环站点预授权，关闭后失效。设置 `HEADED=1` 可在桌面上观察测试过程。GPU 性能和帧间隔需在目标显示环境中单独测量。
+
+### 验证两种预览后端
+
+构建后在有 GPU 的开发机上运行 `npm --prefix site run check:renderers`。测试分别强制指定 WebGPU 和 WebGL 2，各自启动临时 Chromium 进程并传入 `--enable-gpu`。WebGPU 启用 Vulkan，WebGL 2 用 ANGLE 的 OpenGL 后端。指定的后端不可用时直接报错。另用 `node site/check-editor.mjs` 模拟无适配器环境，验证自动回退到 WebGL 2。
+
+文档站默认申请硬件 WebGPU 适配器和设备，在工作线程中将场景着色器转成 WGSL。初始化失败时，控制台会记录使用 WebGL 2 的原因。Linux RDNA 4 环境下的画廊测试曾触发 GPU 队列重置，因此自动模式在该组合上使用 WebGL 2。可通过 `canvas.dataset.renderer` 检查实际后端。查询参数 `renderer=webgpu` 和 `renderer=webgl2` 用于强制指定后端。着色器错误和设备丢失会明确报告，不自动切换后端重试。
 
 ## 部署到 GitHub Pages
 

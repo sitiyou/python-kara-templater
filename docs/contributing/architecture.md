@@ -15,7 +15,7 @@ libplacebo Hooks.
 
 Cargo compiles the built-in stipple WGSL library at build time. Its read-only
 bindings expose the packed scene records and glyph mask atlas that the Hook
-and the WebGL preview already provide. Custom `ShaderPaint` and `ShaderMotion`
+and both browser preview backends already provide. Custom `ShaderPaint` and `ShaderMotion`
 receive their rendering context and parameters through function arguments.
 
 Use `Scene.layout()` for Rust-measured coordinates and display windows during

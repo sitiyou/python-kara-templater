@@ -7,14 +7,12 @@ import {
   previewPixelRatio,
 } from "./preview-renderer";
 
-const maxLoading = 2;
-
 class GalleryCards extends HTMLElement {
   connectedCallback() {
     this.lifecycle = new AbortController();
     const {signal} = this.lifecycle;
 
-    const preference = matchMedia("(prefers-reduced-motion: reduce)");
+    const catalog = this.closest(".catalog");
     const previews = new Map();
     const playing = new Set();
     const shown = new Set();
@@ -23,15 +21,24 @@ class GalleryCards extends HTMLElement {
 
     let covered = false;
     let animation = 0;
-    let loading = 0;
+    let loading = false;
+    let scrollTimer = 0;
     let gl;
     let contextLost = false;
     let dirty = true;
-    let targetScale = previewPixelRatio();
+    // Bound extra high-DPI work across the entire grid. Use the viewport,
+    // not the changing set of visible rows, to keep scale stable when scrolling.
+    function gridScale() {
+      const area = Math.max(1, grid.clientWidth * innerHeight);
+      const budgetScale = Math.floor(Math.sqrt(1_500_000 / area) * 4) / 4;
+      return Math.min(previewPixelRatio(), Math.max(1, budgetScale));
+    }
+    let targetScale = gridScale();
     let scale = targetScale;
     let lastTick = 0;
     let slowFrames = 0;
     let fastFrames = 0;
+    let rate = 24;
 
     function requestTick() {
       if (gl && !signal.aborted && !animation && !document.hidden) animation = requestAnimationFrame(tick);
@@ -43,11 +50,16 @@ class GalleryCards extends HTMLElement {
     }
 
     function layout() {
-      // The layer scrolls with its cards. Resize it to the visible slice of the
-      // gallery so neither the drawing buffer nor its CSS box spans the page.
+      // Anchor to complete visible rows. The canvas scrolls with the grid,
+      // so a wheel event alone never reallocates the buffer or redraws stills.
       const bounds = grid.getBoundingClientRect();
-      const offset = Math.max(0, Math.floor(-bounds.top));
-      const bottom = Math.min(grid.clientHeight, Math.ceil(innerHeight - bounds.top));
+      let offset = grid.clientHeight;
+      let bottom = 0;
+      for (const {element} of shown) {
+        const rect = element.getBoundingClientRect();
+        offset = Math.min(offset, Math.floor(rect.top - bounds.top));
+        bottom = Math.max(bottom, Math.ceil(rect.bottom - bounds.top));
+      }
       const width = shown.size ? Math.max(1, grid.clientWidth) : 1;
       const height = shown.size ? Math.max(1, bottom - offset) : 1;
       const pixelWidth = Math.max(1, Math.round(width * scale));
@@ -82,7 +94,7 @@ class GalleryCards extends HTMLElement {
         );
       }
       surface.style.clipPath = clipping.length ? `path("${clipping.join(" ")}")` : "";
-      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.clear();
     }
 
     function adjustResolution(now) {
@@ -93,11 +105,18 @@ class GalleryCards extends HTMLElement {
       slowFrames = steady && delta > 45 ? slowFrames + 1 : 0;
       fastFrames = steady && delta < 35 ? fastFrames + 1 : 0;
       lastTick = playing.size ? now : 0;
-      if (slowFrames >= 4 && scale > 1) {
+      if (slowFrames >= 4 && scale === 1) {
+        rate = 15;
+      } else if (fastFrames >= 120 && rate === 15) {
+        rate = 24;
+        fastFrames = 0;
+      } else if (slowFrames >= 4 && scale > 1) {
         scale = Math.max(1, scale - 0.25);
+        slowFrames = 0;
         dirty = true;
       } else if ((!playing.size || fastFrames >= 120) && scale < targetScale) {
         scale = playing.size ? Math.min(targetScale, scale + 0.25) : targetScale;
+        fastFrames = 0;
         dirty = true;
       }
     }
@@ -105,19 +124,34 @@ class GalleryCards extends HTMLElement {
     function tick(now) {
       animation = 0;
       if (document.hidden || !gl) return;
+      // Never queue more grid submissions while the GPU is still drawing.
+      if (gl.busy) {
+        requestTick();
+        return;
+      }
       adjustResolution(now);
       if (dirty) layout();
       for (const preview of shown) {
-        if (playing.has(preview)) preview.elapsed = Math.max(0, (now - preview.started) / 1000);
+        if (playing.has(preview)) {
+          // Batch the grid on one clock. Changing the sampling rate must not
+          // restart the loop or change the duration of the endpoint holds.
+          const fps = preview.hovered && rate === 24 ? 30 : rate;
+          const sample = Math.floor(now * fps / 1000);
+          if (!dirty && sample === preview.sample && fps === preview.rate) continue;
+          preview.sample = sample;
+          preview.rate = fps;
+          preview.elapsed = Math.max(0, (now - preview.started) / 1000);
+        }
         const {scene} = preview;
         const frame = preview.startedOnce
-          ? loopFrame(scene, preview.elapsed, preview.hold, 30)
+          ? loopFrame(scene, preview.elapsed, preview.hold)
           : Math.min(scene.frames - 1, Math.round(preview.still * scene.fps));
         if (dirty || frame !== preview.frame) {
           scene.draw(frame, ...preview.viewport);
           preview.frame = frame;
         }
       }
+      gl.present();
       dirty = false;
       if (playing.size) requestTick();
     }
@@ -153,7 +187,7 @@ class GalleryCards extends HTMLElement {
         !covered &&
         !document.hidden &&
         !preview.failed &&
-        preview.intent &&
+        catalog.dataset.playing === "true" &&
         preview.visible &&
         !preview.element.closest("[hidden]")
       );
@@ -163,7 +197,10 @@ class GalleryCards extends HTMLElement {
       if (!inView(preview)) release(preview);
       if (!preview.scene) return;
       const active = Boolean(wantsPlayback(preview));
-      if (active) preview.startedOnce = true;
+      if (active && !preview.startedOnce) {
+        preview.elapsed = preview.offset * preview.scene.duration;
+        preview.startedOnce = true;
+      }
       setPlaying(preview, active);
     }
 
@@ -179,6 +216,14 @@ class GalleryCards extends HTMLElement {
       console.warn(error);
     }
 
+    surface.addEventListener("previewlost", () => {
+      contextLost = true;
+      for (const preview of previews.values()) {
+        release(preview);
+        showAvailability(preview);
+      }
+      gl = null;
+    }, {signal});
     surface.addEventListener(
       "webglcontextlost",
       (event) => {
@@ -204,12 +249,16 @@ class GalleryCards extends HTMLElement {
     );
 
     async function load(preview) {
-      preview.loading = true;
-      loading++;
       try {
         const {buffer} = await compileScene(preview.element.dataset.scene);
         if (signal.aborted || !gl || gl.isContextLost() || document.hidden || !inView(preview)) return;
-        preview.scene = compiledPreview(gl, buffer);
+        const scene = await compiledPreview(gl, buffer, signal);
+        if (signal.aborted || !gl || gl.isContextLost() || document.hidden || !inView(preview)) {
+          scene.dispose();
+          return;
+        }
+        preview.linked = true;
+        preview.scene = scene;
         preview.radius = Math.max(0, parseFloat(getComputedStyle(preview.element).borderTopLeftRadius) - 1);
         shown.add(preview);
         invalidate();
@@ -217,20 +266,20 @@ class GalleryCards extends HTMLElement {
       } catch (error) {
         if (!signal.aborted && gl && !gl.isContextLost()) report(preview, error);
       } finally {
-        preview.loading = false;
-        loading--;
+        loading = false;
         pump();
       }
     }
 
-    function pump() {
-      if (covered || signal.aborted || contextLost || document.hidden || loading >= maxLoading) return;
+    async function pump() {
+      if (covered || signal.aborted || contextLost || document.hidden || loading) return;
       const ready = [...previews.values()].filter(
-        (preview) => !preview.scene && !preview.loading && !preview.failed && inView(preview),
+        (preview) => !preview.scene && !preview.failed && (!scrollTimer || preview.linked) && inView(preview),
       );
       if (!ready.length) return;
       try {
-        gl ??= createContext(surface, true);
+        loading = true;
+        gl ??= await createContext(surface, true, signal);
       } catch (error) {
         for (const preview of previews.values()) {
           preview.failed = true;
@@ -241,7 +290,8 @@ class GalleryCards extends HTMLElement {
       }
       // Prioritize playback over stills while leaving all visible cards eligible.
       ready.sort((a, b) => Number(Boolean(wantsPlayback(b))) - Number(Boolean(wantsPlayback(a))));
-      for (const preview of ready.slice(0, maxLoading - loading)) load(preview);
+      // A second link can block even the first card's texture upload checks.
+      load(ready[0]);
     }
 
     function update() {
@@ -249,10 +299,11 @@ class GalleryCards extends HTMLElement {
       pump();
     }
 
+    catalog.addEventListener("catalog-motion", update, {signal});
     this.addEventListener(
       "catalog-change",
       () => {
-        covered = !!this.closest(".catalog").querySelector(".expanded");
+        covered = !!catalog.querySelector(".expanded");
         update();
         invalidate();
       },
@@ -271,17 +322,24 @@ class GalleryCards extends HTMLElement {
       },
       {signal},
     );
-    window.addEventListener("scroll", invalidate, {signal, passive: true});
-    window.addEventListener("resize", invalidate, {signal});
-    const resize = new ResizeObserver(invalidate);
-    resize.observe(grid);
-    observePreviewPixelRatio(() => {
-      const next = previewPixelRatio();
-      if (next === targetScale) return;
-      targetScale = next;
-      scale = targetScale;
+    // Defer cold driver work until scrolling settles. Previously linked
+    // cards can re-enter immediately without retaining offscreen textures.
+    window.addEventListener("scroll", () => {
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        scrollTimer = 0;
+        pump();
+      }, 110);
+    }, {signal, passive: true});
+    function resizeGrid() {
+      const next = gridScale();
+      if (next !== targetScale) scale = targetScale = next;
       invalidate();
-    }, signal);
+    }
+    window.addEventListener("resize", resizeGrid, {signal});
+    const resize = new ResizeObserver(resizeGrid);
+    resize.observe(grid);
+    observePreviewPixelRatio(resizeGrid, signal);
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -306,20 +364,13 @@ class GalleryCards extends HTMLElement {
         hold: Number(element.dataset.hold),
         still: Number(element.dataset.still),
         elapsed: 0,
+        offset: (previews.size * 0.382) % 1,
       };
       previews.set(element, preview);
       if (animated) {
         const tile = element.closest(".tile");
         const hover = (event) => {
-          preview.intent =
-            event.type === "pointerenter" && event.pointerType === "mouse" && !preference.matches;
-          if (!preview.intent) {
-            preview.startedOnce = false;
-            preview.elapsed = 0;
-            invalidate();
-          }
-          sync(preview);
-          pump();
+          preview.hovered = event.type === "pointerenter" && event.pointerType === "mouse";
         };
         tile.addEventListener("pointerenter", hover, {signal});
         tile.addEventListener("pointerleave", hover, {signal});
@@ -330,10 +381,12 @@ class GalleryCards extends HTMLElement {
     signal.addEventListener(
       "abort",
       () => {
+        clearTimeout(scrollTimer);
         observer.disconnect();
         resize.disconnect();
         cancelAnimationFrame(animation);
         for (const preview of previews.values()) release(preview);
+        gl?.destroy();
         surface.width = surface.height = 1;
       },
       {once: true},

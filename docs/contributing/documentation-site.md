@@ -104,7 +104,9 @@ node site/check-editor.mjs
 npm --prefix site run preview
 ```
 
-The output in `build/docs-site/dist/` is static. The browser compiles examples as they enter the viewport in a shared Wasm worker. Previews scale for display pixel density, up to 2×. The detail player keeps at least the scene dimensions. Cards share a transparent WebGL 2 layer that can reduce its resolution to 1× when frame delivery slows. The build publishes one subset per source face, containing the characters used by the examples. The same scene and font URLs are shared by both languages and by the cards, detail players, and component dialogs. Serve that directory locally to check the published layout. Use the dev server for live edits to Astro and CSS. Restart it after changing guides or example scenes to stage them again.
+The output in `build/docs-site/dist/` is static. The browser compiles examples as they enter the viewport in a shared Wasm worker. Previews scale for display pixel density, up to 2×. The detail player keeps at least the scene dimensions. Cards share a transparent GPU layer that can reduce its resolution to 1× when frame delivery slows. The build publishes one subset per source face, containing the characters used by the examples. The same scene and font URLs are shared by both languages and by the cards, detail players, and component dialogs. Serve that directory locally to check the published layout. Use the dev server for live edits to Astro and CSS. Restart it after changing guides or example scenes to stage them again.
+
+Animated cards loop when at least 40% visible. They target 24 fps, or 30 fps under the pointer, and can drop to 15 fps under load. The grid chooses a scale between 1× and 2× based on its width and the viewport height, targeting about 1.5 million pixels. The main preview has its own playback clock. Expanding it suspends the grid. The library and gallery share a saved playback preference and initially follow the system’s reduced motion setting. Check scrolling and filtering with playback both enabled and paused. Measure first visits separately from cached shader runs.
 
 ## Choose where to put a preview
 
@@ -137,6 +139,12 @@ Add `<!-- live-example id="stipple-wake" -->` on its own line at the same point 
 Use catalogue IDs for components and gallery scripts. For a standalone tutorial, register its Python fences in order in `lessons` in `tools/live_examples.py`. Check both translations and the scene window. Map historical captures to related editable experiments in `MEDIA_EXAMPLES`. Keep the original media for comparison. Review `build/docs-site/live-coverage.json` after building.
 
 The editor check runs Chromium headlessly by default. Set `CHROMIUM` to select the executable. With DejaVu Sans installed, run `LOCAL_FONTS=1 node site/check-editor.mjs` to test local fonts without a display or Xvfb. The temporary browser context grants access only to the loopback test origin and discards the permission on close. Set `HEADED=1` to watch the test on a desktop. Measure GPU performance and frame pacing separately on the target display.
+
+### Test both preview backends
+
+Run `npm --prefix site run check:renderers` on a GPU workstation after building. This runs the editor suite twice with strict backend selection. Each test starts a temporary Chromium process with `--enable-gpu`. WebGPU enables Vulkan and WebGL 2 uses ANGLE with OpenGL. An unavailable backend fails its check. The separate `node site/check-editor.mjs` run simulates a missing adapter and verifies the automatic WebGL 2 fallback.
+
+By default the site requests a hardware WebGPU adapter and device, then translates the scene shader to WGSL in a worker. If initialization fails, the console reports why WebGL 2 was selected. Linux RDNA 4 uses WebGL 2 automatically because the WebGPU gallery triggered a graphics queue reset in testing. Inspect `canvas.dataset.renderer` to verify the active backend. The `renderer=webgpu` and `renderer=webgl2` query parameters force one backend for diagnostics. Shader errors and device loss are reported without retrying the scene on another backend.
 
 ## Deploy to GitHub Pages
 

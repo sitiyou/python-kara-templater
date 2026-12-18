@@ -11,7 +11,7 @@ async function loadPreview(gl, base, signal, report, showAdvisory, tunable) {
   const values = {};
   const first = await compileScene(base);
   signal.throwIfAborted();
-  let current = compiledPreview(gl, first.buffer);
+  let current = await compiledPreview(gl, first.buffer, signal);
   showAdvisory(first.advisory);
   if (!first.band || !tunable) return current;
   const parameters = Object.entries(bandControls).map(([key, control]) => {
@@ -29,7 +29,11 @@ async function loadPreview(gl, base, signal, report, showAdvisory, tunable) {
         const data = await compileScene(base, values);
         if (signal.aborted || disposed) return;
         if (version === latest) {
-          const next = compiledPreview(gl, data.buffer);
+          const next = await compiledPreview(gl, data.buffer, signal);
+          if (disposed || signal.aborted || version !== latest) {
+            next.dispose();
+            continue;
+          }
           current.dispose();
           current = next;
           current.draw(lastFrame);
@@ -66,7 +70,7 @@ class LivePreview extends HTMLElement {
 
   disconnectedCallback() {
     this.lifecycle?.abort();
-    this.gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    this.gl?.destroy();
     this.gl = null;
   }
 
@@ -153,6 +157,7 @@ class LivePreview extends HTMLElement {
       },
       {once: true},
     );
+    canvas.addEventListener("previewlost", () => report(Error("WebGPU device lost")), {signal});
     canvas.addEventListener(
       "webglcontextlost",
       () => {
@@ -163,7 +168,7 @@ class LivePreview extends HTMLElement {
     );
 
     try {
-      this.gl ??= createContext(canvas);
+      this.gl ??= await createContext(canvas, false, signal);
       scene = await loadPreview(this.gl, this.dataset.resources, signal, report, showAdvisory, Boolean(parameters));
       signal.throwIfAborted();
       let {fps, frames, continuous, duration} = scene;
@@ -201,6 +206,21 @@ class LivePreview extends HTMLElement {
         position.textContent = `${time} / ${(scene.start + duration).toFixed(2)}${secondsUnit}`;
       }
 
+      const catalog = this.closest(".catalog");
+      const autoplay = () => catalog?.dataset.playing === "true" && this.dataset.animated === "true";
+      let wanted = autoplay();
+      let visible = false;
+      function syncPlayback() {
+        if (signal.aborted) return;
+        if (!catalog && (!visible || document.hidden)) wanted = false;
+        if (wanted && visible && !document.hidden) {
+          if (!animation) play();
+        } else if (animation) pause();
+      }
+      function manualPause() {
+        wanted = false;
+        pause();
+      }
       let speed = 1;
       function play() {
         const start = performance.now() - (hold ? elapsed : frame / fps) * 1000 / speed;
@@ -219,15 +239,19 @@ class LivePreview extends HTMLElement {
       const edit = this.querySelector("[data-edit]");
       if (edit) {
         const transport = {
-          step: delta => {pause(); draw(Math.max(0, Math.min(frames - 1, frame + delta)));},
+          step: delta => {manualPause(); draw(Math.max(0, Math.min(frames - 1, frame + delta)));},
           speed: value => {
             speed = value;
             if (animation) {pause(); play();}
           },
           get progress(){return frame/Math.max(1,frames-1);},
           get time() {return scene.start + frame / fps;},
-          replace: ({buffer, width, height}) => {
-            const next = compiledPreview(this.gl, buffer);
+          replace: async ({buffer, width, height}, isCurrent) => {
+            const next = await compiledPreview(this.gl, buffer, signal);
+            if (signal.aborted || !isCurrent()) {
+              next.dispose();
+              return;
+            }
             const playing = Boolean(animation);
             const time = transport.time;
             pause();
@@ -266,24 +290,26 @@ class LivePreview extends HTMLElement {
         if (this.dataset.open === "true") edit.click();
       }
       const visibility = new IntersectionObserver(([entry]) => {
-        if (!entry.isIntersecting) pause();
+        visible = entry.isIntersecting;
+        syncPlayback();
       });
-      visibility.observe(this);
+      visibility.observe(catalog ? canvas : this);
       signal.addEventListener("abort", () => visibility.disconnect(), {once:true});
-      const toggle = () => (animation ? pause() : play());
+      const toggle = () => {
+        wanted = !animation;
+        syncPlayback();
+      };
       button.addEventListener("click", toggle, {signal});
       canvas.addEventListener("click", toggle, {signal});
-      document.addEventListener(
-        "visibilitychange",
-        () => {
-          if (document.hidden) pause();
-        },
-        {signal},
-      );
+      catalog?.addEventListener("catalog-motion", () => {
+        wanted = autoplay();
+        syncPlayback();
+      }, {signal});
+      document.addEventListener("visibilitychange", syncPlayback, {signal});
       seek.addEventListener(
         "input",
         () => {
-          pause();
+          manualPause();
           draw(seek.valueAsNumber);
           elapsed = frame / fps + hold;
         },

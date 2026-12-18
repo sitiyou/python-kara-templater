@@ -483,76 +483,263 @@ kara-preview [hidden] {
 kara-example {
   display: block;
   min-height: 12rem;
-  margin-block: 1.25rem;
+  margin-block: 1.35rem;
+  padding: 0.9rem;
+  border-radius: 0.95rem;
+  border: 1px solid var(--sl-color-hairline);
+  background: var(--kara-surface);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
 }
+
+:root[data-theme="light"] kara-example {
+  box-shadow: 0 8px 24px rgba(15, 20, 35, 0.06);
+}
+
+.playground-stage kara-example {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
 .edit-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: .45rem;
-  padding-block: .65rem;
+  gap: 0.45rem;
+  padding-block: 0.7rem 0.45rem;
 }
-.edit-tools button, .edit-tools select {
-  font: 550 .82rem var(--sl-font);
-  color: var(--sl-color-white);
+
+.edit-tools button,
+.edit-tools select {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-family: var(--sl-font);
+  font-size: 0.8rem;
+  font-weight: 550;
+  color: var(--sl-color-gray-1);
   border: 1px solid var(--sl-color-hairline);
   background: var(--kara-surface-elevated);
-  border-radius: .48rem;
-  padding: .38rem .65rem;
+  border-radius: 0.5rem;
+  padding: 0.38rem 0.72rem;
   cursor: pointer;
   max-width: 100%;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 120ms ease;
 }
-.edit-tools button:is(:hover,[aria-pressed=true],[data-edit]) {
+
+.edit-tools button:hover:not(:disabled),
+.edit-tools select:hover,
+.edit-tools button:is([aria-pressed="true"], [data-edit]) {
   color: var(--sl-color-accent-high);
-  border-color: var(--kara-gold);
+  border-color: color-mix(in srgb, var(--kara-gold) 72%, var(--sl-color-hairline));
+  background: var(--sl-color-accent-low);
 }
-.edit-tools button:disabled { opacity: .5; cursor: wait; }
-.editor-panel { min-width: 0; }
+
+.edit-tools button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.edit-tools button:disabled {
+  opacity: 0.48;
+  cursor: wait;
+}
+
+.editor-panel {
+  min-width: 0;
+  display: grid;
+  gap: 0.6rem;
+  align-content: start;
+}
+
+.editor-panel .edit-tools.fields {
+  padding: 0.75rem 0.9rem;
+  border-radius: 0.72rem;
+  border: 1px solid var(--sl-color-hairline);
+  background: var(--kara-surface-elevated);
+  gap: 0.65rem 1.2rem;
+}
+
+.sl-markdown-content .catalog .preview:not(.expanded) .editor-panel .edit-tools.fields {
+  padding: 0.45rem 0.1rem;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.editor-panel .edit-tools.actions {
+  padding-block: 0.2rem 0;
+}
+
 .editor-panel .cm-editor {
-  background: #111625;
-  border-radius: .65rem;
-  color: #e1e8ff;
-  font-size: .85rem;
+  background: #0f1320;
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 0.75rem;
+  color: #e2e8f8;
+  font-size: 0.84rem;
   overflow: hidden;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.24);
 }
-.editor-panel .cm-scroller { max-height: 24rem; font-family: var(--sl-font-mono); }
-.editor-panel .cm-gutters { background: #151c2e; color: #96a6ca; border: 0; }
-.editor-panel .cm-activeLine, .editor-panel .cm-activeLineGutter {background: #26304a;}
-.editor-panel .cm-content {caret-color:white;}
-.edit-status { display: block; font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-.edit-status.failure { color: var(--sl-color-red-high); }
-.editor-panel small { color: var(--sl-color-gray-3); }
-.preview-screen.comparing { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: center; }
-.preview-screen.comparing canvas + canvas { border-left: 1px solid #ffffff40; }
+
+:root[data-theme="light"] .editor-panel .cm-editor {
+  box-shadow: 0 6px 18px rgba(15, 20, 35, 0.08);
+}
+
+.editor-panel .cm-scroller {
+  max-height: 24rem;
+  font-family: var(--sl-font-mono);
+  line-height: 1.55;
+}
+
+.editor-panel .cm-gutters {
+  background: #14192a;
+  color: #7c8cb2;
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.editor-panel .cm-activeLine,
+.editor-panel .cm-activeLineGutter {
+  background: rgba(245, 185, 91, 0.08);
+}
+
+.editor-panel .cm-content {
+  caret-color: var(--kara-gold-bright);
+}
+
+.edit-status {
+  display: block;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--sl-color-gray-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.edit-status:not(:empty) {
+  padding: 0.48rem 0.72rem;
+  border-radius: 0.55rem;
+  border: 1px solid var(--sl-color-hairline-light);
+  background: var(--kara-surface-elevated);
+}
+
+.edit-status.failure {
+  color: var(--sl-color-red-high);
+  border-color: color-mix(in srgb, #f87171 45%, var(--sl-color-hairline));
+  background: color-mix(in srgb, #f87171 10%, var(--kara-surface));
+}
+
+.editor-panel small {
+  color: var(--sl-color-gray-3);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+.preview-screen.comparing {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+}
+
+.preview-screen.comparing canvas + canvas {
+  border-left: 1px solid rgba(255, 255, 255, 0.24);
+}
+
 kara-preview.expanded {
-  position: fixed; inset: 0; overflow: auto; z-index: 100;
-  background: var(--sl-color-bg); padding: 2vw; margin: 0;
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  z-index: 100;
+  background: var(--sl-color-bg);
+  padding: clamp(1rem, 2.2vw, 2rem);
+  margin: 0;
 }
-@media(min-width: 960px) {
+
+@media (min-width: 960px) {
   :is(kara-example[data-playground] kara-preview.editing, kara-preview.expanded) {
     display: grid;
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
     grid-template-rows: auto auto auto 1fr;
-    column-gap: 1.25rem;
+    column-gap: 1.35rem;
     align-content: start;
   }
+
   :is(kara-example[data-playground], .expanded) .editor-panel {
-    grid-column: 2; grid-row: 1/5;
+    grid-column: 2;
+    grid-row: 1 / 5;
   }
-  :is(kara-example[data-playground], .expanded) .cm-scroller {max-height: 60vh;}
+
+  :is(kara-example[data-playground], .expanded) .cm-scroller {
+    max-height: 60vh;
+  }
 }
-.editor-panel .edit-tools:empty { display: none; }
+
+.editor-panel .edit-tools:empty {
+  display: none;
+}
+
 .editor-panel .edit-tools label {
-  display: inline-flex; align-items: center; gap: .4rem; font-size: .8rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.48rem;
+  font-size: 0.8rem;
+  color: var(--sl-color-gray-1);
 }
-.editor-panel input[type=color] { width: 2rem; height: 1.6rem; padding: 0; }
-.editor-panel input[type=range] { width: 6rem; accent-color: var(--kara-gold); }
-.editor-panel output { font-variant-numeric: tabular-nums; }
-.preview-screen .layout-overlay, .preview-screen .editor-video {
-  position: absolute; inset: 0; width: 100%; height: 100%; pointer-events:none; object-fit:contain;
+
+.editor-panel input[type="color"] {
+  width: 2.1rem;
+  height: 1.65rem;
+  padding: 0.1rem;
+  border: 1px solid var(--sl-color-hairline);
+  border-radius: 0.4rem;
+  background: var(--sl-color-bg);
+  cursor: pointer;
 }
-.preview-screen.comparing :is(.layout-overlay,.editor-video) { width:50%; }
-.preview-screen .editor-video ~ canvas { position: relative; }
-.layout-overlay { z-index:1; }
-.layout-overlay polygon { fill:none; stroke:#a4c7ff; vector-effect: non-scaling-stroke; }
-.layout-overlay polygon.sung {fill:#ffc33433; stroke:#ffc334;}
+
+.editor-panel input[type="range"] {
+  width: 6.5rem;
+  accent-color: var(--kara-gold);
+}
+
+.editor-panel output {
+  font-family: var(--sl-font-mono);
+  font-size: 0.76rem;
+  color: var(--sl-color-gray-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.preview-screen .layout-overlay,
+.preview-screen .editor-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  object-fit: contain;
+}
+
+.preview-screen.comparing :is(.layout-overlay, .editor-video) {
+  width: 50%;
+}
+
+.preview-screen .editor-video ~ canvas {
+  position: relative;
+}
+
+.layout-overlay {
+  z-index: 1;
+}
+
+.layout-overlay polygon {
+  fill: none;
+  stroke: #a4c7ff;
+  vector-effect: non-scaling-stroke;
+}
+
+.layout-overlay polygon.sung {
+  fill: #ffc33433;
+  stroke: #ffc334;
+}

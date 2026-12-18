@@ -4,6 +4,7 @@ import {assetUrl, getUi, type Locale, url} from "../lib/i18n";
 import {recipes, localizeDemo} from "../lib/gallery";
 import CardPreview from "./CardPreview.astro";
 import LivePreview from "./LivePreview.astro";
+import CatalogPlayback from "./CatalogPlayback.astro";
 import PreviewGrid from "./PreviewGrid.astro";
 
 interface Props {
@@ -46,11 +47,17 @@ const colors: Record<string, string> = {
 >
   <div class="catalog showcase not-content" data-default="oblique-fold">
     <div class="title">
-      <h1>
-        {ui.gallery.title}
-        <span class="no">{recipes.length}</span>
-      </h1>
-      <small>{zh ? "选择下方作品，在同一画面里预览与切换" : "Select a piece below to preview it here"}</small>
+      <div class="title-copy">
+        <p class="catalog-eyebrow">
+          <span class="eyebrow-pulse" aria-hidden="true"></span>
+          {zh ? "精选卡拉 OK 配方" : "Curated Karaoke Recipes"}
+        </p>
+        <h1>
+          {ui.gallery.title}
+          <span class="no">{recipes.length}</span>
+        </h1>
+      </div>
+      <small class="title-hint">{zh ? "选择下方作品，在同一画面里预览与切换" : "Select a piece below to preview it here"}</small>
     </div>
     <section class="feature">
       <div data-stage></div>
@@ -81,7 +88,7 @@ const colors: Record<string, string> = {
           <button data-group={c.label}>{c.label}</button>
         ))}
       </div>
-      <small data-total role="status"></small>
+      <CatalogPlayback zh={zh} />
     </div>
     <PreviewGrid>
       {recipes.map((raw) => {
@@ -103,12 +110,15 @@ const colors: Record<string, string> = {
               title={demo.title}
               locale={locale}
             />
-            <button class="label" data-inspect={demo.id}>
-              {demo.title}
-              <span class="no" aria-hidden="true">
-                ↗
-              </span>
-            </button>
+            <div class="tile-body">
+              <button class="label" data-inspect={demo.id}>
+                <span>{demo.title}</span>
+                <span class="no" aria-hidden="true">
+                  ↗
+                </span>
+              </button>
+              <span class="tile-tag">{group.label}</span>
+            </div>
             <div hidden data-info>
               <div class="kicker">
                 {zh ? "精选模板" : "FEATURED"}　/　{group.label}

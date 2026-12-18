@@ -4,7 +4,7 @@ ASS supplies the lyrics and their timing. Export the composed scene as a Hook or
 
 ## How the scene shader is built
 
-Naga validates WGSL materials and motion. The shared Rust compiler packages the translated shaders with the glyph masks, resource tables and timing data. A static site can ship this compiler as Wasm. WebGL 2 draws the resulting preview.
+Naga validates WGSL materials and motion. The shared Rust compiler packages the translated shaders with the glyph masks, resource tables and timing data. A static site can ship this compiler as Wasm. The documentation site prefers WebGPU and uses WebGL 2 when WebGPU is unavailable.
 
 | Goal | Entry point |
 | --- | --- |

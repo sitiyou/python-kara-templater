@@ -33,11 +33,50 @@ export function observePreviewPixelRatio(update, signal) {
   watch();
 }
 
-export function createContext(canvas, preserveDrawingBuffer = false) {
+let factory;
+
+async function selectRenderer() {
+  const requested = new URLSearchParams(location.search).get("renderer") ?? "auto";
+  if (requested === "webgl2") return webGLContext;
+  if (requested !== "auto" && requested !== "webgpu") throw Error("Unknown renderer: " + requested);
+  let device;
+  try {
+    const adapter = await navigator.gpu?.requestAdapter();
+    if (!adapter || adapter.info?.isFallbackAdapter) throw Error("No hardware WebGPU adapter");
+    // Chromium on Linux/RDNA 4 reset the graphics queue under a full gallery.
+    // Leave forced backends explicit so regression tests never pass via fallback.
+    if (requested === "auto" && adapter.info?.architecture === "rdna-4" && /Linux/.test(navigator.userAgent))
+      throw Error("WebGPU preview disabled on Linux RDNA 4 after a GPU timeout");
+    if (!document.createElement("canvas").getContext("webgpu")) throw Error("No WebGPU canvas support");
+    device = await adapter.requestDevice();
+  } catch (error) {
+    if (requested === "webgpu") throw error;
+    console.warn("Using WebGL 2 because WebGPU initialization failed.", error);
+    return webGLContext;
+  }
+  const {webGPUFactory} = await import("./preview-webgpu.js");
+  return webGPUFactory(device);
+}
+
+export async function createContext(canvas, grid = false, signal) {
+  const create = await (factory ??= selectRenderer());
+  signal?.throwIfAborted();
+  const context = create(canvas, grid);
+  canvas.dataset.renderer = create === webGLContext ? "webgl2" : "webgpu";
+  return context;
+}
+
+function webGLContext(canvas, preserveDrawingBuffer) {
   const gl = canvas.getContext("webgl2", {alpha: true, premultipliedAlpha: true, antialias: false, preserveDrawingBuffer});
   if (!gl) throw new Error("This browser could not start WebGL 2.");
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  return gl;
+  return {
+    compile: (...args) => createPreview(gl, ...args),
+    clear: () => gl.clear(gl.COLOR_BUFFER_BIT),
+    present() {},
+    isContextLost: () => gl.isContextLost(),
+    destroy: () => gl.getExtension("WEBGL_lose_context")?.loseContext(),
+  };
 }
 
 function makeShader(gl, type, source) {
@@ -48,7 +87,7 @@ function makeShader(gl, type, source) {
   return shader;
 }
 
-function makeProgram(gl, fragment) {
+async function makeProgram(gl, fragment, signal) {
   const program = gl.createProgram();
   if (!program) throw new Error("Could not allocate a preview program.");
   const shaders = [];
@@ -56,7 +95,17 @@ function makeProgram(gl, fragment) {
     shaders.push(makeShader(gl, gl.VERTEX_SHADER, vertexSource));
     shaders.push(makeShader(gl, gl.FRAGMENT_SHADER, fragment));
     for (const shader of shaders) gl.attachShader(program, shader);
+    const parallel = gl.getExtension("KHR_parallel_shader_compile");
     gl.linkProgram(program);
+    // LINK_STATUS waits for the driver. Poll completion first on supporting GPUs.
+    if (parallel) {
+      while (!gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
+        if (gl.isContextLost()) throw Error("WebGL context lost during shader compilation.");
+        signal?.throwIfAborted();
+        await new Promise(requestAnimationFrame);
+      }
+    }
+    signal?.throwIfAborted();
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
       throw new Error(shaders.map((shader) => gl.getShaderInfoLog(shader)).filter(Boolean).join("\n")
         || gl.getProgramInfoLog(program) || "Could not link the preview shader.");
@@ -90,29 +139,46 @@ function makeTexture(gl, size, data, isMask) {
   } else {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, width, height, 0, gl.RGBA, gl.FLOAT, data);
   }
-  if (gl.getError() !== gl.NO_ERROR) {
-    gl.deleteTexture(texture);
-    throw new Error("Could not upload a preview texture.");
-  }
   return texture;
 }
 
-export function compiledPreview(gl, buffer) {
+export async function compiledPreview(context, buffer, signal) {
   const header = new DataView(buffer);
   const metaEnd = 12 + header.getUint32(0, true);
   const fragEnd = metaEnd + header.getUint32(4, true);
   const maskEnd = fragEnd + header.getUint32(8, true);
   const decoder = new TextDecoder();
   const meta = JSON.parse(decoder.decode(new Uint8Array(buffer, 12, metaEnd - 12)));
-  return createPreview(gl, meta, decoder.decode(new Uint8Array(buffer, metaEnd, fragEnd - metaEnd)),
-    new Uint8Array(buffer, fragEnd, maskEnd - fragEnd), new Float32Array(buffer, maskEnd));
+  const renderer = await context.compile(meta, decoder.decode(new Uint8Array(buffer, metaEnd, fragEnd - metaEnd)),
+    new Uint8Array(buffer, fragEnd, maskEnd - fragEnd), new Float32Array(buffer, maskEnd), signal);
+  const parameters = Object.entries(meta.parameters ?? {}).map(([name, slot]) => ({
+    name,
+    kind: slot.kind,
+    defaults: slot.default,
+    control: slot.control ?? {},
+    locations: slot.uniforms.map((symbol) => renderer.location(symbol)),
+  }));
+  for (const slot of parameters) renderer.setParameter(slot, slot.defaults);
+  const continuous = meta.time?.version === 1;
+  const [fps, start, duration, frames] = continuous
+    ? [meta.previewSeekRate ?? 60, meta.time.start, meta.time.end - meta.time.start,
+      Math.ceil((meta.time.end - meta.time.start) * (meta.previewSeekRate ?? 60))]
+    : [meta.clock[0], meta.clock[1] / meta.clock[0], meta.clock[2] / meta.clock[0], meta.clock[2]];
+  return {
+    start, fps, frames, continuous, duration, parameters,
+    setParameter: renderer.setParameter,
+    dispose: renderer.dispose,
+    draw(frame, ...viewport) {
+      renderer.draw(continuous ? start + frame / fps : (meta.clock[1] + frame) / fps, ...viewport);
+    },
+  };
 }
 
-function createPreview(gl, data, frag, mask, table) {
+async function createPreview(gl, data, frag, mask, table, signal) {
   const materialSlots = Object.entries(data.parameters ?? {});
   const uniforms = materialSlots.flatMap(([, slot]) => slot.uniforms)
     .map((name) => `uniform float ${name};`).join("\n");
-  const program = makeProgram(gl, `${fragmentHeader}${uniforms}\n${frag}\nvoid main() { pixel = hook(); }`);
+  const program = await makeProgram(gl, `${fragmentHeader}${uniforms}\n${frag}\nvoid main() { pixel = hook(); }`, signal);
   const textures = [];
   function dispose() {
     for (const texture of textures) gl.deleteTexture(texture);
@@ -121,47 +187,30 @@ function createPreview(gl, data, frag, mask, table) {
   try {
     textures.push(makeTexture(gl, data.KARAMASK, mask, true));
     textures.push(makeTexture(gl, data.KARADATA, table, false));
+    if (gl.getError() !== gl.NO_ERROR) throw Error("Could not upload preview textures.");
     gl.useProgram(program);
     for (const [unit, name] of ["KARAMASK", "KARADATA"].entries()) {
       gl.uniform1i(gl.getUniformLocation(program, name), unit);
     }
     const timeLocation = gl.getUniformLocation(program, "PTS");
-    const parameters = materialSlots.map(([name, slot]) => ({
-      name,
-      kind: slot.kind,
-      defaults: slot.default,
-      control: slot.control ?? {},
-      locations: slot.uniforms.map((symbol) => gl.getUniformLocation(program, symbol)),
-    }));
     function setParameter(slot, values) {
       gl.useProgram(program);
       for (const [index, location] of slot.locations.entries()) {
         gl.uniform1f(location, values[index]);
       }
     }
-    for (const slot of parameters) setParameter(slot, slot.defaults);
-    const continuous = data.time?.version === 1;
-    const [fps, start, duration, frames] = continuous
-      ? [data.previewSeekRate ?? 60, data.time.start, data.time.end - data.time.start,
-        Math.ceil((data.time.end - data.time.start) * (data.previewSeekRate ?? 60))]
-      : [data.clock[0], data.clock[1] / data.clock[0], data.clock[2] / data.clock[0], data.clock[2]];
     return {
-      start,
-      fps,
-      frames,
-      continuous,
-      duration,
-      parameters,
+      location: name => gl.getUniformLocation(program, name),
       setParameter,
       dispose,
-      draw(frame, x = 0, y = 0, width = gl.drawingBufferWidth, height = gl.drawingBufferHeight) {
+      draw(time, x = 0, y = 0, width = gl.drawingBufferWidth, height = gl.drawingBufferHeight) {
         gl.viewport(x, y, width, height);
         gl.useProgram(program);
         for (const [unit, texture] of textures.entries()) {
           gl.activeTexture(gl.TEXTURE0 + unit);
           gl.bindTexture(gl.TEXTURE_2D, texture);
         }
-        gl.uniform1f(timeLocation, continuous ? start + frame / fps : (data.clock[1] + frame) / fps);
+        gl.uniform1f(timeLocation, time);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       },
     };

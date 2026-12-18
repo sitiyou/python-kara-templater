@@ -24,7 +24,7 @@ Compare the first sung note and a late note. A constant error suggests an offset
 
 ## Shader preview and playback
 
-A static preview needs the worker, Wasm binary, font bytes and a WebGL 2 context. Check the browser network panel for a missing resource under the deployed base path. For FFmpeg, test the libplacebo filter with a simple Hook first. For a sharp boundary in a soft glow, check both glow colours have the same border and positive blur.
+A static preview needs the worker, Wasm binary, font bytes and a WebGPU or WebGL 2 context. To isolate a driver issue, add `?renderer=webgl2` to the page URL (or `&renderer=webgl2` after an existing query). Check the browser network panel for a missing resource under the deployed base path. For FFmpeg, test the libplacebo filter with a simple Hook first. For a sharp boundary in a soft glow, check both glow colours have the same border and positive blur.
 
 If the lyrics appear twice, check whether the player is also showing the source ASS subtitle track. Disable that track when previewing the Hook.
 

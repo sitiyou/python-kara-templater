@@ -5,6 +5,7 @@
   "scripts": {
     "build": "astro build",
     "dev": "astro dev",
+    "check:renderers": "node check-editor.mjs webgpu && node check-editor.mjs webgl2",
     "preview": "astro preview",
     "prebuild": "cd .. && uv run --no-sync python -m tools.build_docs_site",
     "predev": "cd .. && uv run --no-sync python -m tools.build_docs_site"
@@ -23,7 +24,8 @@
     "@fontsource-variable/space-grotesk": "^5.3.0",
     "astro": "7.4.13",
     "codemirror": "6.0.2",
-    "pyodide": "314.0.8"
+    "pyodide": "314.0.8",
+    "web-naga": "1.0.1"
   },
   "devDependencies": {
     "playwright-core": "1.66.1"

@@ -27,8 +27,13 @@ const lede = !isSplash ? entry.data.description : "";
 
 {examples && examples.length > 0 && (
   <details class="reference-examples not-content">
-    <summary>{locale === "zh-cn" ? "在工作台中体验" : "Try in Playground"} · {examples.length}</summary>
-    {examples.map(item => <a href={url("playground/?example="+item.id,locale)}>{locale === "zh-cn" ? item.zh : item.title}</a>)}
+    <summary>
+      <span>{locale === "zh-cn" ? "在工作台中体验" : "Try in Playground"}</span>
+      <span class="reference-examples-count">{examples.length}</span>
+    </summary>
+    <div class="reference-examples-list">
+      {examples.map(item => <a href={url("playground/?example="+item.id,locale)}>{locale === "zh-cn" ? item.zh : item.title} ↗</a>)}
+    </div>
   </details>
 )}
 {!isSplash && <template id="inline-player"><LivePreview locale={locale} compact /></template>}
@@ -36,8 +41,58 @@ const lede = !isSplash ? entry.data.description : "";
   import "../lib/inline.js";
 </script>
 <style>
-  .reference-examples summary { cursor:pointer; color:var(--sl-color-accent-high); }
-  .reference-examples a { display:inline-block; margin:.4rem 1rem 0 0; font-size:.88rem; }
+  .reference-examples {
+    margin-top: 1rem;
+    padding: 0.65rem 0.9rem;
+    border-radius: 0.7rem;
+    border: 1px solid var(--sl-color-hairline);
+    background: var(--kara-surface);
+  }
+  .reference-examples summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--sl-color-accent-high);
+  }
+  .reference-examples-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.4rem;
+    padding: 0.05rem 0.42rem;
+    border-radius: 999px;
+    background: var(--sl-color-accent-low);
+    font-family: var(--sl-font-mono);
+    font-size: 0.72rem;
+  }
+  .reference-examples-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--sl-color-hairline-light);
+  }
+  .reference-examples a {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.28rem 0.65rem;
+    border-radius: 0.45rem;
+    border: 1px solid var(--sl-color-hairline);
+    background: var(--kara-surface-elevated);
+    color: var(--sl-color-gray-1);
+    font-size: 0.82rem;
+    text-decoration: none;
+    transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+  }
+  .reference-examples a:hover {
+    border-color: var(--kara-gold);
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-accent-high);
+  }
 	.page-head {
 		display: grid;
 		gap: 0.6rem;

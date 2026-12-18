@@ -6,6 +6,7 @@ import {selectRecipes} from "../lib/gallery";
 import {assetUrl, getUi, type Locale, url} from "../lib/i18n";
 import CardPreview from "./CardPreview.astro";
 import LivePreview from "./LivePreview.astro";
+import CatalogPlayback from "./CatalogPlayback.astro";
 import PreviewGrid from "./PreviewGrid.astro";
 
 interface Props {
@@ -81,14 +82,20 @@ const featured = [
 <StarlightPage frontmatter={{title: copy.title, description: copy.description, template: "splash"}}>
   <div class="catalog library not-content" data-default="sweep-width">
     <div class="title">
-      <h1>
-        {copy.title}
-        <span class="no">{components.length}</span>
-      </h1>
+      <div class="title-copy">
+        <p class="catalog-eyebrow">
+          <span class="eyebrow-pulse" aria-hidden="true"></span>
+          {zh ? "实时组件目录" : "Live Component Catalog"}
+        </p>
+        <h1>
+          {copy.title}
+          <span class="no">{components.length}</span>
+        </h1>
+      </div>
       <label class="lookup">
-        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
-          <circle cx="8" cy="8" r="6" />
-          <path d="M13 13l5 5" />
+        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <circle cx="8.5" cy="8.5" r="5.75" />
+          <path d="M13 13l4.5 4.5" />
         </svg>
         <input
           type="search"
@@ -104,7 +111,23 @@ const featured = [
             {id === "highlight" && <h3>{zh ? "歌词演出" : "Lyrics"}</h3>}
             {id === "typography" && <h3>{zh ? "字形与构图" : "Type & layout"}</h3>}
             <button data-group={id}>
-              {label}
+              <span class="side-head">
+                <svg class="side-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  {id === "highlight" && (<><path d="M2.5 11.5h11" /><path d="M3.5 8.5c1.2-3.2 3-4.5 4.5-4.5s3.3 1.3 4.5 4.5" /><circle cx="8" cy="4" r="1.1" fill="currentColor" stroke="none" /></>)}
+                  {id === "sweep" && (<><path d="M2 8h12" /><path d="M9.5 4.2 13.5 8l-4 3.8" /><path d="M4.5 5.2v5.6" opacity="0.55" /></>)}
+                  {id === "entry" && (<><path d="M3 8h7.5" /><path d="M7.5 4.8 10.7 8l-3.2 3.2" /><path d="M13 3.5v9" /></>)}
+                  {id === "exit" && (<><path d="M3 3.5v9" /><path d="M5.5 8H13" /><path d="M10 4.8 13.2 8 10 11.2" /></>)}
+                  {id === "post" && (<><circle cx="8" cy="8" r="3" /><path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1" /></>)}
+                  {id === "particles" && (<><path d="M8 2.5 9.2 5.8 12.5 7 9.2 8.2 8 11.5 6.8 8.2 3.5 7 6.8 5.8Z" /><circle cx="12.5" cy="12" r="1" fill="currentColor" stroke="none" /><circle cx="3.5" cy="12" r="0.85" fill="currentColor" stroke="none" /></>)}
+                  {id === "cues" && (<><circle cx="4" cy="8" r="1.4" /><circle cx="8" cy="8" r="1.4" fill="currentColor" /><circle cx="12" cy="8" r="1.4" /></>)}
+                  {id === "typography" && (<><path d="M3.5 4h9" /><path d="M8 4v8.5" /><path d="M6 12.5h4" /></>)}
+                  {id === "paint" && (<><path d="M8 2.5c2.8 3.1 4.2 5.2 4.2 7a4.2 4.2 0 1 1-8.4 0c0-1.8 1.4-3.9 4.2-7Z" /></>)}
+                  {id === "layout" && (<><rect x="2.5" y="3" width="11" height="10" rx="1.8" /><path d="M2.5 6.8h11M7.2 6.8V13" /></>)}
+                  {id === "motion" && (<><path d="M2.5 11.5C4.8 11.5 5.2 4.5 8 4.5s3.2 7 5.5 7" /><circle cx="8" cy="4.5" r="1.2" fill="currentColor" stroke="none" /></>)}
+                  {id === "geometry" && (<><polygon points="8,2.5 13.5,12.5 2.5,12.5" /></>)}
+                </svg>
+                <span class="side-label">{label}</span>
+              </span>
               <span class="mono">{String(items.length).padStart(2, "0")}</span>
             </button>
           </>
@@ -113,7 +136,7 @@ const featured = [
       <div class="middle">
         <div class="row">
           <h2 data-group-name data-results={zh ? "搜索结果" : "Search results"}></h2>
-          <small role="status" data-total></small>
+          <CatalogPlayback zh={zh} />
         </div>
         <p hidden data-empty>
           {copy.noMatches}
@@ -160,10 +183,12 @@ const featured = [
                       width={item.width}
                       height={item.height}
                     />
-                    <button class="label" data-inspect={item.id}>
-                      {title}
-                    </button>
-                    <small class="mono">{item.api}</small>
+                    <div class="tile-body">
+                      <button class="label" data-inspect={item.id}>
+                        {title}
+                      </button>
+                      <small class="mono">{item.api}</small>
+                    </div>
                     <div hidden data-info>
                       <div class="smallhead">
                         <h2>{title}</h2>

@@ -12,8 +12,8 @@ Python 和 WebAssembly 共用同一个 Rust 场景编译器，输出独立的 li
 | Hook 打包 | [`shader.rs`](../../../native/core/src/shader.rs)、[`atlas.rs`](../../../native/core/src/atlas.rs)、[`hook_index.rs`](../../../native/core/src/hook_index.rs) | 将着色器、字形覆盖率和时空索引打包为 Hook。 |
 | WebAssembly 绑定 | [`wrapper.mjs`](../../../native/core/wrapper.mjs) | 加载 Rust 核心，传入场景数据和字体，返回编译结果。 |
 
-Cargo 在构建时编译内置粒子特效的 WGSL。内置着色器通过只读绑定访问 Hook 和 WebGL
-预览提供的场景记录纹理及字形蒙版图集。自定义材质 `ShaderPaint` 和动作 `ShaderMotion`
+Cargo 在构建时编译内置粒子特效的 WGSL。内置着色器通过只读绑定访问 Hook 和两种浏览器预览后端
+提供的场景记录纹理及字形蒙版图集。自定义材质 `ShaderPaint` 和动作 `ShaderMotion`
 通过函数参数接收绘制上下文及特效参数。
 
 编写模板时，可用 `Scene.layout()` 查询 Rust 计算的坐标和显示时间窗，

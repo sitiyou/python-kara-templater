@@ -32,18 +32,40 @@ await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const origin = "http://127.0.0.1:" + server.address().port;
 const root = origin + base;
 const local = process.env.LOCAL_FONTS === "1";
+const renderer = process.argv[2] ?? "auto";
+assert(["auto", "webgl2", "webgpu"].includes(renderer));
 let browser;
 try {
   browser = await chromium.launch({
     headless: process.env.HEADED !== "1",
     executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
-    args: ["--enable-unsafe-swiftshader"],
+    args: {
+      auto: ["--enable-unsafe-swiftshader"],
+      webgpu: ["--enable-gpu", "--enable-features=Vulkan"],
+      webgl2: ["--enable-gpu", "--use-angle=gl"],
+    }[renderer],
   });
   const page = await browser.newPage({reducedMotion: "reduce", viewport: {width: 960, height: 720}});
-  page.setDefaultTimeout(20000);
+  page.setDefaultTimeout(30000);
+  if (renderer === "auto") {
+    // Deterministically exercise a secure context that exposes no adapter.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "gpu", {value: {requestAdapter: async () => null}});
+    });
+  } else {
+    await page.addInitScript((requested) => {
+      const url = new URL(location.href);
+      url.searchParams.set("renderer", requested);
+      history.replaceState(null, "", url);
+    }, renderer);
+  }
   const errors = [],
     requests = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", message => {
+    if (/GPUValidationError|Error while parsing WGSL|[Ii]nvalid (BindGroup|RenderPipeline)|[Ee]rror.*validating/.test(message.text()))
+      errors.push(message.text());
+  });
   await page.context().route("**/*", (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) {
@@ -154,6 +176,61 @@ try {
   };
   await (await picker).setFiles(lyrics);
   await ready();
+  await page.goto(root + "components/");
+  await page.getByRole("button", {name: "Play animations"}).waitFor();
+  const mainPlay = page.locator(".preview-play");
+  await mainPlay.waitFor();
+  assert.equal(await mainPlay.getAttribute("aria-pressed"), "false");
+  const actual = await page.locator(".gallery-surface").getAttribute("data-renderer");
+  assert.equal(actual, renderer === "auto" ? "webgl2" : renderer);
+  assert.equal(await page.locator(".preview-screen canvas").first().getAttribute("data-renderer"), actual);
+  if (renderer === "webgl2") {
+    const gpu = await page.locator(".gallery-surface").evaluate(canvas => {
+      const gl = canvas.getContext("webgl2");
+      return gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL);
+    });
+    assert.doesNotMatch(gpu, /swiftshader|llvmpipe|softpipe/i);
+    console.log(gpu);
+  }
+  if (renderer === "webgpu") {
+    console.log(await page.evaluate(async () => {
+      const {vendor, architecture} = (await navigator.gpu.requestAdapter()).info;
+      return [vendor, architecture].join(" ");
+    }));
+  }
+  // Track changing time uniforms on distinct cards, excluding layout redraws.
+  await page.evaluate(() => {
+    const surface = document.querySelector(".gallery-surface");
+    const frames = new Map();
+    function record(key, time) {
+      if (!frames.has(key)) frames.set(key, new Set());
+      frames.get(key).add(time);
+    }
+    if (surface.dataset.renderer === "webgl2") {
+      const gl = surface.getContext("webgl2");
+      const uniform = gl.uniform1f.bind(gl);
+      gl.uniform1f = (location, value) => {
+        record(location, value);
+        uniform(location, value);
+      };
+    } else {
+      const write = GPUQueue.prototype.writeBuffer;
+      GPUQueue.prototype.writeBuffer = function(buffer, offset, values, ...args) {
+        if (buffer.label === "catalog-card") record(buffer, values[0]);
+        return write.call(this, buffer, offset, values, ...args);
+      };
+    }
+    window.movingCards = () => [...frames.values()].filter(times => times.size > 2).length;
+    window.resetCards = () => frames.clear();
+  });
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  await page.waitForFunction(() => window.movingCards() >= 2);
+  await page.locator('.preview-play[aria-pressed="true"]').waitFor();
+  await press("Pause animations");
+  assert.equal(await mainPlay.getAttribute("aria-pressed"), "false");
+  await page.evaluate(() => window.resetCards());
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => window.movingCards()), 0);
   await page.goto(root + "components/#entry-fade");
   await page.locator('[data-inspect="entry-fade"]').click();
   await press("Edit Python");
@@ -176,12 +253,17 @@ try {
   await press("Unpin");
   assert.equal(await page.locator(".comparison").count(), 0);
   await page.locator(".lookup input").fill("sweep-width");
+  await page.locator(".active#sweep-width").waitFor();
   await ready();
   assert.equal(await widthField.inputValue(), "48");
   await page.setViewportSize({width: 390, height: 844});
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.goto(root + "zh-cn/gallery/");
   await page.locator(".active#oblique-fold").waitFor({state: "attached"});
+  await page.getByRole("button", {name: "播放动画"}).waitFor();
+  await press("播放动画");
+  await page.locator('.preview-play[aria-pressed="true"]').waitFor();
+  await press("暂停动画");
   await press("明快");
   await page.locator(".active#lollipop").waitFor({state: "attached"});
   assert.equal(await page.locator(".tile:visible").count(), 5);
@@ -237,7 +319,7 @@ try {
   }, root);
   assert.deepEqual(errors, []);
   console.log(
-    count + " Python previews, source controls, layout, comparison, recovery and Hook export passed",
+    actual + " · " + count + " Python previews, source controls, layout, comparison, recovery and Hook export passed",
   );
 } finally {
   await browser?.close();

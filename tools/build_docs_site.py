@@ -380,6 +380,7 @@ def main() -> None:
     shutil.copyfile(SOURCE, ASSETS / "component-previews" / SOURCE.name)
     runtime = ASSETS / "runtime"
     runtime.mkdir(exist_ok=True)
+    shutil.copyfile(ROOT / "site/node_modules/web-naga/LICENSE", runtime / "web-naga-LICENSE.txt")
     for name in (
         "kara_templater.zip",
         "wrapper.mjs",

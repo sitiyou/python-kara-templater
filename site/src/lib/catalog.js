@@ -5,6 +5,32 @@ function setup(root) {
   const groups = [...root.querySelectorAll("[data-group]")];
   const search = $("input[type=search]");
   const gallery = !search;
+  const motion = $("[data-motion]");
+  const preference = matchMedia("(prefers-reduced-motion: reduce)");
+  const key = "kara-catalog-motion";
+  function applyMotion(value) {
+    root.dataset.playing = String(value === null ? !preference.matches : value === "play");
+    root.dispatchEvent(new Event("catalog-motion"));
+  }
+  function readMotion() {
+    try {
+      return localStorage.getItem(key);
+    } catch (error) {
+      console.error(error);
+      return null;
+    }
+  }
+  applyMotion(readMotion());
+  motion.hidden = false;
+  motion.onclick = () => {
+    const value = root.dataset.playing === "true" ? "pause" : "play";
+    applyMotion(value);
+    localStorage.setItem(key, value);
+  };
+  preference.addEventListener("change", () => applyMotion(readMotion()));
+  window.addEventListener("storage", (event) => {
+    if (event.key === key || event.key === null) applyMotion(event.newValue);
+  });
   const drafts = new Map();
   const tiles = [...grid.querySelectorAll(".tile")].sort((a, b) => a.style.order - b.style.order);
   const initial = document.getElementById(root.dataset.default);
@@ -24,9 +50,9 @@ function setup(root) {
       current = tile;
       tile.classList.add("active");
       tile.querySelector("button").setAttribute("aria-pressed", "true");
-      const {scene, still, width, height} = tile.querySelector(".card-preview").dataset;
+      const {scene, still, width, height, animated} = tile.querySelector(".card-preview").dataset;
       const player = $("template").content.querySelector("kara-preview").cloneNode(true);
-      Object.assign(player.dataset, {resources: scene, still, open: "true"});
+      Object.assign(player.dataset, {resources: scene, still, animated, open: "true"});
       player.drafts = drafts;
       stage.style.setProperty("--bg", tile.style.getPropertyValue("--bg"));
       const canvas = player.querySelector("canvas");
@@ -58,7 +84,9 @@ function setup(root) {
       const on = !query && group === btn.dataset.group;
       btn.classList.toggle("on", on);
       btn.setAttribute("aria-pressed", String(on));
-      if (on && search) $("[data-group-name]").textContent = btn.firstChild.textContent;
+      if (on && search)
+        $("[data-group-name]").textContent =
+          btn.querySelector(".side-label")?.textContent ?? btn.firstChild.textContent;
     }
     if (query) $("[data-group-name]").textContent = $("[data-group-name]").dataset.results;
     visible = tiles.filter((tile) => {
@@ -79,7 +107,9 @@ function setup(root) {
     grid.dispatchEvent(new Event("catalog-change"));
   }
 
+  let searchTimer;
   function route() {
+    clearTimeout(searchTimer);
     const id = location.hash.slice(1);
     const target = tiles.find((t) => t.id === id);
     const categoryLink = groups.find((b) => id && b.dataset.group === id);
@@ -92,6 +122,7 @@ function setup(root) {
   }
   for (const btn of groups)
     btn.onclick = () => {
+      clearTimeout(searchTimer);
       group = btn.dataset.group;
       if (search) search.value = "";
       filter();
@@ -99,8 +130,11 @@ function setup(root) {
       root.scrollIntoView({block: "start"});
     };
   search?.addEventListener("input", () => {
-    filter();
-    saveHash(visible[0]?.id);
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      filter();
+      saveHash(visible[0]?.id);
+    }, 140);
   });
   grid.onclick = (e) => {
     const tile = e.target.closest(".tile");

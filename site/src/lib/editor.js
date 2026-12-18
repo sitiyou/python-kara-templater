@@ -210,7 +210,8 @@ export async function openEditor(player, transport, signal) {
       let clipped = false;
       if (exporting) download("example.hook", result.buffer);
       else {
-        clipped = transport.replace(result);
+        clipped = await transport.replace(result, () => id === revision);
+        if (signal.aborted || id !== revision) return;
         rendered = result.buffer;
         displayLayout(result);
       }
@@ -269,7 +270,7 @@ export async function openEditor(player, transport, signal) {
       b.setAttribute("aria-pressed", String(layout));
       schedule();
     });
-  let drawComparison, rendered;
+  let drawComparison, rendered, comparisonContext;
   player.onFrame = (time) => {
     drawBoxes?.(time);
     drawComparison?.(time);
@@ -280,7 +281,8 @@ export async function openEditor(player, transport, signal) {
     comparison?.dispose();
     comparison = null;
     const canvas = screen.querySelector(".comparison");
-    canvas?.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+    comparisonContext?.destroy();
+    comparisonContext = null;
     canvas?.remove();
     screen.classList.remove("comparing");
   }
@@ -302,7 +304,8 @@ export async function openEditor(player, transport, signal) {
         canvas.className = "comparison";
         canvas.width = pinned?.width ?? player.querySelector("canvas").width;
         canvas.height = pinned?.height ?? player.querySelector("canvas").height;
-        comparison = compiledPreview(createContext(canvas), buffer);
+        comparisonContext = await createContext(canvas, false, signal);
+        comparison = await compiledPreview(comparisonContext, buffer, signal);
         screen.append(canvas);
         screen.classList.add("comparing");
         screen.dataset.comparison = pinned ? "B · " + pinned.title : b.textContent;
@@ -315,6 +318,9 @@ export async function openEditor(player, transport, signal) {
           if (frame >= 0 && frame < comparison.frames) comparison.draw(frame);
         };
         player.onFrame(transport.time);
+      } catch (error) {
+        removeComparison();
+        throw error;
       } finally {
         b.disabled = false;
       }

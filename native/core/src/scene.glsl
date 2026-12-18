@@ -237,16 +237,20 @@ void applyComposed(int list,float time,out mat2 basis,out vec2 pos,out float alp
             if(captured>=0) result=readPose(captured);
             float p=time>=item(call+9) ? 1. : clamp((time-item(call+4))/item(call+5),0.,1.);
             p=p*item(call+6)+item(call+7);
-            runMotion(refAt(call),refAt(call+1),refAt(call+8),p,result.pos,result.scale,result.skew,
-                      result.angle,result.alpha,result.pen,result.fill,result.outline);
-            if((writes&1)!=0) pose.pos=result.pos;
-            if((writes&2)!=0) pose.scale=result.scale;
-            if((writes&4)!=0) pose.skew=result.skew;
-            if((writes&8)!=0) pose.angle=result.angle;
-            if((writes&16)!=0) pose.alpha=result.alpha;
-            if((writes&32)!=0) pose.pen=result.pen;
-            if((writes&64)!=0) pose.fill=result.fill;
-            if((writes&128)!=0) pose.outline=result.outline;
+            // WGSL forbids passing multiple writable references into one struct.
+            vec2 rPos=result.pos, rScale=result.scale, rSkew=result.skew;
+            float rAngle=result.angle, rAlpha=result.alpha, rPen=result.pen;
+            vec3 rFill=result.fill, rOutline=result.outline;
+            runMotion(refAt(call),refAt(call+1),refAt(call+8),p,rPos,rScale,rSkew,
+                      rAngle,rAlpha,rPen,rFill,rOutline);
+            if((writes&1)!=0) pose.pos=rPos;
+            if((writes&2)!=0) pose.scale=rScale;
+            if((writes&4)!=0) pose.skew=rSkew;
+            if((writes&8)!=0) pose.angle=rAngle;
+            if((writes&16)!=0) pose.alpha=rAlpha;
+            if((writes&32)!=0) pose.pen=rPen;
+            if((writes&64)!=0) pose.fill=rFill;
+            if((writes&128)!=0) pose.outline=rOutline;
         }
         pos+=basis*pose.pos;
         basis*=basisOf(pose.scale,pose.skew,pose.angle);
