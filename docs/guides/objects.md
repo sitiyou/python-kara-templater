@@ -33,28 +33,47 @@ scene.add(echo)
 
 The two placements share the same immutable drawing definitions. Give the copied group its own display window or animate the draws inside it. Overlay the resulting Hook on a video containing separate dialogue when you need both layers.
 
-## Place a bilingual puzzle caption
+## Time an azure sweep to the singing
 
-Install [Pinyon Script](https://fonts.google.com/specimen/Pinyon+Script), Noto Serif CJK JP and Noto Sans CJK JP. Run this example from the repository root to place the 800 × 240 group in the bottom left of a 1080p frame. With the standalone gallery download, import the function from `puzzle_caption`.
+Azure sweep aligns a blurred copy and a sharp face on one lyric row. The outline of each letter emerges from the haze and straightens. During singing the copy is transparent. `WipeHighlight` and `Scanline` follow the syllable timing. After the final note the letters drift up and left, dissolving into the haze in reading order.
 
-```python
-from examples.component_previews import puzzle_caption
-from kara_templater import Vec2
+Install Noto Serif CJK JP and download `azure_sweep.py` from the gallery. Run the first command in the script directory for the sample. Use the second with an ASS file containing `\k` timing.
 
-scene = puzzle_caption(
-    ((0, 3, "Stars", "Stars above the sea", "海の上の星"),),
-    canvas=(1920, 1080), origin=Vec2(0, 840),
-)
-scene.export("build/stars.hook")
+```sh
+python azure_sweep.py
+python -m kara_templater lyrics.ass build/lyrics.hook --effect azure_sweep.py
 ```
 
-Each tuple gives the start and end in seconds, script heading, body and translation. Order the intervals without overlaps. Pass an empty string to omit a translation. Use short headings. Long lines shrink to fit. The emblem and meter stay visible across gaps. Adjacent cues overlap during the handoff. The centres of thick strokes darken first. Soft tips sharpen at different rates before fine joins close. Body letters straighten in sequence and the translation sharpens from top to bottom.
+Inspect the entrance at 0.5 seconds, the middle of the held 響 at 2.32 seconds and the exit at 3.96 seconds. The template limits the entrance and exit with `lead` and `tail`, set to 0.94 and 0.76 seconds. `PhaseMotion` controls travel and tilt. The material fits each reveal to the available time and skips it when adjacent lines leave no gap.
 
-Set `meter_speed=0` to hide the meter. To replace the synthetic rhythm with measured levels, pass `meter_levels` as evenly spaced samples across the full scene. Each sample contains eight integers from 1 to 18 in left-to-right order.
+## Compose a caption
 
-Use an opaque RGB colour for `haze_color` to tint the entrance glow. Strokes return to their normal colours as they sharpen. The lower part of the translation stays lighter during the transition.
+Of the six studies in the caption lab, only ink development uses a dedicated preset. `InkDevelop` controls the order in which stroke cores, tips and fine joins appear. Focus moves a variable blur boundary. Letter settling uses `ClusterMotion` and `Stagger` to offset cluster keyframes. Colour development fades a tint with `MaterialClip`.
 
-Move and size the group with `origin` and `scale`. Set `fonts` in row order, choose `ink` and `accent` colours, or pass a vector path centred at the origin as `emblem`. The entrance takes `transition` seconds. Short captions compress both transitions.
+Here the glow animates only the opacity of a blurred copy. On exit, `erase` wipes the text with a feathered mask and `move` shifts the line left. Remove either from `compose` to inspect the other.
+
+```python
+from kara_templater import (
+    BackingLayer, Brush, Color, Keyframe, LinearField, Motion,
+    OpacityMask, Scene, Vec2, compose,
+)
+
+scene = Scene(width=800, height=240, end=3)
+glow = BackingLayer(
+    Brush(Color.hex("#48a4ff"), blur=11),
+    Motion((Keyframe(0, opacity=0), Keyframe(0.4, opacity=0.7), Keyframe(1.2, opacity=0))),
+)
+erase = OpacityMask(LinearField(), start=2.4, duration=0.6, feather=45)
+move = Motion((Keyframe(2.4), Keyframe(3, x=-30)))
+line = compose(glow, erase, move)
+scene.add(*line.draws(
+    scene, "夜空に響く声", "Noto Serif CJK JP", 82, 0, 3,
+    Vec2(160, 150), brush=Brush(Color.hex("#162457")),
+))
+scene.export("build/caption.hook")
+```
+
+The mask starts relative to the line. Motion keyframes use scene time. Each draw has one variable blur field. Use `InkDevelop(blur=(0, 0))` to free that field for a focus sweep.
 
 ## Next steps
 

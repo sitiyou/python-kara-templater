@@ -12,6 +12,8 @@ pub(super) enum Axis {
     Horizontal,
     Radial,
     Uniform,
+    Angle,
+    Path,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -22,6 +24,10 @@ pub(super) struct VariableBlur {
     feather: f32,
     center: [f32; 2],
     keyframes: Vec<[f32; 2]>,
+    #[serde(default)]
+    angle: f32,
+    #[serde(default)]
+    path: Vec<[f32; 2]>,
 }
 
 pub(super) const CASE: &str = "coverage=karaVariableBlur(data,local,time);";
@@ -43,6 +49,18 @@ float karaVariableBlur(int base,vec2 local,float t) {
     int axis=refAt(base);
     vec2 p=local-pairAt(base+1);
     float d=axis==0 ? p.y : axis==1 ? p.x : length(p);
+    int extra=keys+1+2*refAt(keys);
+    if(axis==4) d=dot(p,pairAt(extra));
+    if(axis==5) {
+        d=1e30;
+        int count=refAt(extra);
+        vec2 a=pairAt(extra+1);
+        for(int i=1;i<count;i++) {
+            vec2 b=pairAt(extra+1+2*i), v=b-a;
+            d=min(d,length(p-a-v*clamp(dot(p-a,v)/dot(v,v),0.,1.)));
+            a=b;
+        }
+    }
     float amount=axis==3 ? clamp(front/item(base+4),0.,1.)
                          : smoothstep(-0.5,0.5,(d-front)/item(base+3));
     vec2 delta=local-pairAt(base+5);
@@ -67,6 +85,12 @@ impl VariableBlur {
             || self.feather == 0.
             || !self.feather.is_finite()
             || !self.center.iter().all(|n| n.is_finite())
+            || !self.angle.is_finite()
+            || (self.angle != 0. && !matches!(self.axis, Axis::Angle))
+            || (matches!(self.axis, Axis::Path) && self.path.len() < 2)
+            || (!matches!(self.axis, Axis::Path) && !self.path.is_empty())
+            || self.path.windows(2).any(|w| w[0] == w[1])
+            || self.path.iter().flatten().any(|v| !v.is_finite())
             || self.keyframes.is_empty()
             || self.keyframes.iter().any(|&[t, v]| {
                 t < 0.
@@ -166,6 +190,17 @@ impl VariableBlur {
         params.extend(levels.into_iter().flatten());
         params.push(self.keyframes.len() as f32);
         params.extend(self.keyframes.iter().flatten());
+        match self.axis {
+            Axis::Angle => {
+                let (sin, cos) = self.angle.to_radians().sin_cos();
+                params.extend([cos, sin]);
+            }
+            Axis::Path => {
+                params.push(self.path.len() as f32);
+                params.extend(self.path.iter().flatten());
+            }
+            _ => {}
+        }
         let pad = (4. * self.max_blur).ceil() as u32;
         Ok((
             Plane {

@@ -18,6 +18,8 @@ class Page(HTMLParser):
         self.ids: set[str] = set()
         self.links: set[str] = set()
         self.card_scenes: list[str] = []
+        self.component_groups: dict[str, list[str]] = {}
+        self.active_group: list[str] | None = None
         self.component: str | None = None
         self.gallery_links: dict[str, list[str]] = {}
         self.search: dict[str, str] = {}
@@ -37,7 +39,15 @@ class Page(HTMLParser):
         if self.markdown_depth and tag in BODY_BLOCKS:
             self.body_depth += 1
         attributes = dict(attrs)
+        if tag == "section" and "component-section" in (attributes.get("class") or "").split():
+            group = attributes.get("aria-labelledby")
+            if not group or group in self.component_groups:
+                raise ValueError(f"Missing or duplicate component group: {group}")
+            self.active_group = []
+            self.component_groups[group] = self.active_group
         if tag == "article" and (cid := attributes.get("id")):
+            if self.active_group is not None:
+                self.active_group.append(cid)
             self.component = cid
             self.gallery_links[cid] = []
             self.search[cid] = attributes.get("data-search") or ""
@@ -58,6 +68,8 @@ class Page(HTMLParser):
                 self.links.add(value)
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "section":
+            self.active_group = None
         if tag == "article":
             self.component = None
         if self.markdown_depth and tag in BODY_BLOCKS:
@@ -190,6 +202,11 @@ def check_components(dist: Path, prefix: str) -> int:
     gallery = json.loads((BUILD / "gallery.json").read_text(encoding="utf-8"))
     for locale in ("", "/zh-cn"):
         page = Page(dist / locale.lstrip("/") / "components/index.html")
+        expected_groups: dict[str, list[str]] = {}
+        for entry in entries:
+            expected_groups.setdefault(entry["group"], []).append(entry["id"])
+        if page.component_groups != expected_groups:
+            raise ValueError(f"{locale}/components/: expected one section per effect category")
         for entry in entries:
             cid = entry["id"]
             ids = [demo["id"] for demo in gallery if cid in demo["components"]]

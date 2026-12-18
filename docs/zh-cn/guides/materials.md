@@ -109,7 +109,7 @@ scene = Scene(width=640, height=240, end=2).add(
 
 `VariableBlur` 的每个关键帧写作 `(相对秒数, 分界位置)`。位置在绘制对象的局部坐标中以像素计，关键帧间线性插值，首尾保持。默认沿纵向移动。正的 `feather` 表示分界下方更模糊，负值反向，绝对值控制过渡区宽度。用 `axis="horizontal"` 沿横向移动，或用 `axis="radial"` 从 `center` 向外展开。`axis="uniform"` 下第二项直接指定模糊半径，取 0 到 `max_blur`。
 
-`TextDraw` 和 `PathDraw` 通过 `Brush` 设置。`Track(variable_blur=focus)` 作用于正文和注音，每个字形使用自己的局部坐标和绘制时钟。要让分界穿过整行，可用单个 `TextDraw`。参见[拼图字幕](objects.md)及[组件预览](../examples/component-coverage.md)中的 `variable-blur`。
+`TextDraw` 和 `PathDraw` 通过 `Brush` 设置。`Track(variable_blur=focus)` 作用于正文和注音，每个字形使用自己的局部坐标和绘制时钟。要让分界穿过整行，可用单个 `TextDraw`。参见[组合字幕动效](objects.md#组合字幕动效)及[组件预览](../examples/component-coverage.md)中的 `variable-blur`。
 
 编译时从包含固定 `blur` 的基础遮罩生成四档额外模糊，半径为 `max_blur` 的 1/8、1/4、1/2 和全值。播放时每个像素在相邻两档之间插值。较大的半径使用降采样遮罩。描边随对象缩放，额外遮罩会占用纹理空间。同一绘制对象不能同时使用挤出、分带着色或自定义覆盖率。普通 `ShaderPaint` 可以读取模糊后的覆盖率。
 

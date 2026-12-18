@@ -32,14 +32,18 @@ Keyframes pair seconds with the position of the focus boundary in local pixels.
 Positive feather blurs the side with larger coordinates. A negative feather
 reverses it. Radial distance is measured from the centre. For uniform blur
 keyframe values give the radius directly, from zero to max_blur.
+Angle projects onto a clockwise direction in degrees from the positive X axis.
+Path measures distance to the nearest segment of a local polyline.
 
 ```python
 VariableBlur(
     keyframes: tuple[tuple[float, float], ...],
     max_blur: float = 8.0,
     feather: float = 16.0,
-    axis: Literal['vertical', 'horizontal', 'radial', 'uniform'] = 'vertical',
+    axis: Literal['vertical', 'horizontal', 'radial', 'uniform', 'angle', 'path'] = 'vertical',
     center: Vec2 = Vec2(x=0.0, y=0.0),
+    angle: float = 0,
+    path: tuple[Vec2, ...] = (),
 )
 ```
 

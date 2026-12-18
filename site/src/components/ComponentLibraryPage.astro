@@ -1,5 +1,6 @@
 ---
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import studies from "../../../build/docs-site/caption-studies.json";
 import catalog from "../../../build/docs-site/components.json";
 import {selectRecipes} from "../lib/gallery";
 import {assetUrl, getUi, type Locale, url} from "../lib/i18n";
@@ -16,8 +17,13 @@ interface Props {
 interface Component {
 	id: string;
 	group: string;
+	kind: "primitive" | "preset" | "example";
+	uses?: string[];
+	studies?: Array<keyof typeof studies>;
 	api: string;
 	reference: string;
+	guide?: string;
+	zh_guide?: string;
 	title: string;
 	zh: string;
 	details?: string;
@@ -46,12 +52,19 @@ const liveLabels = locale === "zh-cn" ? {
 	scanline_softness: "柔边",
 } : {};
 const components: Component[] = Object.values(catalog.cards);
+const zh = locale === "zh-cn";
+const kindTerms = {
+	primitive: "基础能力 primitives",
+	preset: "效果预设 presets",
+	example: "用法示例 examples",
+};
+const lookup = new Map(components.map(c => [c.id, c]));
 const groups = Object.entries(copy.groups).map(([id, label]) => ({
 	id,
 	label,
+	items: components.filter(component => component.group === id),
 	hint: copy.groupHints[id],
 	description: copy.groupDetails[id],
-	items: components.filter((entry) => entry.group === id),
 })).filter(group => group.items.length);
 const unknownGroup = components.find((entry) => !(entry.group in copy.groups));
 if (unknownGroup) throw new Error(`Unknown component group: ${unknownGroup.group}`);
@@ -63,7 +76,8 @@ if (unknownGroup) throw new Error(`Unknown component group: ${unknownGroup.group
 		<div class="gallery-intro">
 			<p class="gallery-lede">{copy.description}</p>
 			<div class="gallery-more">
-				<a class="inline-action" href={url("gallery/", locale)}>{ui.gallery.title} <span aria-hidden="true">→</span></a>
+				<a class="inline-action" href={url("gallery/", locale)}>{zh ? "特效画廊" : "Gallery"} ↗</a>
+				<a class="inline-action" href={url("caption-lab/", locale)}>{zh ? "字幕动效实验室" : "Caption lab"} ↗</a>
 				<a class="inline-action" href={assetUrl("component-previews/component_previews.py")} download>{copy.componentSource}</a>
 			</div>
 		</div>
@@ -102,12 +116,14 @@ if (unknownGroup) throw new Error(`Unknown component group: ${unknownGroup.group
 						{items.map((item) => {
 							const title = locale === "zh-cn" ? item.zh : item.title;
 							const details = locale === "zh-cn" ? item.zh_details : item.details;
+							const guide = zh ? item.zh_guide : item.guide;
 							const [page, anchor] = item.reference.split("#");
 							const scene = assetUrl(item.scene);
-							const search = [item.title, item.zh, item.api, item.details, item.zh_details, ...(item.aliases ?? [])].join(" ");
+							const parts = (item.uses ?? []).map(pid=>lookup.get(pid)!);
+							const search = [kindTerms[item.kind], ...parts.flatMap(c=>[c.zh,c.title,c.api]),item.title, item.zh, item.api, item.details, item.zh_details, ...(item.aliases ?? [])].join(" ");
 							const examples = selectRecipes(item.galleries, locale);
 							return (
-								<article class="gallery-card" id={item.id} data-search={search}>
+								<article class="gallery-card" data-paper={item.id==="ink-develop" ? "light" : undefined} id={item.id} data-search={search}>
 									<div class="component-card-media">
 										<CardPreview scene={scene} title={title} locale={locale} animated={item.animated} still={item.still} hold={item.hold} width={item.width} height={item.height} />
 										{!item.animated && (
@@ -134,7 +150,14 @@ if (unknownGroup) throw new Error(`Unknown component group: ${unknownGroup.group
 											<code>{item.api}</code>
 										</a>
 										{details && <p class="component-detail">{details}</p>}
+										{parts.length>0 && <div class="pieces not-content">
+											{parts.map(c=><a href={`#${c.id}`}>{zh?c.zh:c.title}</a>)}
+										</div>}
 										<div class="component-actions">
+											{guide && <a class="inline-action" href={url(guide, locale)}>{zh ? "查看示例代码" : "View example code"} ↗</a>}
+											{(item.id==="ink-develop" ? ["ink-develop" as const] : item.studies ?? []).map(key=>
+												<a class="inline-action" href={url("caption-lab/#"+key,locale)}>{zh?"例 · "+studies[key].zh:"Study · "+studies[key].title} ↗</a>
+											)}
 											{examples.map((demo) => (
 												<a class="component-example" href={url(`gallery/${demo.id}/`, locale)}>{demo.title}</a>
 											))}
@@ -194,6 +217,7 @@ if (unknownGroup) throw new Error(`Unknown component group: ${unknownGroup.group
 		canvas.width = Number(card.dataset.width);
 		canvas.height = Number(card.dataset.height);
 		canvas.setAttribute("aria-label", button.dataset.title ?? "");
+		target.toggleAttribute("data-paper", !!card.closest("[data-paper]"));
 		target.replaceChildren(contents);
 	}
 
@@ -246,3 +270,10 @@ if (unknownGroup) throw new Error(`Unknown component group: ${unknownGroup.group
 	bindComponentDialogs();
 	document.addEventListener("astro:page-load", bindComponentDialogs);
 </script>
+
+<style>
+  .pieces{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem}
+  .pieces a{color:var(--sl-color-gray-2);text-decoration:none}
+  .pieces a{border:1px solid var(--sl-color-hairline);padding:.16rem .45rem;border-radius:.45rem;font-size:.78rem}
+  .pieces a:hover{color:var(--kara-gold)}
+</style>

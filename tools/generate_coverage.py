@@ -32,8 +32,21 @@ def load_catalog() -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
         cid = card["id"]
         if cid in cards or card["group"] not in GROUPS:
             raise ValueError(f"{cid}: duplicate component ID or unknown group")
+        if card.get("kind") not in {"primitive", "preset", "example"}:
+            raise ValueError(f"{cid}: select primitive, preset or example")
         cards[cid] = dict(card, galleries=[])
+    for cid, card in cards.items():
+        for part in card.get("uses", []):
+            if (
+                card["kind"] == "primitive"
+                or cards.get(part, {}).get("kind") != "primitive"
+            ):
+                raise ValueError(
+                    f"{cid}: expected an example or preset referencing a primitive, got {part}"
+                )
     for demo in gallery:
+        if demo["id"] in cards:
+            raise ValueError(f"{demo['id']}: keep complete recipes in the gallery")
         for cid in demo["components"]:
             if cid not in cards:
                 raise ValueError(f"{demo['id']}: unknown component {cid}")
@@ -49,10 +62,13 @@ def render_coverage() -> dict[Path, str]:
         root = DOCS / "zh-cn" if zh else DOCS
         ref = "../../reference" if zh else "../reference"
         lines = [
-            "# 组件预览与画廊搭配" if zh else "# Component previews and gallery combinations",
+            "# 组件预览与画廊搭配"
+            if zh
+            else "# Component previews and gallery combinations",
             "",
             "按组件 ID 预览单个动作，或运行同一行的画廊配方，观察这个动作如何配合其他图层。"
-            if zh else "Preview one component by ID or run a recipe in the same row to see how it works with other layers.",
+            if zh
+            else "Preview one component by ID or run a recipe in the same row to see how it works with other layers.",
             "",
             "## 对比单个组件" if zh else "## Compare one component",
             "",
@@ -62,15 +78,21 @@ def render_coverage() -> dict[Path, str]:
             "```",
             "",
             "把命令中的 ID 换成下表的组件或配方 ID。可在[示例索引](README.md)按视觉目标选择对照。"
-            if zh else "Substitute a component or recipe ID below. Use the [visual index](README.md) to choose a comparison.",
+            if zh
+            else "Substitute a component or recipe ID below. Use the [visual index](README.md) to choose a comparison.",
         ]
         for group, headings in GROUPS.items():
-            lines.extend([
-                "", f"## {headings[zh]}", "",
-                "| 组件与 ID | 设置或类型 | 画廊配方 ID |" if zh
-                else "| Card and ID | Setting or type | Gallery recipe IDs |",
-                "| --- | --- | --- |",
-            ])
+            lines.extend(
+                [
+                    "",
+                    f"## {headings[zh]}",
+                    "",
+                    "| 层级 | 组件与 ID | 设置或类型 | 基础能力 | 画廊配方 ID |"
+                    if zh
+                    else "| Level | Card and ID | Setting or type | Built from | Gallery recipe IDs |",
+                    "| --- | --- | --- | --- | --- |",
+                ]
+            )
             for card in cards.values():
                 if card["group"] != group:
                     continue
@@ -78,8 +100,20 @@ def render_coverage() -> dict[Path, str]:
                 page, anchor = card["reference"].split("#")
                 api = card["api"].replace("|", r"\|")
                 link = f"[`{api}`]({ref}/{page}.md#{anchor})"
-                recipes = ("、" if zh else ", ").join(f"`{slug}`" for slug in card["galleries"])
-                lines.append(f"| {title} `{card['id']}` | {link} | {recipes or '—'} |")
+                recipes = ("、" if zh else ", ").join(
+                    f"`{slug}`" for slug in card["galleries"]
+                )
+                level = {
+                    "primitive": ("Primitive", "基础能力"),
+                    "preset": ("Preset", "效果预设"),
+                    "example": ("Example", "用法示例"),
+                }[card["kind"]][zh]
+                parts = ("、" if zh else ", ").join(
+                    f"`{pid}`" for pid in card.get("uses", [])
+                )
+                lines.append(
+                    f"| {level} | {title} `{card['id']}` | {link} | {parts or '—'} | {recipes or '—'} |"
+                )
         pages[root / "examples/component-coverage.md"] = "\n".join(lines) + "\n"
     return pages
 

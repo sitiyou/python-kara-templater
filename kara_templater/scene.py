@@ -463,10 +463,12 @@ class Scene:
     def register_material(self, paint: ShaderPaint) -> Self:
         """Register a custom WGSL ShaderPaint program by name."""
         previous = self._materials.get(paint.name)
-        if previous and previous != paint and any(
-            preset in (previous, paint) for preset in (_RADIAL_FLARE, _DRY_INK)
-        ):
-            raise ValueError(f"conflicting material: {paint.name}")
+        if previous and previous != paint:
+            from .caption import _CAPTION_SHADERS
+
+            presets = (_RADIAL_FLARE, _DRY_INK, *_CAPTION_SHADERS)
+            if previous in presets or paint in presets:
+                raise ValueError(f"conflicting material: {paint.name}")
         self._materials[paint.name] = paint
         return self
 

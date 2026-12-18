@@ -16,7 +16,7 @@
 | 字什么时候退净？ | `exit-unwrite`、`post-unwrite`、`post-unwrite-now`、`stipple-dissolve` | 比较行末擦除、留一字再擦、扫完即擦和逐点剥离。盯住末尾两字与共享注音。 |
 | 下一句继承什么？ | `same-row-morph`、`matching-shapes`、`shape-handoff`、`stipple-morph` | 追踪重字和读音，看未匹配的字淡出、变形，还是化成点彩再重聚。 |
 | 怎样用陪衬引导读拍？ | `object-group`、`vector-guide`、`cue-placement`、`cue-wipe-stepped` | 比较随字图形、句内符号和逐拍倒数，检查注音上方的空间。 |
-| 双语字幕换句时保留什么？ | `puzzle-caption`、`object-group` | 看[花体标题和双语正文](../guides/objects.md)如何交替，拼图与分段柱如何跨句延续。 |
+| 如何跟随长短音走字？ | `azure-sweep`、`sweep-feather` | 在[晴蓝走字](../guides/objects.md)中对比短音和长音的扫色速度。 |
 
 ## 按视觉目标查找示例
 

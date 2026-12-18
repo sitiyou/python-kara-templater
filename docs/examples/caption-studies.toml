@@ -1,0 +1,47 @@
+[[study]]
+id = "ink-develop"
+title = "Ink development"
+zh = "笔画显影"
+details = "Dense strokes emerge before fine joins."
+zh_details = "粗笔画先显色，细连笔最后接上。"
+uses = ["variable-blur", "alpha-levels"]
+
+[[study]]
+id = "focus-sweep"
+title = "Focus sweep"
+zh = "渐进对焦"
+details = "Move the boundary between blurred and sharp ink."
+zh_details = "移动清晰与模糊之间的边界。"
+uses = ["linear-field", "variable-blur"]
+
+[[study]]
+id = "type-settle"
+title = "Settling letters"
+zh = "字形回正"
+details = "Stagger the return of slanted, widely spaced letters."
+zh_details = "倾斜、拉开间距的文字依次回正。"
+uses = ["translation", "shear", "type-spacing", "stagger"]
+
+[[study]]
+id = "color-develop"
+title = "Colour development"
+zh = "色彩显影"
+details = "Fade the entrance tint to reveal the underlying gradient."
+zh_details = "入场染色逐渐褪去，露出文字原有的渐变。"
+uses = ["linear-field", "linear-gradient"]
+
+[[study]]
+id = "bloom-decay"
+title = "Fading glow"
+zh = "柔光消散"
+details = "Keep blur fixed and keyframe only the opacity of the copy."
+zh_details = "模糊半径固定，只用关键帧改变副本的透明度。"
+uses = ["backing-layer", "type-blur", "opacity-keys"]
+
+[[study]]
+id = "soft-wipe"
+title = "Soft wipe"
+zh = "渐进擦除"
+details = "Start with a feathered mask, then add translation and optional blur."
+zh_details = "先用柔边遮罩擦除，再加整行位移，最后可选散焦。"
+uses = ["opacity-mask", "translation", "variable-blur"]

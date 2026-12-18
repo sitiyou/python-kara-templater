@@ -33,28 +33,47 @@ scene.add(echo)
 
 两处排版复用同一组不可变绘图定义。可以给分组副本设置独立显示区间，也可以为其中的绘图添加漂移动作。需要同时显示对白时，可在带有独立对白字幕的视频上叠加 Hook。
 
-## 左下角的拼图双语字幕
+## 用音节计时驱动晴蓝走字
 
-安装 [Pinyon Script](https://fonts.google.com/specimen/Pinyon+Script)、Noto Serif CJK JP 和 Noto Sans CJK JP。从仓库根目录运行下例，将 800 × 240 的字幕组贴在 1080p 画面左下角。使用画廊下载的独立脚本时，改从 `puzzle_caption` 模块导入同名函数。
+「晴蓝走字」把两层字形叠在同一行。底层虚影先出现，正文由左向右逐字回正，细笔画稍后变清晰。开唱后底层完全透明，`WipeHighlight` 和 `Scanline` 按音节计时扫过正文。尾音结束后，句首先向左上方移出，字迹逐渐散成柔光。
 
-```python
-from examples.component_previews import puzzle_caption
-from kara_templater import Vec2
+安装 Noto Serif CJK JP，从画廊下载 `azure_sweep.py`，在脚本目录运行下面的命令。第一条渲染示例，第二条使用带 `\k` 计时的 ASS 歌词。
 
-scene = puzzle_caption(
-    ((0, 3, "Stars", "Stars above the sea", "海の上の星"),),
-    canvas=(1920, 1080), origin=Vec2(0, 840),
-)
-scene.export("build/stars.hook")
+```sh
+python azure_sweep.py
+python -m kara_templater lyrics.ass build/lyrics.hook --effect azure_sweep.py
 ```
 
-每句依次填入开始秒、结束秒、花体标题、正文和译文。按时间排序，区间不能重叠。译文可填空字符串。标题适合短词，长行会等比缩小。各句之间的空档仍显示拼图和分段柱。相邻句交接时，下一句的虚影提前出现。标题的粗笔画从中间显色，笔尖和边缘先后变清晰，最后补齐细连笔。正文逐字回正并收拢，译文由上向下变清晰。
+在 0.5 秒查看入场，2.32 秒查看长音「響」的中段，3.96 秒查看退场。模板用 `lead` 和 `tail` 设置入退场的最长秒数，默认分别为 0.94 和 0.76。`PhaseMotion` 控制位移和倾斜，材质按每句实际可用的时间控制显影。两句紧接时，交接处没有空隙就跳过过渡。
 
-分段柱默认按程序节奏跳动，`meter_speed=0` 可隐藏。传入 `meter_levels` 可用实测高度替代程序节奏。每帧从左到右填 8 个整数（1 至 18），样本均匀分布在整段显示时间内。
+## 组合字幕动效
 
-用 `haze_color` 单独指定入场柔光的颜色，传入不透明的 RGB 色。文字对焦时，笔画由浅色逐渐恢复到设定的字色，译文下缘在过渡期间更亮。
+字幕动效实验室的六个案例里，只有「笔画显影」使用专门的预设 `InkDevelop` 控制笔芯、笔尖和细连笔的出现顺序。渐进对焦移动可变模糊的边界，字形回正用 `ClusterMotion` 和 `Stagger` 错开字形簇的关键帧，色彩显影用 `MaterialClip` 逐渐减弱染色。
 
-用 `origin` 和 `scale` 移动和缩放整组。用 `fonts` 依次指定三行字体，`ink` 和 `accent` 调整深浅两色，`emblem` 接受以原点为中心的矢量路径。`transition` 是入场秒数，短句会压缩入退场时间。
+下面的柔光只改变模糊副本的透明度。退场时，`erase` 控制柔边擦除，`move` 控制整行左移。试着从 `compose` 中单独移除其中一项，观察另一项的效果。
+
+```python
+from kara_templater import (
+    BackingLayer, Brush, Color, Keyframe, LinearField, Motion,
+    OpacityMask, Scene, Vec2, compose,
+)
+
+scene = Scene(width=800, height=240, end=3)
+glow = BackingLayer(
+    Brush(Color.hex("#48a4ff"), blur=11),
+    Motion((Keyframe(0, opacity=0), Keyframe(0.4, opacity=0.7), Keyframe(1.2, opacity=0))),
+)
+erase = OpacityMask(LinearField(), start=2.4, duration=0.6, feather=45)
+move = Motion((Keyframe(2.4), Keyframe(3, x=-30)))
+line = compose(glow, erase, move)
+scene.add(*line.draws(
+    scene, "夜空に響く声", "Noto Serif CJK JP", 82, 0, 3,
+    Vec2(160, 150), brush=Brush(Color.hex("#162457")),
+))
+scene.export("build/caption.hook")
+```
+
+遮罩的 `start` 从本行开始计时，`Motion` 的关键帧使用场景时间。每个绘图对象只有一个可变模糊场。叠加渐进对焦时，用 `InkDevelop(blur=(0, 0))` 关闭预设自带的模糊。
 
 ## 下一步
 

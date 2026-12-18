@@ -1,5 +1,6 @@
 [[component]]
 id = "entry-none"
+kind = "primitive"
 group = "entry"
 api = "enter=\"none\""
 reference = "motion#transitionpreset"
@@ -8,6 +9,8 @@ zh = "直接切换"
 
 [[component]]
 id = "entry-fade"
+kind = "preset"
+uses = ["opacity-keys"]
 group = "entry"
 api = "enter=\"fade\""
 reference = "motion#transitionpreset"
@@ -16,6 +19,7 @@ zh = "整行淡入"
 
 [[component]]
 id = "entry-rise"
+kind = "preset"
 group = "entry"
 api = "enter=\"rise\""
 reference = "motion#transitionpreset"
@@ -24,6 +28,8 @@ zh = "上移"
 
 [[component]]
 id = "entry-slide-in"
+kind = "preset"
+uses = ["translation", "opacity-keys"]
 group = "entry"
 api = "enter=\"slide_in\""
 reference = "motion#transitionpreset"
@@ -32,6 +38,7 @@ zh = "滑入"
 
 [[component]]
 id = "entry-four-way-in"
+kind = "preset"
 group = "entry"
 api = "enter=four_way_in()"
 reference = "motion#transitionpreset"
@@ -43,6 +50,7 @@ still = 0.48
 
 [[component]]
 id = "entry-wave-in"
+kind = "preset"
 group = "entry"
 api = "enter=\"wave_in\""
 reference = "motion#transitionpreset"
@@ -51,6 +59,8 @@ zh = "波浪入场"
 
 [[component]]
 id = "entry-tracking-in"
+kind = "preset"
+uses = ["type-spacing"]
 group = "entry"
 api = "enter=\"tracking_in\""
 reference = "motion#transitionpreset"
@@ -61,6 +71,7 @@ zh_details = "宽字距平滑收拢为正常排版，适合电影感片尾。"
 
 [[component]]
 id = "entry-stretch-in"
+kind = "preset"
 group = "entry"
 api = "enter=\"stretch_in\""
 reference = "motion#transitionpreset"
@@ -69,6 +80,7 @@ zh = "拉伸入场"
 
 [[component]]
 id = "entry-glow-in"
+kind = "preset"
 group = "entry"
 api = "enter=\"glow_in\""
 reference = "motion#transitionpreset"
@@ -78,6 +90,7 @@ still = 0.33
 
 [[component]]
 id = "entry-radial-flare"
+kind = "preset"
 group = "entry"
 api = "scene.radial_flare()"
 reference = "scenes#scene"
@@ -89,6 +102,7 @@ still = 0.68
 
 [[component]]
 id = "entry-utopia"
+kind = "preset"
 group = "entry"
 api = "enter=\"utopia\""
 reference = "motion#transitionpreset"
@@ -100,6 +114,7 @@ still = 0.68
 
 [[component]]
 id = "entry-write"
+kind = "preset"
 group = "entry"
 api = "enter=\"write\""
 reference = "motion#transitionpreset"
@@ -111,6 +126,8 @@ still = 0.56
 
 [[component]]
 id = "entry-char-fade"
+kind = "preset"
+uses = ["stagger", "opacity-keys"]
 group = "entry"
 api = "enter=\"char_fade\""
 reference = "motion#transitionpreset"
@@ -119,6 +136,7 @@ zh = "逐字淡入"
 
 [[component]]
 id = "entry-char-drip"
+kind = "preset"
 group = "entry"
 api = "enter=\"char_drip\""
 reference = "motion#transitionpreset"
@@ -129,6 +147,7 @@ zh_details = "文字逐字带倾角滑落到基线位置。"
 
 [[component]]
 id = "entry-tilt-pop"
+kind = "preset"
 group = "entry"
 api = "enter=\"tilt_pop\""
 reference = "motion#transitionpreset"
@@ -138,6 +157,7 @@ still = 0.65
 
 [[component]]
 id = "entry-spin-flip"
+kind = "preset"
 group = "entry"
 api = "enter=\"spin_flip\""
 reference = "motion#transitionpreset"
@@ -147,6 +167,7 @@ still = 0.65
 
 [[component]]
 id = "exit-none"
+kind = "primitive"
 group = "exit"
 still = 3.688
 api = "exit=\"none\""
@@ -156,6 +177,8 @@ zh = "直接切换"
 
 [[component]]
 id = "exit-fade"
+kind = "preset"
+uses = ["opacity-keys"]
 group = "exit"
 still = 3.326
 api = "exit=\"fade\""
@@ -165,6 +188,7 @@ zh = "整行淡出"
 
 [[component]]
 id = "exit-rise"
+kind = "preset"
 group = "exit"
 still = 3.326
 api = "exit=\"rise\""
@@ -174,6 +198,8 @@ zh = "上移"
 
 [[component]]
 id = "exit-slide-out"
+kind = "preset"
+uses = ["translation", "opacity-keys"]
 group = "exit"
 still = 3.326
 api = "exit=\"slide_out\""
@@ -183,6 +209,7 @@ zh = "滑出"
 
 [[component]]
 id = "exit-stretch-out"
+kind = "preset"
 group = "exit"
 still = 3.326
 api = "exit=\"stretch_out\""
@@ -192,6 +219,7 @@ zh = "拉伸退场"
 
 [[component]]
 id = "exit-glow-out"
+kind = "preset"
 group = "exit"
 still = 3.271
 api = "exit=\"glow_out\""
@@ -201,6 +229,7 @@ zh = "辉光退场"
 
 [[component]]
 id = "exit-utopia"
+kind = "preset"
 group = "exit"
 still = 2.195
 api = "exit=\"utopia\""
@@ -212,6 +241,7 @@ zh_details = "每个音节唱完后立刻各自退场，无需等待整行唱完
 
 [[component]]
 id = "exit-unwrite"
+kind = "preset"
 group = "exit"
 api = "exit=\"unwrite\""
 reference = "motion#transitionpreset"
@@ -223,6 +253,8 @@ still = 3.83
 
 [[component]]
 id = "exit-char-fade"
+kind = "preset"
+uses = ["stagger", "opacity-keys"]
 group = "exit"
 still = 3.326
 api = "exit=\"char_fade\""
@@ -232,6 +264,7 @@ zh = "逐字淡出"
 
 [[component]]
 id = "exit-char-drip"
+kind = "preset"
 group = "exit"
 still = 3.326
 api = "exit=\"char_drip\""
@@ -241,6 +274,7 @@ zh = "逐字倾斜"
 
 [[component]]
 id = "exit-spin-flip"
+kind = "preset"
 group = "exit"
 still = 3.326
 api = "exit=\"spin_flip\""
@@ -250,6 +284,7 @@ zh = "旋转翻转"
 
 [[component]]
 id = "exit-scatter-out"
+kind = "preset"
 group = "exit"
 still = 3.326
 api = "exit=\"scatter_out\""
@@ -259,6 +294,7 @@ zh = "径向散开"
 
 [[component]]
 id = "exit-converge-out"
+kind = "preset"
 group = "exit"
 still = 3.326
 api = "exit=\"converge_out\""
@@ -268,6 +304,7 @@ zh = "向中心合拢"
 
 [[component]]
 id = "independent-wipes"
+kind = "example"
 group = "highlight"
 api = "LyricWipe"
 reference = "tracks#lyricwipe"
@@ -279,6 +316,7 @@ still = 2.43
 
 [[component]]
 id = "highlight-none"
+kind = "primitive"
 group = "highlight"
 api = "WipeHighlight"
 reference = "tracks#wipehighlight"
@@ -287,6 +325,7 @@ zh = "匀速走字"
 
 [[component]]
 id = "highlight-no-wipe"
+kind = "primitive"
 group = "highlight"
 api = "SwitchHighlight"
 reference = "tracks#switchhighlight"
@@ -297,6 +336,7 @@ zh_details = "起音瞬间整音节直接切色，适合音游剪辑与强节奏
 
 [[component]]
 id = "highlight-utopia"
+kind = "preset"
 group = "highlight"
 api = "pulse=\"utopia\""
 reference = "tracks#wipehighlight"
@@ -307,6 +347,7 @@ zh_details = "走字扫过时，每个音节在起音处轻弹一下。"
 
 [[component]]
 id = "highlight-zoom-pulse"
+kind = "preset"
 group = "highlight"
 api = "pulse=\"zoom\""
 reference = "tracks#wipehighlight"
@@ -317,6 +358,7 @@ zh_details = "在长音期间渐进放大字形，突出拖音张力。"
 
 [[component]]
 id = "decoration-ripple"
+kind = "preset"
 group = "particles"
 api = "Track(particles=ParticlePreset('ripple'), ...)"
 reference = "tracks#track"
@@ -325,6 +367,7 @@ zh = "涟漪"
 
 [[component]]
 id = "decoration-twinkle"
+kind = "preset"
 group = "particles"
 api = "Track(particles=ParticlePreset('twinkle'), ...)"
 reference = "tracks#track"
@@ -335,6 +378,7 @@ zh_details = "每个音符起音时发射一簇星光，长音可以一次带出
 
 [[component]]
 id = "decoration-twinkle-classic"
+kind = "preset"
 group = "particles"
 api = "Track(particles=ParticlePreset('twinkle_classic'), ...)"
 reference = "tracks#track"
@@ -343,6 +387,7 @@ zh = "呼吸星光"
 
 [[component]]
 id = "decoration-note"
+kind = "preset"
 group = "particles"
 api = "Track(particles=ParticlePreset('note'), ...)"
 reference = "tracks#track"
@@ -351,6 +396,7 @@ zh = "音符"
 
 [[component]]
 id = "decoration-petal"
+kind = "preset"
 group = "particles"
 api = "Track(particles=ParticlePreset('petal'), ...)"
 reference = "tracks#track"
@@ -359,6 +405,7 @@ zh = "花瓣"
 
 [[component]]
 id = "decoration-snow"
+kind = "preset"
 group = "particles"
 api = "Track(particles=ParticlePreset('snow'), ...)"
 reference = "tracks#track"
@@ -367,6 +414,7 @@ zh = "镂空雪花"
 
 [[component]]
 id = "decoration-snow-solid"
+kind = "preset"
 group = "particles"
 api = "Track(particles=ParticlePreset('snow_solid'), ...)"
 reference = "tracks#track"
@@ -375,6 +423,7 @@ zh = "实心雪花"
 
 [[component]]
 id = "bars-cue"
+kind = "preset"
 group = "cues"
 api = "Track.cues"
 reference = "documents#lyriccue"
@@ -383,6 +432,7 @@ zh = "阶梯式倒数条"
 
 [[component]]
 id = "volume-cue"
+kind = "preset"
 group = "cues"
 api = "Track.cues"
 reference = "documents#lyriccue"
@@ -391,6 +441,7 @@ zh = "行内脉动音量条"
 
 [[component]]
 id = "signal-cue"
+kind = "preset"
 group = "cues"
 api = "Track.cues"
 reference = "documents#lyriccue"
@@ -399,6 +450,7 @@ zh = "逐个熄灭的圆形倒数灯"
 
 [[component]]
 id = "cue-placement"
+kind = "primitive"
 group = "cues"
 api = "LyricCue · Track.cues"
 reference = "documents#lyriccue"
@@ -410,6 +462,7 @@ still = 0.28
 
 [[component]]
 id = "wipe-cue"
+kind = "preset"
 group = "cues"
 api = "Track.cues"
 reference = "documents#lyriccue"
@@ -418,6 +471,7 @@ zh = "连续扫色"
 
 [[component]]
 id = "lyric-gradient"
+kind = "primitive"
 group = "paint"
 api = "Gradient"
 reference = "paint#gradient"
@@ -426,6 +480,7 @@ zh = "歌词字形渐变"
 
 [[component]]
 id = "dry-ink"
+kind = "preset"
 group = "paint"
 api = "scene.dry_ink()"
 reference = "scenes#scene"
@@ -437,6 +492,7 @@ still = 2.94
 
 [[component]]
 id = "glow"
+kind = "primitive"
 group = "paint"
 api = "Glow"
 reference = "paint#glow"
@@ -445,6 +501,7 @@ zh = "高亮柔光"
 
 [[component]]
 id = "secondary-outline"
+kind = "primitive"
 group = "paint"
 api = "SecondaryOutline"
 reference = "paint#secondaryoutline"
@@ -453,6 +510,7 @@ zh = "外层描边"
 
 [[component]]
 id = "type-family"
+kind = "primitive"
 group = "typography"
 static = true
 api = "Track.font"
@@ -462,6 +520,7 @@ zh = "衬线字体"
 
 [[component]]
 id = "type-size"
+kind = "primitive"
 group = "typography"
 static = true
 api = "size"
@@ -471,6 +530,7 @@ zh = "字号"
 
 [[component]]
 id = "type-bold"
+kind = "primitive"
 group = "typography"
 static = true
 api = "bold"
@@ -480,6 +540,7 @@ zh = "粗体"
 
 [[component]]
 id = "type-italic"
+kind = "primitive"
 group = "typography"
 static = true
 api = "italic"
@@ -489,6 +550,7 @@ zh = "斜体"
 
 [[component]]
 id = "type-spacing"
+kind = "primitive"
 group = "typography"
 static = true
 api = "spacing"
@@ -498,6 +560,7 @@ zh = "字距"
 
 [[component]]
 id = "type-border"
+kind = "primitive"
 group = "typography"
 static = true
 api = "border"
@@ -507,6 +570,7 @@ zh = "主描边"
 
 [[component]]
 id = "type-blur"
+kind = "primitive"
 group = "typography"
 static = true
 api = "blur"
@@ -516,6 +580,7 @@ zh = "字形模糊"
 
 [[component]]
 id = "type-shadow"
+kind = "primitive"
 group = "typography"
 static = true
 aliases = ["错版印刷", "offset print", "misregistration"]
@@ -528,6 +593,8 @@ zh_details = "硬边字影向右下偏移，形成印刷套色错位的效果。
 
 [[component]]
 id = "type-soft-shadow"
+kind = "example"
+uses = ["type-shadow", "type-blur"]
 group = "typography"
 static = true
 api = "Track.shadow + Track.blur"
@@ -539,6 +606,7 @@ zh_details = "蓝灰色背板衬出柔影。只模糊独立的阴影轨，正文
 
 [[component]]
 id = "sweep-color"
+kind = "primitive"
 group = "sweep"
 live = true
 api = "Scanline.color"
@@ -548,6 +616,7 @@ zh = "单色扫描线"
 
 [[component]]
 id = "sweep-width"
+kind = "primitive"
 group = "sweep"
 live = true
 api = "Scanline.width"
@@ -557,6 +626,7 @@ zh = "32 px 宽的扫描线"
 
 [[component]]
 id = "sweep-softness"
+kind = "primitive"
 group = "sweep"
 live = true
 api = "Scanline.softness"
@@ -566,6 +636,7 @@ zh = "带 8 px 柔边的扫描线"
 
 [[component]]
 id = "sweep-strength"
+kind = "primitive"
 group = "sweep"
 live = true
 api = "Scanline.strength"
@@ -575,6 +646,7 @@ zh = "扫描线着色强度"
 
 [[component]]
 id = "sweep-feather"
+kind = "primitive"
 group = "sweep"
 api = "WipeHighlight.feather"
 reference = "tracks#wipehighlight"
@@ -583,6 +655,7 @@ zh = "羽化走字前沿"
 
 [[component]]
 id = "sweep-angle"
+kind = "primitive"
 group = "sweep"
 api = "WipeHighlight.angle"
 reference = "tracks#wipehighlight"
@@ -591,6 +664,7 @@ zh = "倾斜的走字前沿"
 
 [[component]]
 id = "sweep-reverse"
+kind = "primitive"
 group = "sweep"
 api = "WipeHighlight.reverse"
 reference = "tracks#wipehighlight"
@@ -599,6 +673,7 @@ zh = "从右往左走字"
 
 [[component]]
 id = "sweep-ruby"
+kind = "primitive"
 group = "sweep"
 api = "Scanline(reading_only=True)"
 reference = "tracks#scanline"
@@ -608,18 +683,68 @@ details = "Restricts the moving scanline band to ruby readings while keeping the
 zh_details = "扫描线仅扫过上方注音（振假名），正文保持干净走字。"
 
 [[component]]
+id = "opacity-keys"
+kind = "primitive"
+group = "motion"
+api = "Keyframe(opacity=…)"
+reference = "motion#keyframe"
+title = "Opacity keys"
+zh = "透明度关键帧"
+details = "Only opacity changes."
+zh_details = "仅改变整行透明度。"
+still = 0.8
+
+[[component]]
+id = "translation"
+kind = "primitive"
+group = "motion"
+api = "Keyframe(x=…, y=…)"
+reference = "motion#keyframe"
+title = "Translation"
+zh = "位移"
+details = "Slide without fading."
+zh_details = "只移动位置，保持颜色和透明度。"
+still = 0.8
+
+[[component]]
+id = "shear"
+kind = "primitive"
+group = "motion"
+api = "Keyframe(skew_x=…)"
+reference = "motion#keyframe"
+title = "Shear"
+zh = "倾斜"
+details = "Change the shear factor on a single outline."
+zh_details = "在同一份字形上改变错切系数。"
+still = 0.8
+
+[[component]]
+id = "stagger"
+kind = "primitive"
+group = "motion"
+api = "Stagger(0.19).offsets(6)"
+reference = "scenes#stagger"
+title = "Stagger"
+zh = "交错延迟"
+details = "Only the start times change."
+zh_details = "只改变每个字的出现时刻。"
+still = 0.8
+
+[[component]]
 id = "pivot-rotation"
+kind = "primitive"
 group = "motion"
 api = "Keyframe.rotation"
 reference = "motion#keyframe"
-title = "Rock around a pivot"
-zh = "绕支点左右摇摆"
+title = "Rotation about a pivot"
+zh = "绕支点旋转"
 details = "Rotates around the marked centre pivot using keyframe angles."
 zh_details = "围绕画面中心标注的支点做关键帧左右摇摆。"
 still = 1.0
 
 [[component]]
 id = "glyph-transform"
+kind = "example"
 group = "geometry"
 api = "PathMorph"
 reference = "scenes#pathmorph"
@@ -630,6 +755,7 @@ zh_details = "逐字配对轮廓，让「光る夜空」在 0.35 秒内变成「
 
 [[component]]
 id = "path-draw"
+kind = "primitive"
 group = "geometry"
 api = "PathDraw"
 reference = "scenes#pathdraw"
@@ -639,6 +765,7 @@ still = 2.35
 
 [[component]]
 id = "shader-paint"
+kind = "primitive"
 group = "paint"
 live = true
 api = "PaintInput"
@@ -648,6 +775,7 @@ zh = "可调色带"
 
 [[component]]
 id = "shader-motion"
+kind = "primitive"
 group = "motion"
 api = "ShaderMotion"
 reference = "motion#shadermotion"
@@ -656,6 +784,7 @@ zh = "上下浮动"
 
 [[component]]
 id = "linear-gradient"
+kind = "primitive"
 group = "paint"
 api = "DrawGradient"
 reference = "paint#drawgradient"
@@ -664,6 +793,7 @@ zh = "局部渐变"
 
 [[component]]
 id = "duotone"
+kind = "example"
 group = "highlight"
 api = "Track / WipeHighlight"
 reference = "tracks#wipehighlight"
@@ -674,6 +804,7 @@ zh_details = "走字时同时切换填充色与主描边色，形成双色层次
 
 [[component]]
 id = "contour-highlight"
+kind = "primitive"
 group = "highlight"
 api = "ContourHighlight"
 reference = "tracks#contourhighlight"
@@ -685,6 +816,7 @@ still = 2.12
 
 [[component]]
 id = "stroke-flash"
+kind = "primitive"
 group = "highlight"
 api = "Track.stroke_flash"
 reference = "tracks#track"
@@ -695,6 +827,7 @@ zh_details = "每次起音瞬间点亮描边闪光，增强踩点反馈。"
 
 [[component]]
 id = "circumscribe"
+kind = "example"
 group = "highlight"
 api = "PathDraw / ShaderPaint"
 reference = "scenes#pathdraw"
@@ -706,6 +839,7 @@ still = 1.95
 
 [[component]]
 id = "cue-wipe-stepped"
+kind = "preset"
 group = "cues"
 api = "Track.cues"
 reference = "tracks#track"
@@ -714,6 +848,7 @@ zh = "分步扫色"
 
 [[component]]
 id = "cue-icons"
+kind = "primitive"
 group = "cues"
 static = true
 still = 2.0
@@ -727,6 +862,7 @@ zh_details = "对比 12 款同尺寸的内置图标。将图标下方的名称�
 
 [[component]]
 id = "text-cue"
+kind = "preset"
 group = "cues"
 api = "Track.cues"
 reference = "tracks#track"
@@ -735,6 +871,8 @@ zh = "文字倒数"
 
 [[component]]
 id = "fade-in"
+kind = "example"
+uses = ["opacity-keys"]
 group = "motion"
 api = "Motion / Keyframe"
 reference = "motion#keyframe"
@@ -743,6 +881,8 @@ zh = "淡入"
 
 [[component]]
 id = "fade-out"
+kind = "example"
+uses = ["opacity-keys"]
 group = "motion"
 api = "Motion / Keyframe"
 reference = "motion#keyframe"
@@ -750,7 +890,25 @@ title = "Fade out"
 zh = "淡出"
 
 [[component]]
+id = "word-bounce"
+kind = "example"
+uses = ["stagger", "translation", "opacity-keys", "type-blur"]
+group = "motion"
+api = "TextDraw / Motion / Keyframe"
+reference = "motion#keyframe"
+title = "Word bounce and reverse exit"
+zh = "逐词回弹与逆序退场"
+details = "A faint trace precedes the second word. The translation rises with the last word, which exits first."
+zh_details = "第二个词先露出淡淡的虚影。译文随末词整行起跳，退场时末词先移出。"
+aliases = ["Timetrial", "逐词弹跳", "双语字幕", "虚影", "staggered words"]
+guide = "guides/animation/#bounce-words-in-sequence-and-reverse-the-exit"
+zh_guide = "guides/animation/#逐词回弹与逆序退场"
+still = 0.5
+
+[[component]]
 id = "slide"
+kind = "example"
+uses = ["translation", "opacity-keys"]
 group = "motion"
 api = "Motion / Keyframe"
 reference = "motion#keyframe"
@@ -759,6 +917,8 @@ zh = "滑动与淡化"
 
 [[component]]
 id = "shake"
+kind = "example"
+uses = ["translation"]
 group = "motion"
 api = "Motion / Keyframe"
 reference = "motion#keyframe"
@@ -767,6 +927,8 @@ zh = "横向震动"
 
 [[component]]
 id = "jump"
+kind = "example"
+uses = ["translation"]
 group = "motion"
 api = "Motion / Keyframe"
 reference = "motion#keyframe"
@@ -775,6 +937,7 @@ zh = "跳起后落回"
 
 [[component]]
 id = "scale-pulse"
+kind = "example"
 group = "motion"
 api = "Motion / Keyframe"
 reference = "motion#keyframe"
@@ -785,6 +948,7 @@ zh_details = "围绕中心支点放大弹动后回落至原尺寸。"
 
 [[component]]
 id = "curve-in"
+kind = "example"
 group = "motion"
 api = "Motion / Keyframe"
 reference = "motion#keyframe"
@@ -795,6 +959,8 @@ zh_details = "沿参考虚线所示的抛物线弧度滑入归位。"
 
 [[component]]
 id = "drift-out"
+kind = "example"
+uses = ["translation", "opacity-keys"]
 group = "motion"
 api = "Motion / Keyframe"
 reference = "motion#keyframe"
@@ -803,6 +969,7 @@ zh = "漂移、缩小并淡出"
 
 [[component]]
 id = "tween"
+kind = "example"
 group = "motion"
 api = "Motion / Keyframe"
 reference = "motion#keyframe"
@@ -811,6 +978,7 @@ zh = "位置与缩放的双阶段补间"
 
 [[component]]
 id = "move-along"
+kind = "example"
 group = "motion"
 api = "Motion / Keyframe"
 reference = "motion#keyframe"
@@ -821,6 +989,7 @@ zh_details = "沿采样三次贝塞尔参考路径平滑移动对象。"
 
 [[component]]
 id = "lyric-highlights"
+kind = "example"
 group = "paint"
 api = "LyricEffect.sung_fill"
 reference = "tracks#lyriceffect"
@@ -829,6 +998,7 @@ zh = "按音节设定走字色"
 
 [[component]]
 id = "karaoke-theme"
+kind = "example"
 group = "paint"
 api = "Track / WipeHighlight"
 reference = "tracks#wipehighlight"
@@ -837,6 +1007,7 @@ zh = "共享歌词配色"
 
 [[component]]
 id = "extrusion"
+kind = "primitive"
 group = "paint"
 static = true
 still = 2.0
@@ -847,6 +1018,7 @@ zh = "带明暗变化的立体侧面"
 
 [[component]]
 id = "material-effect"
+kind = "example"
 group = "paint"
 api = "ShaderPaint / MaterialClip"
 reference = "paint#shaderpaint"
@@ -855,6 +1027,7 @@ zh = "动态 WGSL 材质"
 
 [[component]]
 id = "ribbon"
+kind = "example"
 group = "particles"
 api = "VectorPath / ShaderPaint"
 reference = "geometry#vectorpath"
@@ -863,6 +1036,7 @@ zh = "沿弧形光带移动的亮段"
 
 [[component]]
 id = "lyric-echo"
+kind = "example"
 group = "particles"
 api = "TextDraw / Motion"
 reference = "scenes#textdraw"
@@ -873,6 +1047,8 @@ zh_details = "每个音节起音时生成一个向上飘散的半透明回声副
 
 [[component]]
 id = "echoes"
+kind = "example"
+uses = ["backing-layer", "opacity-keys"]
 group = "particles"
 api = "TextDraw / Motion"
 reference = "scenes#textdraw"
@@ -883,6 +1059,7 @@ zh_details = "沿相同运动轨迹在主对象后方叠加多层延时残影。
 
 [[component]]
 id = "same-row-morph"
+kind = "preset"
 group = "layout"
 api = "TransitionPreset(morph=…)"
 reference = "motion#transitionpreset"
@@ -894,6 +1071,7 @@ still = 2.12
 
 [[component]]
 id = "matching-shapes"
+kind = "primitive"
 group = "layout"
 api = 'TransitionPreset(morph_matching="shape")'
 reference = "motion#transitionpreset"
@@ -905,6 +1083,7 @@ still = 1.95
 
 [[component]]
 id = "matching-shapes-morph"
+kind = "example"
 group = "layout"
 aliases = ["重字接句", "shape handoff"]
 api = "TransitionPreset(morph_transform_mismatches=True)"
@@ -917,6 +1096,7 @@ still = 1.95
 
 [[component]]
 id = "stipple-morph"
+kind = "preset"
 group = "layout"
 api = 'TransitionPreset(morph=…, morph_style="stipple")'
 reference = "motion#transitionpreset"
@@ -928,6 +1108,7 @@ still = 1.98
 
 [[component]]
 id = "karaoke-rows"
+kind = "primitive"
 group = "layout"
 api = "Track(source=document, rows=2)"
 reference = "tracks#track"
@@ -936,6 +1117,7 @@ zh = "交替放置歌词行"
 
 [[component]]
 id = "replacement-reflow"
+kind = "primitive"
 group = "layout"
 api = "LyricReplacement(LyricSpan.text('line', 'HOSHI'), 'ほし', at='release', layout='reflow', reflow_duration=0.35)"
 reference = "tracks#lyricreplacement"
@@ -947,6 +1129,7 @@ still = 1.6
 
 [[component]]
 id = "lyric-fragments"
+kind = "example"
 group = "geometry"
 api = "LyricEffect(fragments=…)"
 reference = "tracks#lyricfragment"
@@ -958,6 +1141,7 @@ still = 2.52
 
 [[component]]
 id = "vector-guide"
+kind = "primitive"
 group = "layout"
 api = "Track.symbols + LyricSymbol"
 reference = "tracks#track"
@@ -966,6 +1150,7 @@ zh = "带时间轴的自定义歌词符号"
 
 [[component]]
 id = "rectangle-clip"
+kind = "example"
 group = "geometry"
 api = "ShaderPaint / MaterialClip"
 reference = "paint#shaderpaint"
@@ -976,6 +1161,7 @@ zh_details = "用 WGSL 矩形遮罩从左到右逐步揭开文字，底部灰影
 
 [[component]]
 id = "trail-path"
+kind = "example"
 group = "geometry"
 api = "VectorPath / ShaderPaint"
 reference = "geometry#vectorpath"
@@ -984,6 +1170,7 @@ zh = "沿路径行进的拖尾"
 
 [[component]]
 id = "write-path"
+kind = "example"
 group = "geometry"
 api = "VectorPath / ShaderPaint"
 reference = "geometry#vectorpath"
@@ -994,6 +1181,7 @@ zh_details = "在底层淡灰参考笔画上按顺序逐笔揭示矢量路径。
 
 [[component]]
 id = "morph-path"
+kind = "primitive"
 group = "geometry"
 api = "PathMorph"
 reference = "scenes#pathmorph"
@@ -1002,6 +1190,8 @@ zh = "矢量轮廓之间的变形"
 
 [[component]]
 id = "timeline"
+kind = "example"
+uses = ["translation", "opacity-keys"]
 group = "motion"
 api = "Motion / Keyframe"
 reference = "motion#keyframe"
@@ -1010,6 +1200,7 @@ zh = "依次淡入、跳起、淡出"
 
 [[component]]
 id = "state-function"
+kind = "example"
 group = "motion"
 api = "Motion / Keyframe"
 reference = "motion#keyframe"
@@ -1019,6 +1210,7 @@ still = 1.4
 
 [[component]]
 id = "follow-object"
+kind = "example"
 group = "particles"
 api = "Motion / Keyframe"
 reference = "motion#keyframe"
@@ -1029,6 +1221,7 @@ zh_details = "第二个对象沿同一条参考路径延时跟随主对象运动
 
 [[component]]
 id = "stipple-vignette"
+kind = "preset"
 group = "particles"
 api = "StippleVignette / StippleMotif"
 reference = "scenes#stipplevignette"
@@ -1040,6 +1233,7 @@ still = 1.05
 
 [[component]]
 id = "object-group"
+kind = "primitive"
 group = "layout"
 api = "Group(motion=Motion(...), ...)"
 reference = "scenes#group"
@@ -1050,6 +1244,7 @@ zh_details = "圆环和文字绕同一中心缩放。用填充矩形替换圆环
 
 [[component]]
 id = "rectangle-function"
+kind = "example"
 group = "geometry"
 api = "ShaderPaint / MaterialClip"
 reference = "paint#shaderpaint"
@@ -1060,6 +1255,7 @@ zh_details = "从画布中央向两侧对称展开 WGSL 遮罩揭示文字。"
 
 [[component]]
 id = "path-function"
+kind = "example"
 group = "geometry"
 api = "PathMorph"
 reference = "scenes#pathmorph"
@@ -1068,6 +1264,7 @@ zh = "对三角形的顶点做剪切形变"
 
 [[component]]
 id = "vector-clip"
+kind = "example"
 group = "geometry"
 api = "ShaderPaint / MaterialClip"
 reference = "paint#shaderpaint"
@@ -1078,6 +1275,7 @@ zh_details = "文字横向穿过画面中标出的圆形遮罩窗口。"
 
 [[component]]
 id = "type-scale"
+kind = "primitive"
 group = "typography"
 static = true
 api = "TextDraw.scale"
@@ -1087,6 +1285,7 @@ zh = "横向与纵向缩放"
 
 [[component]]
 id = "sweep-brighten"
+kind = "example"
 group = "sweep"
 api = "ShaderPaint / MaterialClip"
 reference = "paint#shaderpaint"
@@ -1095,6 +1294,7 @@ zh = "分别提亮前后色"
 
 [[component]]
 id = "sweep-follow-before"
+kind = "example"
 group = "sweep"
 api = "ShaderPaint / MaterialClip"
 reference = "paint#shaderpaint"
@@ -1103,6 +1303,7 @@ zh = "跟随唱前色"
 
 [[component]]
 id = "sweep-follow-after"
+kind = "example"
 group = "sweep"
 api = "ShaderPaint / MaterialClip"
 reference = "paint#shaderpaint"
@@ -1111,6 +1312,7 @@ zh = "跟随唱后色"
 
 [[component]]
 id = "sweep-gradient"
+kind = "example"
 group = "sweep"
 api = "ShaderPaint / MaterialClip"
 reference = "paint#shaderpaint"
@@ -1119,6 +1321,7 @@ zh = "渐变扫描线"
 
 [[component]]
 id = "sweep-front-tint"
+kind = "primitive"
 group = "sweep"
 api = "WipeHighlight.front_color"
 reference = "tracks#wipehighlight"
@@ -1129,6 +1332,7 @@ zh_details = "在唱前与唱后色的羽化交界处额外叠加第三种前沿
 
 [[component]]
 id = "stipple-wake"
+kind = "preset"
 group = "sweep"
 aliases = ["扫色前沿", "ink dust"]
 api = "WipeHighlight(color=Color.hex('#f3aa80'), wake=StippleWake(seed=7))"
@@ -1141,6 +1345,7 @@ still = 1.85
 
 [[component]]
 id = "post-unwrite-now"
+kind = "example"
 group = "post"
 api = "exit='unwrite', exit_timing=PostSweep()"
 reference = "motion#postsweep"
@@ -1152,6 +1357,7 @@ still = 1.6
 
 [[component]]
 id = "post-unwrite"
+kind = "example"
 group = "post"
 api = "exit='unwrite', exit_timing=PostSweep(lag=1)"
 reference = "motion#postsweep"
@@ -1163,6 +1369,7 @@ still = 1.52
 
 [[component]]
 id = "post-utopia"
+kind = "example"
 group = "post"
 api = "exit='utopia', exit_timing=PostSweep(lag=1)"
 reference = "motion#postsweep"
@@ -1174,6 +1381,7 @@ still = 1.52
 
 [[component]]
 id = "post-fade"
+kind = "example"
 group = "post"
 api = "exit='fade', exit_timing=PostSweep(lag=1)"
 reference = "motion#postsweep"
@@ -1185,6 +1393,7 @@ still = 1.52
 
 [[component]]
 id = "post-rise"
+kind = "example"
 group = "post"
 api = "exit='rise', exit_timing=PostSweep(lag=1)"
 reference = "motion#postsweep"
@@ -1196,6 +1405,7 @@ still = 1.52
 
 [[component]]
 id = "post-spin-flip"
+kind = "example"
 group = "post"
 api = "exit='spin_flip', exit_timing=PostSweep(lag=1)"
 reference = "motion#postsweep"
@@ -1207,6 +1417,7 @@ still = 1.52
 
 [[component]]
 id = "post-char-drip"
+kind = "example"
 group = "post"
 api = "exit='char_drip', exit_timing=PostSweep(lag=1)"
 reference = "motion#postsweep"
@@ -1218,6 +1429,7 @@ still = 1.52
 
 [[component]]
 id = "post-stretch-out"
+kind = "example"
 group = "post"
 api = "exit='stretch_out', exit_timing=PostSweep(lag=1)"
 reference = "motion#postsweep"
@@ -1229,6 +1441,7 @@ still = 1.52
 
 [[component]]
 id = "post-glow-out"
+kind = "example"
 group = "post"
 api = "exit='glow_out', exit_timing=PostSweep(lag=1)"
 reference = "motion#postsweep"
@@ -1240,6 +1453,7 @@ still = 1.52
 
 [[component]]
 id = "post-dissolve-out"
+kind = "example"
 group = "post"
 api = "exit='dissolve_out', exit_timing=PostSweep(lag=1)"
 reference = "motion#postsweep"
@@ -1251,6 +1465,7 @@ still = 1.52
 
 [[component]]
 id = "post-petal"
+kind = "example"
 group = "post"
 api = "exit='petal', exit_timing=PostSweep(lag=1)"
 reference = "motion#postsweep"
@@ -1262,6 +1477,7 @@ still = 1.52
 
 [[component]]
 id = "post-sparkle"
+kind = "example"
 group = "post"
 api = "exit='sparkle', exit_timing=PostSweep(lag=1)"
 reference = "motion#postsweep"
@@ -1273,6 +1489,7 @@ still = 1.52
 
 [[component]]
 id = "stipple-dissolve"
+kind = "preset"
 group = "post"
 api = "WipeHighlight(color=Color.hex('#f3aa80'), dissolve=StippleDissolve(delay=0.4))"
 reference = "tracks#stippledissolve"
@@ -1284,6 +1501,7 @@ still = 2.15
 
 [[component]]
 id = "entry-assemble-in"
+kind = "preset"
 group = "entry"
 api = "TransitionPreset(enter='assemble_in')"
 reference = "tracks#track"
@@ -1294,6 +1512,7 @@ zh_details = "字形碎片从周围飞入并聚合成完整歌词。"
 
 [[component]]
 id = "entry-sparkle"
+kind = "preset"
 group = "entry"
 api = "TransitionPreset(enter='sparkle')"
 reference = "tracks#track"
@@ -1302,6 +1521,7 @@ zh = "星光迸发"
 
 [[component]]
 id = "entry-ripple"
+kind = "preset"
 group = "entry"
 api = "TransitionPreset(enter='ripple')"
 reference = "tracks#track"
@@ -1310,6 +1530,7 @@ zh = "涟漪"
 
 [[component]]
 id = "entry-note"
+kind = "preset"
 group = "entry"
 api = "TransitionPreset(enter='note')"
 reference = "tracks#track"
@@ -1318,6 +1539,7 @@ zh = "音符"
 
 [[component]]
 id = "entry-petal"
+kind = "preset"
 group = "entry"
 api = "TransitionPreset(enter='petal')"
 reference = "tracks#track"
@@ -1326,6 +1548,7 @@ zh = "花瓣"
 
 [[component]]
 id = "entry-snow"
+kind = "preset"
 group = "entry"
 api = "TransitionPreset(enter='snow')"
 reference = "tracks#track"
@@ -1334,6 +1557,7 @@ zh = "镂空雪花"
 
 [[component]]
 id = "entry-snow-solid"
+kind = "preset"
 group = "entry"
 api = "TransitionPreset(enter='snow_solid')"
 reference = "tracks#track"
@@ -1342,6 +1566,7 @@ zh = "实心雪花"
 
 [[component]]
 id = "exit-dissolve-out"
+kind = "preset"
 group = "exit"
 still = 3.326
 api = "TransitionPreset(exit='dissolve_out')"
@@ -1353,6 +1578,7 @@ zh_details = "唱完的歌词分解为飘散碎片逐渐消散。"
 
 [[component]]
 id = "exit-sparkle"
+kind = "preset"
 group = "exit"
 still = 3.326
 api = "TransitionPreset(exit='sparkle')"
@@ -1362,6 +1588,7 @@ zh = "星光迸发"
 
 [[component]]
 id = "exit-ripple"
+kind = "preset"
 group = "exit"
 still = 3.326
 api = "TransitionPreset(exit='ripple')"
@@ -1371,6 +1598,7 @@ zh = "涟漪"
 
 [[component]]
 id = "exit-note"
+kind = "preset"
 group = "exit"
 still = 3.326
 api = "TransitionPreset(exit='note')"
@@ -1380,6 +1608,7 @@ zh = "音符"
 
 [[component]]
 id = "exit-petal"
+kind = "preset"
 group = "exit"
 still = 3.326
 api = "TransitionPreset(exit='petal')"
@@ -1389,6 +1618,7 @@ zh = "花瓣"
 
 [[component]]
 id = "exit-snow"
+kind = "preset"
 group = "exit"
 still = 3.326
 api = "TransitionPreset(exit='snow')"
@@ -1398,6 +1628,7 @@ zh = "镂空雪花"
 
 [[component]]
 id = "exit-snow-solid"
+kind = "preset"
 group = "exit"
 still = 3.326
 api = "TransitionPreset(exit='snow_solid')"
@@ -1407,6 +1638,7 @@ zh = "实心雪花"
 
 [[component]]
 id = "highlight-scanline"
+kind = "example"
 group = "highlight"
 api = "WipeHighlight / Scanline"
 reference = "tracks#wipehighlight"
@@ -1415,6 +1647,7 @@ zh = "扫描线"
 
 [[component]]
 id = "highlight-utopia-scanline"
+kind = "example"
 group = "highlight"
 api = "WipeHighlight / Scanline"
 reference = "tracks#wipehighlight"
@@ -1423,6 +1656,7 @@ zh = "Utopia 弹动与扫描线"
 
 [[component]]
 id = "highlight-zoom-pulse-scanline"
+kind = "example"
 group = "highlight"
 api = "WipeHighlight / Scanline"
 reference = "tracks#wipehighlight"
@@ -1431,6 +1665,7 @@ zh = "缩放与扫描线"
 
 [[component]]
 id = "entry-fold"
+kind = "example"
 group = "entry"
 api = "PhaseMotion"
 reference = "motion#phasemotion"
@@ -1443,6 +1678,7 @@ still = 0.20
 
 [[component]]
 id = "word-backplate"
+kind = "example"
 group = "layout"
 api = "Scene.measure / PathDraw"
 reference = "scenes#scene"
@@ -1455,6 +1691,7 @@ still = 1.30
 
 [[component]]
 id = "sweep-compress"
+kind = "example"
 group = "highlight"
 api = "SweepBinding"
 reference = "scenes#sweepbinding"
@@ -1466,18 +1703,8 @@ aliases = ["穿越触发", "sweep press"]
 still = 1.30
 
 [[component]]
-id = "puzzle-caption"
-group = "layout"
-api = "puzzle_caption(lines, meter_speed=1)"
-reference = "scenes#group"
-title = "Bilingual puzzle caption"
-zh = "拼图双语字幕"
-details = "Heavy script strokes appear first. Letters straighten and close up in sequence as the translation sharpens from top to bottom. Both lines clear from the left. The puzzle piece and eight animated bars stay in place across captions."
-zh_details = "花体先露粗笔画，正文逐字回正并收拢，译文由上向下变清晰。退场时双语文字从左向右擦除。换句时拼图和八根跳动的分段柱留在原位。"
-still = 1.25
-
-[[component]]
 id = "variable-blur"
+kind = "primitive"
 group = "paint"
 api = "VariableBlur(((0, -70), (1.5, 70)), max_blur=10, feather=44)"
 reference = "paint#variableblur"
@@ -1486,3 +1713,64 @@ zh = "渐变模糊"
 details = "The top strokes sharpen while the lower strokes remain blurred. The focus boundary travels down and then back up."
 zh_details = "上方笔画先清晰，下方笔画仍然模糊。清晰与模糊的分界向下移动，再反向收回。"
 still = 0.85
+
+[[component]]
+id = "ink-develop"
+kind = "preset"
+uses = ["variable-blur", "alpha-levels"]
+group = "paint"
+api = "InkDevelop()"
+reference = "scenes#inkdevelop"
+title = "Ink development"
+zh = "笔画显影"
+details = "Dense strokes emerge before fine joins."
+zh_details = "粗笔画先显色，细连笔最后接上。"
+still = 0.7
+
+[[component]]
+id = "linear-field"
+kind = "primitive"
+group = "paint"
+api = "LinearField(25)"
+reference = "scenes#linearfield"
+title = "Linear field"
+zh = "线性空间场"
+details = "Project position onto a 25° axis. The colours show distance."
+zh_details = "沿 25° 方向投影位置，用颜色显示距离。"
+static = true
+
+[[component]]
+id = "alpha-levels"
+kind = "primitive"
+group = "paint"
+api = "AlphaLevels(0.2, 0.46)"
+reference = "scenes#alphalevels"
+title = "Alpha thresholds"
+zh = "透明度阈值"
+details = "Both lines have equal blur. The lower line suppresses low coverage."
+zh_details = "两行模糊半径相同，下排压低低覆盖率区域的透明度。"
+static = true
+
+[[component]]
+id = "backing-layer"
+kind = "primitive"
+group = "layout"
+api = "BackingLayer(brush, offset=…)"
+reference = "scenes#backinglayer"
+title = "Backing copy"
+zh = "底层副本"
+details = "Offset a second copy to see both layers."
+zh_details = "将副本偏移几像素，方便查看两层轮廓。"
+static = true
+
+[[component]]
+id = "opacity-mask"
+kind = "primitive"
+group = "geometry"
+api = "OpacityMask(feather=42)"
+reference = "scenes#opacitymask"
+title = "Opacity mask"
+zh = "透明度遮罩"
+details = "Move only the mask. The letters stay still."
+zh_details = "仅移动遮罩，字形保持静止。"
+still = 0.8

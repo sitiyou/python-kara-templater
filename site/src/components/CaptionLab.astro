@@ -1,0 +1,121 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import studies from "../../../build/docs-site/caption-studies.json";
+import catalog from "../../../build/docs-site/components.json";
+import {assetUrl, url, type Locale} from "../lib/i18n";
+
+interface Props { locale: Locale }
+const {locale} = Astro.props;
+const zh = locale === "zh-cn";
+const title = zh ? "字幕动效实验室" : "Caption lab";
+const modes = zh ? ["独立演示","参数实验","分步拆解","组合应用"] : ["Isolate","Experiment","Break down","In context"];
+const labels = zh ? {
+  softness:"边缘柔和度", irregularity:"不规则度", blur:"模糊半径", direction:"方向", tracking:"初始字距", order:"顺序",
+  strength:"强度", tint:"入场色", radius:"柔光半径", feather:"羽化宽度",
+   left_to_right:"向右", right_to_left:"向左", top_to_bottom:"向下",
+  path:"折线", radial:"径向", reverse:"逆序", forward:"顺序", random:"随机"
+} : {};
+const stages = {
+  "ink-develop": ["Original|原字形","Blur|模糊","Threshold|显影阈值","Tips|笔尖侵蚀","Texture|不规则边缘"],
+  "focus-sweep": ["Original|原字形","Blur|模糊","Boundary|移动边界","Feather|羽化","Easing|缓动"],
+  "type-settle": ["Original|原字形","Offset|位移","Shear|倾斜","Tracking|字距","Stagger|逐字延迟"],
+  "color-develop": ["Original|原字形","Tint|染色","Lower edge|下缘提亮","Delay|横向延迟","Fade|淡入"],
+  "bloom-decay": ["Original|原字形","Backing|底层","Blur|模糊","Attack|渐亮","Decay|消散"],
+  "soft-wipe": ["Original|原字形","Wipe|擦除","Feather|羽化","Slide|位移","Blur|散焦"],
+};
+const items = Object.entries(studies).map(([id, study]) => {
+  const key = id as keyof typeof studies;
+  const card = study;
+  const parts = card.uses.map(part=>{
+    const base = catalog.cards[part as keyof typeof catalog.cards];
+    return {name:zh ? base.zh : base.title, href:url("components/#"+part,locale)};
+  });
+  return {...study, id, parts, title: zh ? card.zh : card.title,
+    note: zh ? card.zh_details : card.details, single:study.steps[4].scene,
+    steps: study.steps.map((entry,i) => ({...entry, name:stages[key][i].split("|")[Number(zh)]}))};
+});
+const config = {items, labels, zh, base:assetUrl("")};
+---
+<StarlightPage frontmatter={{title, template:"splash"}}>
+  <div class="lab not-content" data-lab={JSON.stringify(config)}>
+    <div class="intro">
+      <p>{zh ? "这六个案例取自同一套字幕。停在同一帧，比较每一步改变了什么。" : "These six studies share one caption. Pause on a frame to compare steps."}</p>
+      <a href={url("components/",locale)}>{zh ? "全部组件" : "All components"} ↗</a>
+    </div>
+    <div class="layout">
+      <nav aria-label={title}>{items.map((c,i) =>
+        <button id={c.id} data-item={i}><small>0{i+1}</small><span>{c.title}</span></button>
+      )}</nav>
+      <section>
+        <div class="tabs">{modes.map((mode,i) => <button data-mode={i}>{mode}</button>)}</div>
+        <div class="stage"><canvas width="1600" height="480" aria-label={title}></canvas>
+          <span role="status"></span></div>
+        <div class="transport">
+          <button id="play"></button>
+          <button id="again" aria-label={zh ? "从头播放" : "Replay"}>↺</button>
+          <input type="range" id="time" min="0" max="1000" value="0" aria-label={zh ? "进度" : "Time"}/>
+          <output id="clock"></output>
+          <button id="speed" aria-label={zh ? "切换速度" : "Change speed"}>1×</button>
+        </div>
+        <div id="params" hidden>
+          <label><span id="param"></span><input type="range" id="amount" min="0" max="4" value="2" /><output id="value"></output></label>
+          <div class="options"><span id="option"></span>{[0,1,2,3,4].map(i=><button data-option={i}></button>)}</div>
+        </div>
+        <div id="steps" hidden>{[0,1,2,3,4].map(i=><button data-step={i}></button>)}</div>
+        <div id="comparison" hidden>
+          <button data-omit="0">{zh ? "完整效果" : "All effects"}</button>
+          <button data-omit="1"></button>
+        </div>
+        <div class="parts">
+          <span>{zh?"基础能力":"Primitives"}</span>
+          {items.map((item,i)=><div data-parts={i} hidden>{item.parts.map(p=><a href={p.href}>{p.name} ↗</a>)}</div>)}
+        </div>
+        <div class="about">
+          <code id="api"></code><p id="note"></p>
+        </div>
+        <div class="links">
+          <a href={assetUrl("component-previews/component_previews.py")} download>{zh ? "下载分解示例" : "Download studies"} ↓</a>
+          <a href={url("gallery/azure-sweep/",locale)}>{zh ? "查看卡拉 OK 走字配方" : "View karaoke recipe"} ↗</a>
+        </div>
+      </section>
+    </div>
+  </div>
+</StarlightPage>
+<script>
+  import "../lib/caption-lab.js";
+</script>
+<style>
+  .lab {--line:var(--sl-color-hairline);--ink:var(--sl-color-accent-high);margin:0 0 3rem}
+  .lab [hidden]{display:none!important}
+  .intro,.transport,.options,.tabs,.links,#steps,.lab label{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+  .intro{justify-content:space-between;margin-bottom:1.4rem}
+  .lab p,.lab input,.lab button,.lab section,.lab nav,.lab div,.lab code{margin-block:0}
+  .lab .intro{margin-bottom:1.4rem}
+  .lab a{color:var(--ink);text-decoration:none;font-size:.9rem}
+  .lab a:hover{text-decoration:underline}
+  .layout{display:grid;grid-template-columns:minmax(11rem,19%) minmax(0,1fr);gap:2rem}
+  .lab nav{display:grid;align-content:start;gap:.38rem}
+  .lab button{background:transparent;border:1px solid transparent;border-radius:.56rem;color:inherit;font:inherit;font-size:.92rem;cursor:pointer;padding:.48rem .8rem}
+  .lab nav button{scroll-margin-top:16rem;display:flex;gap:.85rem;align-items:center;text-align:left;padding:.73rem .84rem}
+  .lab small,.lab code,.lab output{font-family:var(--sl-font-mono);font-size:.84rem}
+  .lab small{opacity:.66}
+  .lab button:hover{background:var(--sl-color-gray-6)}
+  .lab button[aria-pressed=true]{background:var(--sl-color-accent-low);color:var(--ink);border-color:color-mix(in srgb,var(--ink) 20%, transparent)}
+  .lab .tabs{margin-bottom:.9rem;gap:.36rem}
+  .stage{position:relative;border-radius:.9rem;overflow:hidden;background:radial-gradient(ellipse,#f9fcff,#d5e5f8 80%);color:#183d6a}
+  .lab canvas{display:block;width:100%;height:auto}
+  .stage span:not(:empty){position:absolute;inset:0;display:grid;place-items:center;background:#f5f9ffed;padding:1rem;overflow:auto;white-space:pre-wrap}
+  .lab .transport{padding:.75rem 0;border-bottom:1px solid var(--line);flex-wrap:nowrap;gap:.35rem}
+  .transport button{padding:.26rem .48rem;min-width:2rem}
+  .lab input{min-width:3rem;flex:1;accent-color:var(--sl-color-accent)}
+  .lab #params,.lab #steps,.lab #comparison{padding:1.2rem 0;border-bottom:1px solid var(--line)}
+  .lab .options{margin-top:1rem}
+  .lab #steps button,.lab .options button{border:1px solid var(--line);font-size:.84rem}
+  .lab .parts,.lab .parts div{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+  .lab .parts{margin-top:1rem;font-size:.88rem}
+  .lab .about{margin:1.25rem 0;display:grid;gap:.5rem}
+  .lab code{color:var(--ink);overflow-wrap:anywhere;white-space:pre-wrap}
+  .lab .links{gap:1.2rem}
+  @media(max-width:800px){.layout{grid-template-columns:1fr;gap:1rem}.lab nav{grid-template-columns:repeat(3,1fr)}.lab nav button{padding:.42rem;justify-content:center;text-align:center}.lab small{display:none}}
+  @media(max-width:540px){.lab button,.lab nav button{font-size:.81rem;padding:.33rem .18rem;min-height:2.5rem}.lab .options button{min-width:2.5rem;padding:.4rem}.lab nav{gap:.1rem}.lab .tabs{justify-content:space-between;gap:.12rem}.transport output{font-size:.7rem}.lab .links{gap:.6rem}}
+</style>

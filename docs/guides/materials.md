@@ -114,7 +114,7 @@ scene = Scene(width=640, height=240, end=2).add(
 
 Each `VariableBlur` keyframe pairs elapsed draw seconds with a boundary position in local pixels. Positions interpolate linearly and hold at the ends. The default axis is vertical. Positive `feather` blurs below the boundary. Negate it to reverse the direction. Its magnitude sets the transition width. Use `axis="horizontal"` for a sideways move or `axis="radial"` for distance from `center`. With `axis="uniform"`, the second value gives the radius directly from zero to `max_blur`.
 
-Use a `Brush` on a `TextDraw` or `PathDraw`. On a `Track`, pass `variable_blur=focus` to affect body and ruby in each glyph’s own coordinates and draw clock. Use one `TextDraw` for a boundary across the whole line. See the [puzzle caption](objects.md) and the `variable-blur` [component preview](../examples/component-coverage.md).
+Use a `Brush` on a `TextDraw` or `PathDraw`. On a `Track`, pass `variable_blur=focus` to affect body and ruby in each glyph’s own coordinates and draw clock. Use one `TextDraw` for a boundary across the whole line. See the [caption composition guide](objects.md#compose-a-caption) and the `variable-blur` [component preview](../examples/component-coverage.md).
 
 Compilation starts with the mask including any fixed `blur` and adds four levels at 1/8, 1/4, 1/2 and the full `max_blur`. Each pixel interpolates between adjacent levels. Broad levels use reduced resolution. Outlines scale with the object and the extra masks consume atlas space. Extrusion, colour bands and custom coverage cannot share this draw. Ordinary `ShaderPaint` materials receive the resulting coverage.
 

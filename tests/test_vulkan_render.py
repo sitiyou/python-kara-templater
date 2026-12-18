@@ -1788,3 +1788,37 @@ def test_keyframe_skew_and_stroke_interpolate_on_one_shape(tmp_path: Path):
     assert pixel(13, 320, 150) == (0, 0, 255)
     assert pixel(13, 333) == (0, 255, 0)
     assert pixel(13, 337) == pixel(0, 337)
+
+
+def test_oblique_and_polyline_focus_use_local_coordinates(tmp_path: Path):
+    from kara_templater import VariableBlur
+
+    scene = Scene(width=W, height=H, fps=24)
+    for x, mask in (
+        (160, VariableBlur(((0, 0),), 12, 6, axis="angle", angle=45)),
+        (
+            480,
+            VariableBlur(
+                ((0, 10),),
+                12,
+                6,
+                axis="path",
+                path=(Vec2(-25, -40), Vec2(30, -40), Vec2(30, 45)),
+            ),
+        ),
+    ):
+        scene.add(
+            PathDraw(
+                VectorPath.rectangle(24, 120),
+                0,
+                1,
+                Vec2(x, 180),
+                brush=Brush(variable_blur=mask),
+            )
+        )
+    hook = tmp_path / "geometry.hook"
+    scene.export(hook)
+    frame = _render_frames(hook, (0,))[0]
+    for x in (150, 470):
+        assert frame[3 * (140 * W + x)] > 240
+        assert 100 < frame[3 * (220 * W + x)] < 210

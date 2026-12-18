@@ -43,6 +43,7 @@ function setupComponentNavigation(grid, signal, onFilter) {
         canPlay ||= visible && animated;
       }
       section.hidden = matches === 0;
+      section.querySelector(".component-section-count").textContent = matches;
       count += matches;
     }
     for (const link of links) {
@@ -67,8 +68,8 @@ function setupComponentNavigation(grid, signal, onFilter) {
   resize.observe(toolbar);
   signal.addEventListener("abort", () => resize.disconnect(), {once: true});
   search.addEventListener("input", () => update(), {signal});
-  nav.addEventListener("click", (event) => {
-    if (event.target.closest("a") && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+  grid.addEventListener("click", (event) => {
+    if (event.target.closest(".component-index a, .pieces a") && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
       search.value = "";
       update();
     }

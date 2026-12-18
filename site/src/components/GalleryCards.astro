@@ -15,7 +15,7 @@ const localized = recipes.map((demo) => localizeDemo(demo, locale));
 <PreviewGrid locale={locale}>
 	<div class="gallery-grid">
 		{localized.map((demo) => (
-			<article class="gallery-card" style={`--sample-accent:${demo.accent}`}>
+			<article data-paper={demo.id==="azure-sweep"?"light":undefined} class="gallery-card" style={`--sample-accent:${demo.accent}`}>
 				<CardPreview scene={assetUrl(demo.scene)} still={demo.still} title={demo.title} locale={locale} />
 				<div class="gallery-caption">
 					<h2><a href={url(`gallery/${demo.id}/`, locale)}>{demo.title}</a></h2>

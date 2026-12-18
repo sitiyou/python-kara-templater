@@ -537,6 +537,182 @@ PathDraw(
 
 - `PathDraw.to_portable(self, path_name: 'str | Icon') -> 'dict[str, object]'` — Serialize to the native Rust portable_scene wire format.
 
+## `AlphaLevels`
+
+Gate mask opacity between two coverage thresholds without changing the ink colour.
+
+```python
+AlphaLevels(
+    low: float = 0.25,
+    high: float = 0.75,
+)
+```
+
+### Methods
+
+- `AlphaLevels.clip(self, scene: 'Scene') -> 'MaterialClip'` — Apply to a text draw, path or lyric material.
+
+## `LinearField`
+
+Project local coordinates onto a direction in clockwise degrees or a named axis.
+
+```python
+LinearField(
+    direction: CaptionDirection | float = 'left_to_right',
+)
+```
+
+### Properties
+
+- `LinearField.axis: Vec2`
+
+### Methods
+
+- `LinearField.bounds(self, width: 'float', height: 'float', origin: 'Vec2' = Vec2(x=0.0, y=0.0)) -> 'tuple[float, float]'` — Project a box with its bottom left at zero.
+- `LinearField.sample(self, point: 'Vec2') -> 'float'` — Return signed distance along the axis, in local pixels.
+
+## `BackingLayer`
+
+Draw a second copy of the shaped line behind the face using its own brush and motion.
+
+```python
+BackingLayer(
+    brush: Brush,
+    motion: Motion | None = None,
+    offset: Vec2 = Vec2(x=0.0, y=0.0),
+)
+```
+
+## `CaptionDirection`
+
+```python
+CaptionDirection = Literal['left_to_right', 'right_to_left', 'top_to_bottom', 'bottom_to_top']
+```
+
+## `CaptionEffect`
+
+```python
+CaptionEffect = InkDevelop | FocusSweep | ClusterMotion | MaterialClip | BackingLayer | OpacityMask | AlphaLevels | Motion | VariableBlur
+```
+
+## `CaptionStyle`
+
+A reusable set of effects for a shaped line. Use compose to combine them.
+
+```python
+CaptionStyle(
+    effects: tuple[CaptionEffect, ...],
+)
+```
+
+### Methods
+
+- `CaptionStyle.draws(self, scene: 'Scene', text: 'str', font: 'str | FontSource', size: 'float', start: 'float', end: 'float', position: 'Vec2', *, brush: 'Brush' = Brush(color=Color(r=255, g=255, b=255, a=255), outline_color=Color(r=0, g=0, b=0, a=255), border=0.0, blur=0.0, shadow=Vec2(x=0.0, y=0.0), shadow_color=Color(r=0, g=0, b=0, a=128), opacity=1.0, filled=True, scale_border=False, extrusion=None, variable_blur=None), gradient: 'DrawGradient | None' = None, box: 'Vec2 | None' = None, colors: 'tuple[Color, Color] | None' = None, stretch: 'float' = 1, baseline: 'bool' = False) -> 'tuple[PathDraw, ...]'` — Register shaders and return draws anchored by the lower left of the ink box.
+
+## `FocusSweep`
+
+Sweep focus along an axis, clockwise angle, radius or distance from a polyline.
+
+Optional keys give elapsed seconds and local boundary coordinates for art-directed timing.
+
+```python
+FocusSweep(
+    direction: LinearField | CaptionDirection | Literal['radial', 'inward', 'path'] | float = 'left_to_right',
+    duration: float = 1,
+    blur: float = 6,
+    feather: float = 60,
+    reverse: bool = False,
+    center: Vec2 | None = None,
+    path: tuple[Vec2, ...] = (),
+    easing: Literal['linear', 'smooth', 'ease_out'] = 'linear',
+    keys: tuple[tuple[float, float], ...] = (),
+    relative: bool = False,
+)
+```
+
+### Methods
+
+- `FocusSweep.mask(self, width: 'float', height: 'float') -> 'VariableBlur'` — Build a focus field for a baseline-aligned local box from (0, -height) to (width, 0).
+
+## `InkDevelop`
+
+Develop dense strokes first, then admit fine joins through a soft coverage threshold.
+
+```python
+InkDevelop(
+    duration: float = 1,
+    blur: tuple[float, float] = (4.6, 0),
+    threshold: tuple[float, float] = (0.7, 0.64),
+    softness: float = 0.245,
+    erosion: float = 1,
+    irregularity: float = 1,
+    grain_scale: float = 1,
+    seed: int = 0,
+    trim_baseline: bool = False,
+)
+```
+
+## `OpacityMask`
+
+Move a feathered alpha boundary without translating, tinting or blurring the draw.
+
+```python
+OpacityMask(
+    field: LinearField = LinearField(direction='left_to_right'),
+    start: float = 0,
+    duration: float = 1,
+    feather: float = 1,
+)
+```
+
+### Methods
+
+- `OpacityMask.clip(self, scene: 'Scene', bounds: 'tuple[float, float]') -> 'MaterialClip'` — Use projected local bounds and elapsed draw seconds.
+
+## `Stagger`
+
+Schedule arbitrary items by index or by supplied distances, in seconds.
+
+```python
+Stagger(
+    interval: float = 0.025,
+    order: Literal['forward', 'reverse', 'random'] = 'forward',
+    seed: int = 0,
+)
+```
+
+### Methods
+
+- `Stagger.offsets(self, count: 'int', *, distances: 'tuple[float, ...] | None' = None) -> 'tuple[float, ...]'` — Return one delay per item, retaining the input order.
+
+## `ClusterMotion`
+
+Schedule a local motion for each shaped cluster.
+
+The callback receives its index and returns keyframes starting at zero.
+Stagger offsets are seconds per cluster or per pixel for distance scheduling.
+The combined timeline shrinks uniformly if it would overlap the next motion.
+
+```python
+ClusterMotion(
+    build: Callable[[int], Motion],
+    stagger: Stagger = Stagger(interval=0.025, order='forward', seed=0),
+    by_distance: bool = False,
+)
+```
+
+### Methods
+
+- `ClusterMotion.schedule(self, positions: 'tuple[float, ...]', start: 'float', end: 'float', following: 'Motion | None' = None) -> 'tuple[Motion, ...]'` — Return independent scene-time motions in the original cluster order.
+
+## `compose`
+
+Combine caption effects. Colour materials run in order and glows sit behind the line.
+
+```python
+def compose(*effects: 'CaptionEffect') -> 'CaptionStyle'
+```
+
 ## `Icon`
 
 Built-in count-in artwork drawn independently of a lyric.

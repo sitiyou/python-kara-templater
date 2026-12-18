@@ -1043,3 +1043,8 @@ kara-preview [hidden] {
 :root[data-theme="light"] .component-inspect-dialog {
   box-shadow: 0 18px 48px rgba(15, 20, 35, 0.16);
 }
+
+/* These captions use deep blue ink on a pale stage in both site themes. */
+:root [data-paper] :is(.card-preview, .preview-screen) {
+  background: radial-gradient(ellipse, #f9fcff, #d5e5f8 80%);
+}

@@ -82,6 +82,8 @@ The default `clock="syllable"` starts the effect at each selected unit’s onset
 
 Set `MaterialClip("wash", wipe_mix=0)` to reveal the material with the track's wipe. A value such as `0.4` applies 40% of the material on the waiting side, then blends to full strength through the existing feather. A translucent scanline drawn over the glyph uses the waiting-side strength because the overlay starts from the waiting paint. The effect still starts on its own clock. Without a wipe on the draw, the material applies at full strength.
 
+When testing for colour leaks, compare the same frame with and without the material before video encoding. Check body and ruby separately. Only pixels with zero sung weight should retain the waiting colour exactly. A feathered edge can still look almost white after the wipe reaches it, so a brightness threshold can give false alarms.
+
 For a straight cut or a band, pass a `FragmentClip` with a normal in glyph-local coordinates. The renderer keeps projections in `[minimum, maximum)` and rejects other pixels before computing glyph coverage. Omit either bound for an open side. Use `mask=None` when geometry alone defines the piece. A registered `MaterialClip` with `target="all"`, zero start, no duration and no `wipe_mix` can add custom shading or define the entire cut when the shape needs a shader. The fragments take over the selected ink at onset, including outline and shadow, and compose with existing motion. Only one set of fragments may select the same glyph.
 
 This example splits glyphs at `x = 16` in their local coordinates. Pass the result in `Track.effects`.

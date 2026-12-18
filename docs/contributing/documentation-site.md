@@ -91,7 +91,7 @@ Use GitHub alert syntax for callouts; the site converts them into Starlight asid
 
 ## Build and preview locally
 
-Install the [development tools](setup.md), Node.js 26 or later, DejaVu Sans, Noto Sans CJK JP, and Noto Serif CJK JP. Install the same [Zen Maru Gothic Black font used in CI](https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf) to build the Lollipop preview. Install [Pinyon Script](https://raw.githubusercontent.com/google/fonts/0b47e1b08b50836ad94e35c361000614cc7b1aa6/ofl/pinyonscript/PinyonScript-Regular.ttf) for the puzzle caption.
+Install the [development tools](setup.md), Node.js 26 or later, DejaVu Sans, Noto Sans CJK JP, and Noto Serif CJK JP. Install the same [Zen Maru Gothic Black font used in CI](https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf) to build the Lollipop preview. Install [Pinyon Script](https://raw.githubusercontent.com/google/fonts/0b47e1b08b50836ad94e35c361000614cc7b1aa6/ofl/pinyonscript/PinyonScript-Regular.ttf) for the ink development study.
 
 ```sh
 uv run --no-sync python -m tools.check_docs
@@ -107,8 +107,13 @@ The output in `build/docs-site/dist/` is static. The browser compiles examples a
 
 ## Choose where to put a preview
 
-- Use the **component library** to show one visible behavior or compare its variants on the same input. A glyph transition can use `PathDraw` to hold the endpoints and `PathMorph` to animate the change. Together they demonstrate one transition.
-- Use the **gallery** for runnable lyric styles. Name the look and explain how the typeface, edge treatment, sung colour, and movement work together. For example, a rounded face, a pale rim, a hard offset shadow, and a small bounce combine to give Lollipop the look of candy stickers.
+Use `group` to place cards in the library. Keep related effects together so readers can compare cuts, fades and folds under Entrances. Use `kind` to describe what readers can reuse for search and catalogue maintenance.
+
+- The **component library** provides independently adjustable primitives and callable presets. Translation and opacity are primitives. The ink development preset controls when stroke cores, tips and fine joins appear.
+- **Usage examples** teach how to combine existing operations. A library card can show one gesture. Use the lab to compare parameters or break down the steps. [Bouncing words](../guides/animation.md#bounce-words-in-sequence-and-reverse-the-exit) staggers keyframes and briefly adds blurred copies. This combination needs no new preset.
+- The **gallery** offers complete recipes that readers can adapt by replacing lyrics and timing. Include type, colour, layout, entrances, exits and line handoffs. A single line demonstrates a wipe combined with translation. Azure sweep also uses a single line. It provides an entrance, a timed wipe and an exit for any supplied karaoke lyrics.
+
+To check an entrance, locate the first sharp frame and inspect two frames on either side. Use a dark background to spot faint traces. Check that copies end when the sharp word appears. Compare brightness, outlines and position in the same crop. Similar total brightness can hide different edge softness.
 
 ## Add a combination to the gallery
 
@@ -117,6 +122,8 @@ Add the scene factory to [component_previews.py](../../examples/component_previe
 ## Add a component
 
 Add one bilingual record to [components.toml](../../docs/examples/components.toml) and a matching build case. Keep the text and its timing the same between variants. Set the component scene’s `start` and `end` around the demonstrated action. The animated card holds the first and last frames for about a quarter of a second each. An optional `still` in the catalogue selects the resting frame in absolute scene seconds. Check the resting frame and loop before publishing. See [component coverage](../examples/component-coverage.md).
+
+Set `kind` to `primitive`, `preset` or `example`. Only list primitive IDs in `uses`. Register lab studies separately in `docs/examples/caption-studies.toml` and `CAPTION_STUDIES`. Keep complete recipes in the gallery.
 
 Set `static = true` for a still card and `live = true` for a card with interactive controls. Without `still`, static cards use the first frame and animated cards use the midpoint. Use `aliases` for common search terms missing from both translations.
 

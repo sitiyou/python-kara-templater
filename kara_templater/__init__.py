@@ -16,6 +16,18 @@ if TYPE_CHECKING:
     from .binding import GlyphContext as GlyphContext
     from .binding import SweepBinding as SweepBinding
     from .binding import SweepHit as SweepHit
+    from .caption import AlphaLevels as AlphaLevels
+    from .caption import BackingLayer as BackingLayer
+    from .caption import CaptionDirection as CaptionDirection
+    from .caption import CaptionEffect as CaptionEffect
+    from .caption import CaptionStyle as CaptionStyle
+    from .caption import ClusterMotion as ClusterMotion
+    from .caption import FocusSweep as FocusSweep
+    from .caption import InkDevelop as InkDevelop
+    from .caption import LinearField as LinearField
+    from .caption import OpacityMask as OpacityMask
+    from .caption import Stagger as Stagger
+    from .caption import compose as compose
     from .compiler import PreparedScene as PreparedScene
     from .compiler import compile_hook as compile_hook
     from .compiler import wasm_assets_dir as wasm_assets_dir
@@ -120,6 +132,18 @@ if TYPE_CHECKING:
     from .types import px as px
 
 _EXPORTS = {
+    "AlphaLevels": "caption",
+    "LinearField": "caption",
+    "BackingLayer": "caption",
+    "CaptionDirection": "caption",
+    "CaptionEffect": "caption",
+    "CaptionStyle": "caption",
+    "FocusSweep": "caption",
+    "InkDevelop": "caption",
+    "OpacityMask": "caption",
+    "Stagger": "caption",
+    "ClusterMotion": "caption",
+    "compose": "caption",
     "Animation": "binding",
     "GlyphBinding": "binding",
     "GlyphContext": "binding",

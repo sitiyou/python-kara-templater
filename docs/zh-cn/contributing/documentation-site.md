@@ -91,7 +91,7 @@ README、指南、API 参考和示例都以当前检出的代码为准。接口�
 
 ## 本地构建与预览
 
-安装[开发工具](setup.md)、Node.js 26 或更新版本、DejaVu Sans、Noto Sans CJK JP 和 Noto Serif CJK JP。构建棒棒糖预览还需要安装[持续集成使用的 Zen Maru Gothic Black](https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf)。拼图双语字幕使用 [Pinyon Script](https://raw.githubusercontent.com/google/fonts/0b47e1b08b50836ad94e35c361000614cc7b1aa6/ofl/pinyonscript/PinyonScript-Regular.ttf)。
+安装[开发工具](setup.md)、Node.js 26 或更新版本、DejaVu Sans、Noto Sans CJK JP 和 Noto Serif CJK JP。构建棒棒糖预览还需要安装[持续集成使用的 Zen Maru Gothic Black](https://raw.githubusercontent.com/googlefonts/zen-marugothic/553c872b216d1290e2902a466edcdc9682f0df6a/fonts/ttf/ZenMaruGothic-Black.ttf)。笔画显影示例使用 [Pinyon Script](https://raw.githubusercontent.com/google/fonts/0b47e1b08b50836ad94e35c361000614cc7b1aa6/ofl/pinyonscript/PinyonScript-Regular.ttf)。
 
 ```sh
 uv run --no-sync python -m tools.check_docs
@@ -107,8 +107,13 @@ npm --prefix site run preview
 
 ## 选择预览放在哪里
 
-- 用**组件库**展示一个可见效果，或在相同文字和计时下对照它的不同设置。字形转场用 `PathDraw` 保持两端字形，用 `PathMorph` 变形，合起来展示的是一次转场。
-- **画廊**收录可直接改用的歌词风格。给风格命名，说明字形、边缘、扫色和动效如何搭配。例如棒棒糖由粗圆字、浅色包边、硬边偏移阴影和轻弹叠出糖果贴纸的质感。
+用 `group` 决定卡片在组件库中的位置。把同一类效果放在一起比较，例如「入场」同时展示直接切换、整行淡入和斜轴折页。用 `kind` 标注读者能复用的内容，供搜索和目录维护使用。
+
+- **组件库**收录能独立控制的基础能力和可直接调用的效果预设。例如位移与透明度是基础能力，笔画显影预设则封装了笔芯、笔尖和细连笔的显现顺序。
+- **用法示例**讲解怎样组合已有能力。组件库中的示例卡片可以演示一个动作，实验室适合逐步拆解或对照参数。[逐词回弹与逆序退场](../guides/animation.md#逐词回弹与逆序退场)用关键帧错开起跳时间，再叠加短暂的模糊副本。这样的组合无需另设预设。
+- **特效画廊**收录能直接替换歌词和计时的完整配方。给出字体、配色、排版、入退场和换句安排。例如讲解如何用位移和遮罩实现渐进擦除时，只需保留一行字。「晴蓝走字」同样只用一行字，提供了完整的入场、音节扫色和退场，可以直接加载计时歌词。
+
+逐帧检查入场时，先定位清晰字形出现的第一帧，再看前后各两帧。用深色背景检查微弱虚影，确认清晰字形出现时副本已结束。比较同一区域的亮度、轮廓和位置。即使总亮度相近，模糊边缘也可能不同。
 
 ## 向画廊添加效果组合
 
@@ -117,6 +122,8 @@ npm --prefix site run preview
 ## 添加组件
 
 在 [components.toml](../../../docs/examples/components.toml) 添加双语条目，并在示例脚本中实现同一 ID。对照变体沿用相同的文字和计时。用组件场景的 `start` 和 `end` 框住目标动作。动画卡片会在首帧和末帧各停留约四分之一秒。目录中的可选字段 `still` 按场景的绝对秒数选取静止画面。发布前核对静止画面和循环动画。见[组件预览](../examples/component-coverage.md)。
+
+用 `kind` 区分基础能力（`primitive`）、效果预设（`preset`）和用法示例（`example`）。`uses` 只引用基础能力。字幕实验室的案例单独登记在 `docs/examples/caption-studies.toml` 和 `CAPTION_STUDIES`，完整配方放在画廊。
 
 用 `static = true` 标记静态卡，只有可实时调参的卡才设 `live = true`。未指定 `still` 时，静态卡取首帧，动画卡取中点。可用 `aliases` 补充双语标题和说明未涵盖的常用搜索词。
 

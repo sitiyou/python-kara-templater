@@ -27,7 +27,7 @@ const related = selectRecipes(demo.related, locale);
 		template: "splash",
 	}}
 >
-	<article class="example-page">
+	<article data-paper={demo.id==="azure-sweep"?"light":undefined} class="example-page">
 		<div class="example-header">
 			<p class="example-path">
 				{components.length ? (

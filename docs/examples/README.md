@@ -16,7 +16,7 @@ Run `python -m examples.component_previews stipple-wake build/test.hook` from th
 | When does the ink clear? | `exit-unwrite`, `post-unwrite`, `post-unwrite-now`, `stipple-dissolve` | Compare row exit, one-glyph lag, immediate erasure and gradual peeling. Follow the final pair and shared ruby. |
 | What carries into the next line? | `same-row-morph`, `matching-shapes`, `shape-handoff`, `stipple-morph` | Follow a repeated letter and its reading. Does the rest fade, change shape or regroup from dots? |
 | What helps you count in? | `object-group`, `vector-guide`, `cue-placement`, `cue-wipe-stepped` | Compare a grouped shape, inline symbol and stepped cue. Check room above the readings. |
-| What stays between captions? | `puzzle-caption`, `object-group` | Watch the [heading and bilingual caption](../guides/objects.md) change while the ornament and meter keep moving. |
+| How does timing change the wipe? | `azure-sweep`, `sweep-feather` | Compare short and held notes in [Azure sweep](../guides/objects.md). |
 
 ## Find an example by its visual goal
 

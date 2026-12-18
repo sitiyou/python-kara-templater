@@ -221,7 +221,7 @@ export function getUi(locale: Locale): UiStrings {
       },
       components: {
         title: "组件库",
-        description: "按类别预览内置预设和可组合的 Python 组件。同一组入退场预设复用计时歌词，方便对比动作。",
+        description: "按字幕效果浏览，或搜索「淡入」「回弹」「模糊」等关键词。",
         navigation: "选择组件类别",
         groups: {
           entry: "入场",
@@ -248,7 +248,7 @@ export function getUi(locale: Locale): UiStrings {
           typography: "字体 · 描边 · 阴影",
           paint: "渐变 · 辉光 · WGSL",
           layout: "双行 · 变形 · 重排",
-          motion: "支点 · 曲线 · 补间",
+          motion: "位移 · 回弹 · 曲线",
           geometry: "遮罩 · 切分 · 路径",
         },
         groupDetails: {
@@ -270,7 +270,7 @@ export function getUi(locale: Locale): UiStrings {
         noMatches: "没有找到匹配的组件。",
         sampled: "逐帧求值预览",
         reference: "API 参考",
-        componentSource: "下载预设与组件示例",
+        componentSource: "下载示例源码",
         badgeStatic: "静图",
         inspectLabel: "放大细看",
         closeInspect: "关闭大图",
@@ -413,7 +413,7 @@ export function getUi(locale: Locale): UiStrings {
     },
     components: {
       title: "Component library",
-      description: "Browse built-in presets and reusable Python components. Compare entrance and exit presets on a shared timed lyric.",
+      description: "Browse by effect or search for a fade, bounce or blur.",
       navigation: "Choose a component category",
       groups: {
         entry: "Entrances",
@@ -440,7 +440,7 @@ export function getUi(locale: Locale): UiStrings {
         typography: "Face · Outline · Shadow",
         paint: "Gradients · Glow · WGSL",
         layout: "Rows · Morph · Reflow",
-        motion: "Pivots · Curves · Tweens",
+        motion: "Movement · Bounce · Curves",
         geometry: "Masks · Fragments · Paths",
       },
       groupDetails: {
@@ -462,7 +462,7 @@ export function getUi(locale: Locale): UiStrings {
       noMatches: "No matching components.",
       sampled: "Frame-sampled preview",
       reference: "API reference",
-      componentSource: "Download presets and component examples",
+      componentSource: "Download example code",
       badgeStatic: "Static",
       inspectLabel: "Inspect",
       closeInspect: "Close preview",

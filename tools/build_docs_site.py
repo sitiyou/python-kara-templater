@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import tomllib
 from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import quote, unquote, urlsplit
@@ -407,7 +408,48 @@ def main() -> None:
             demo["inputCommand"] = (
                 f"python -m kara_templater lyrics.ass build/lyrics.hook --effect {filename}"
             )
+    studies = {}
+    combined: dict[str, Any] = {}
+    scenes.append((combined, examples.caption_combination()))
+    with (DOCS/"examples/caption-studies.toml").open("rb") as handle:
+        lessons = tomllib.load(handle)["study"]
+    if [item["id"] for item in lessons] != list(examples.CAPTION_STUDIES):
+        raise ValueError("caption study metadata and examples disagree")
+    for item in lessons:
+        cid = item["id"]
+        param, values, option, choices = examples.CAPTION_STUDIES[cid]
+        for part in item["uses"]:
+            if cards[part]["kind"] != "primitive":
+                raise ValueError(f"{cid}: expected a primitive, got {part}")
+            cards[part].setdefault("studies", []).append(cid)
+        variants = []
+        for i in range(len(values)):
+            row = []
+            for j in range(len(choices)):
+                entry: dict[str, Any] = {}
+                scenes.append((entry, examples.caption_study(cid, i, j)))
+                row.append(entry)
+            variants.append(row)
+        steps = []
+        for step in range(5):
+            entry = {}
+            scenes.append((entry, examples.caption_study(cid, step=step)))
+            steps.append(entry)
+        comparison: dict[str, Any] = {}
+        scenes.append((comparison, examples.caption_combination(omit=cid)))
+        studies[cid] = {
+            **item,
+            "comparison": comparison,
+            "combined": combined,
+            "param": param,
+            "values": values,
+            "option": option,
+            "choices": choices,
+            "variants": variants,
+            "steps": steps,
+        }
     stage_scenes(scenes, runtime, wasm_name)
+    (BUILD / "caption-studies.json").write_text(json.dumps(studies))
     (BUILD / "components.json").write_text(
         json.dumps({"cards": cards}, ensure_ascii=False)
     )

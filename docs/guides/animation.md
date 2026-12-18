@@ -41,6 +41,50 @@ settle = Motion((
 
 Set the initial `fill`, `outline` or `border` on the first key if you animate that channel. Later keys keep the previous value when omitted. Use opaque RGB colours and control fades with `opacity`. Set these paint channels on individual draws inside a group. Animated border width requires a screen-space stroke without extrusion, variable blur or custom coverage.
 
+### Bounce words in sequence and reverse the exit
+
+Give each word its own `TextDraw` and start each bounce one frame after the previous one. Move the translation as one object with the last word. Reverse the word order on exit and move the translation out last.
+
+Install Noto Sans CJK JP for this example. Count frames from zero at 30 fps. Set `start` and `leave` to the first frames of the entrance and exit. The `key` helper converts frame numbers to scene seconds.
+
+```python
+from dataclasses import replace
+from kara_templater import Brush, Keyframe, Motion, Scene, TextDraw, Vec2
+
+fps = 30
+scene = Scene(width=800, height=240, fps=fps, end=3)
+
+def add_word(text, x, y, start, leave, trace=False):
+    def key(frame, dy, opacity=1):
+        return Keyframe(frame / fps, y=dy, opacity=opacity)
+
+    motion = Motion((
+        key(start, 19, 0.35), key(start + 1, -2, 0.7),
+        key(start + 6, -25), key(start + 11, 0),
+        key(start + 13, 4), key(start + 18, -2), key(start + 24, 0),
+        key(leave, 0), key(leave + 4, -30, 0.6), key(leave + 7, -26, 0),
+    ))
+    word = TextDraw(text, start / fps, (leave + 7) / fps, Vec2(x, y),
+                    font="Noto Sans CJK JP", size=42, motion=motion)
+    if trace:
+        for offset in (-6, 0, 6):
+            dy = 19 + offset
+            faint = Motion((key(start - 2, dy, 0.018 / 3),
+                            key(start - 1, dy, 0.052 / 3), key(start, dy, 0)))
+            scene.add(replace(word, start=(start - 2) / fps, end=start / fps,
+                              brush=Brush(blur=1.65), motion=faint))
+    scene.add(word)
+
+for i, text in enumerate(("夜風が", "星を", "運ぶ")):
+    add_word(text, (245, 390, 510)[i], 90, 5 + i, 78 - i, trace=(i == 1))
+add_word("夜风送来星光", 400, 158, 7, 79)
+scene.export("build/word-bounce.hook")
+```
+
+Step through the second word on a dark background. Frames 4 and 5 show a faint trace. The sharp word appears at frame 6. Three blurred copies spaced 6 px apart vertically share the opacity and end together when the sharp word appears. Set `trace=False` to isolate the motion.
+
+Negative `y` moves the word up. Each word rises 25 px, overshoots its resting position by 4 px on the way down, then rebounds 2 px. Change the offsets to adjust the bounce height. To change the rhythm, edit the frame numbers and keep keyframes in increasing time order.
+
 ### Easing curves
 
 Use linear interpolation for a marker that must advance at a steady rate. For an ornament that almost settles halfway through, attach a knot curve to its starting key. Each pair gives normalised elapsed time and the fraction of the movement completed. The example covers 85% of its travel in the first half.

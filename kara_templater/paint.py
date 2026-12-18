@@ -39,21 +39,32 @@ class VariableBlur:
     Positive feather blurs the side with larger coordinates. A negative feather
     reverses it. Radial distance is measured from the centre. For uniform blur
     keyframe values give the radius directly, from zero to max_blur.
+    Angle projects onto a clockwise direction in degrees from the positive X axis.
+    Path measures distance to the nearest segment of a local polyline.
     """
 
     keyframes: tuple[tuple[float, float], ...]
     max_blur: float = 8.0
     feather: float = 16.0
-    axis: Literal["vertical", "horizontal", "radial", "uniform"] = "vertical"
+    axis: Literal["vertical", "horizontal", "radial", "uniform", "angle", "path"] = "vertical"
     center: Vec2 = Vec2()
+    angle: float = 0
+    path: tuple[Vec2, ...] = ()
 
     def __post_init__(self) -> None:
-        if self.axis not in ("vertical", "horizontal", "radial", "uniform"):
+        if self.axis not in ("vertical", "horizontal", "radial", "uniform", "angle", "path"):
             raise ValueError("invalid variable blur axis")
         if not all(map(math.isfinite, (self.max_blur, self.feather, self.center.x, self.center.y))):
             raise ValueError("variable blur parameters must be finite")
         if self.max_blur <= 0 or self.feather == 0 or not self.keyframes:
             raise ValueError("variable blur needs a positive radius, nonzero feather and keyframes")
+        if not math.isfinite(self.angle) or (self.angle and self.axis != "angle"):
+            raise ValueError("use a finite angle with the angle axis")
+        if self.axis == "path":
+            if len(self.path) < 2 or any(a == b for a, b in zip(self.path, self.path[1:], strict=False)):
+                raise ValueError("use a polyline with distinct adjacent points")
+        elif self.path:
+            raise ValueError("a polyline requires the path axis")
         previous = -1.0
         for time, value in self.keyframes:
             if not math.isfinite(time) or time < 0 or time <= previous or not math.isfinite(value):
@@ -67,6 +78,8 @@ class VariableBlur:
         return {
             "axis": self.axis,
             "center": self.center.to_list(),
+            **({"angle": self.angle} if self.axis == "angle" else {}),
+            **({"path": [p.to_list() for p in self.path]} if self.path else {}),
             "maxBlur": self.max_blur,
             "feather": self.feather,
             "keyframes": [list(frame) for frame in self.keyframes],

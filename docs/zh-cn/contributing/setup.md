@@ -33,6 +33,8 @@ python -m pip install --group checks -e .
 uv run --no-sync python setup.py build_ext --inplace
 ```
 
+需要对照桌面导出和浏览器预览时，取消设置 `KARA_SKIP_WASM`，运行上面的原地构建命令，同时更新桌面库和 `kara_templater/wasm/`。两个目录都存在时，`wasm_assets_dir()` 优先加载包内副本。下面的独立构建命令只更新 `build/wasm/`。
+
 ## 构建 WebAssembly 产物
 
 ```sh

@@ -11,7 +11,9 @@ const build = fileURLToPath(new URL("../build/docs-site/", import.meta.url));
 const dist = resolve(build, "dist");
 const gallery = JSON.parse(readFileSync(resolve(build, "gallery.json"), "utf8"));
 const {cards} = JSON.parse(readFileSync(resolve(build, "components.json"), "utf8"));
-const entries = [...gallery, ...Object.values(cards)];
+const studies = JSON.parse(readFileSync(resolve(build, "caption-studies.json"), "utf8"));
+const entries = [...gallery, ...Object.values(cards), ...Object.values(studies)
+  .flatMap(study => [study.combined, study.comparison, ...study.steps, ...study.variants.flat()])];
 const scenes = [...new Set(entries.map(entry => entry.scene))].sort();
 assert.deepEqual(globSync("scenes/*.json", {cwd: dist}).sort(), scenes);
 const fontCache = new Map();

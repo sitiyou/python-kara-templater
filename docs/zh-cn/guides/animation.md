@@ -41,6 +41,50 @@ settle = Motion((
 
 要让填色 `fill`、描边色 `outline` 或描边宽度 `border` 随时间变化，请在首帧给相应参数设定初值，后续帧省略时沿用上一次的值。颜色使用不透明 RGB，淡入淡出由 `opacity` 控制。组内的颜色和描边动画要绑定到具体绘图对象上。动态描边宽度只适用于屏幕空间描边，不能与立体挤出、可变模糊或自定义覆盖率同时使用。
 
+### 逐词回弹与逆序退场
+
+把原文按词拆成多个 `TextDraw`，让相邻词间隔一帧起跳。译文作为一个对象，跟随末词起跳。退场时反转原文的启动顺序，译文最后移出。
+
+下面的示例使用 Noto Sans CJK JP。按 30 fps 从第 0 帧计数，`start` 和 `leave` 分别指定起跳帧和退场起始帧。`key` 把帧号换算成场景秒数。
+
+```python
+from dataclasses import replace
+from kara_templater import Brush, Keyframe, Motion, Scene, TextDraw, Vec2
+
+fps = 30
+scene = Scene(width=800, height=240, fps=fps, end=3)
+
+def add_word(text, x, y, start, leave, trace=False):
+    def key(frame, dy, opacity=1):
+        return Keyframe(frame / fps, y=dy, opacity=opacity)
+
+    motion = Motion((
+        key(start, 19, 0.35), key(start + 1, -2, 0.7),
+        key(start + 6, -25), key(start + 11, 0),
+        key(start + 13, 4), key(start + 18, -2), key(start + 24, 0),
+        key(leave, 0), key(leave + 4, -30, 0.6), key(leave + 7, -26, 0),
+    ))
+    word = TextDraw(text, start / fps, (leave + 7) / fps, Vec2(x, y),
+                    font="Noto Sans CJK JP", size=42, motion=motion)
+    if trace:
+        for offset in (-6, 0, 6):
+            dy = 19 + offset
+            faint = Motion((key(start - 2, dy, 0.018 / 3),
+                            key(start - 1, dy, 0.052 / 3), key(start, dy, 0)))
+            scene.add(replace(word, start=(start - 2) / fps, end=start / fps,
+                              brush=Brush(blur=1.65), motion=faint))
+    scene.add(word)
+
+for i, text in enumerate(("夜風が", "星を", "運ぶ")):
+    add_word(text, (245, 390, 510)[i], 90, 5 + i, 78 - i, trace=(i == 1))
+add_word("夜风送来星光", 400, 158, 7, 79)
+scene.export("build/word-bounce.hook")
+```
+
+在深色背景上逐帧看第二个词。第 4、5 帧只有虚影，第 6 帧清晰字形出现。三个模糊副本在竖直方向相隔 6 px，平分透明度，在清晰字形出现时同时结束。把 `trace` 改为 `False`，可以单独看位移动画。
+
+`y` 的负值表示上移。每个词先上冲 25 px，回落时越过静止位置 4 px，再向上回弹 2 px。调整幅度时改这些位移值。调整节奏时改帧号，并保持关键帧时间递增。
+
 ### 缓动曲线
 
 节拍标记需要匀速前进时使用线性插值。如果希望装饰物在半程时就接近终点，可为起始关键帧指定一组曲线节点。每对数字分别表示已用时间占比和已完成位移占比。下面的动作在前一半时间走完 85%。

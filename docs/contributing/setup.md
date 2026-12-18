@@ -35,6 +35,8 @@ sources, refresh the in-place binaries:
 uv run --no-sync python setup.py build_ext --inplace
 ```
 
+For desktop and browser parity, leave `KARA_SKIP_WASM` unset and run the in-place build above. It refreshes both the desktop library and `kara_templater/wasm/`. When both directories exist, `wasm_assets_dir()` loads the packaged copy first. The standalone bundle command below only updates `build/wasm/`.
+
 ## Build the WebAssembly bundle
 
 ```sh

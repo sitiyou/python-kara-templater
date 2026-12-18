@@ -302,16 +302,16 @@ summary = "金色前沿扫到字心时，蓝边正文向基线轻压再弹回，
 details = "用 SweepBinding 读取前沿穿越每个字的时刻。看「声」在长音中段压低，再恢复字高。动作最长 0.22 秒，短音按实际穿越时长缩短。"
 
 [[demo]]
-id = "puzzle-caption"
-components = ["puzzle-caption", "variable-blur", "object-group", "path-draw", "linear-gradient"]
-related = ["lyric-badge", "porcelain-mincho", "scanline-and-glow"]
-title = "Bilingual puzzle caption"
-summary = "A script heading floats above two lines of text. The puzzle piece and meter stay in place when the words change."
-details = "Install Pinyon Script for the heading. Pass start and end times in seconds, a heading, a line and its translation to puzzle_caption. Letters straighten as focus moves across the body and down the translation. The bars follow a synthetic rhythm. Set meter_speed to zero to hide them."
+id = "azure-sweep"
+components = ["type-family", "type-bold", "type-spacing", "shear", "stagger", "translation", "material-effect", "variable-blur", "highlight-none", "sweep-feather", "sweep-angle", "sweep-color", "lyric-gradient", "glow"]
+related = ["sweep-press", "porcelain-mincho", "scanline-and-glow"]
+title = "Azure sweep"
+summary = "Slanted strokes emerge from blue mist and settle into place. A cyan edge follows the voice. After the last note, the ink drifts up and left."
+details = "Pause at 0.5 s to see the first letters sharpen while the last ones are still forming. At 2.32 s the band is halfway through 響. At 3.96 s the first strokes have dissolved. Set lead and tail in the downloaded template to adjust the two transitions."
 guide = "guides/objects/"
-accent = "#327ce2"
-still = 1.25
+accent = "#125dd6"
+still = 2.32
 [demo.zh-cn]
-title = "拼图双语字幕"
-summary = "花体关键词悬在双语正文上方。换句时文字向左退去，拼图和跳动的分段柱留在原位。"
-details = "安装标题字体 Pinyon Script。给 puzzle_caption 传入每句的起止秒数、标题、原文和译文，原文从左往右逐字回正、对焦，译文从上往下变清晰。分段柱按程序节奏起伏，设 meter_speed 为零即可隐藏。"
+title = "晴蓝走字"
+summary = "倾斜的笔画从蓝色虚影中逐字回正。浅青色光带跟着歌声走，尾音结束后，字迹向左上方散去。"
+details = "在 0.5 秒暂停，句首已变清晰，句尾还在显影。2.32 秒时光带扫到「響」的中间。拖到 3.96 秒，观察句首笔画如何化开。下载模板后可用 lead 和 tail 分别调整入场和退场时长。"
