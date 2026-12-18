@@ -337,8 +337,10 @@ def test_downloaded_gallery_template(slug: str):
     namespace: dict[str, Any] = {"__name__": "download"}
     exec(compile(code, f"{slug}.py", "exec"), namespace)
     build = namespace["build"]
-    if slug == "lollipop" and resolve_font("Zen Maru Gothic Black").get("match") == "fallback":
-        pytest.skip("Lollipop requires the documentation site's Zen Maru Gothic Black")
+    if slug in {"lollipop", "retro-arcade"} and resolve_font("Zen Maru Gothic Black").get("match") == "fallback":
+        with pytest.raises(ValueError, match="Install Zen Maru Gothic Black"):
+            build()
+        return
     assert b"//!HOOK MAIN" in build().compile_hook()
     for document in lyric_documents():
         scene = build(document)
