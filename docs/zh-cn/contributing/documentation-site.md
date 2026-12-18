@@ -136,7 +136,7 @@ npm --prefix site run preview
 
 组件和画廊沿用目录 ID。独立教程从 Markdown 的 Python 代码块生成，按顺序在 `tools/live_examples.py` 的 `lessons` 中登记。检查双语代码和场景起止时间。历史截图和动图通过 `MEDIA_EXAMPLES` 关联可编辑实验，原始媒体保留作对照。构建后查看 `build/docs-site/live-coverage.json`。
 
-浏览器检查需要 Chromium，可用 `CHROMIUM` 指定路径。用 `LOCAL_FONTS=1 xvfb-run -a node site/check-editor.mjs` 额外检查本机字体。测试只在临时浏览器上下文中对回环站点预授权，关闭后失效。
+编辑器检查默认以无头模式运行 Chromium，可用 `CHROMIUM` 指定可执行文件。安装 DejaVu Sans 后运行 `LOCAL_FONTS=1 node site/check-editor.mjs` 可额外检查本机字体，无需桌面或 Xvfb。测试只在临时浏览器上下文中对回环站点预授权，关闭后失效。设置 `HEADED=1` 可在桌面上观察测试过程。GPU 性能和帧间隔需在目标显示环境中单独测量。
 
 ## 部署到 GitHub Pages
 

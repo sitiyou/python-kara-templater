@@ -35,7 +35,7 @@ const local = process.env.LOCAL_FONTS === "1";
 let browser;
 try {
   browser = await chromium.launch({
-    headless: !local,
+    headless: process.env.HEADED !== "1",
     executablePath: process.env.CHROMIUM || "/usr/bin/chromium",
     args: ["--enable-unsafe-swiftshader"],
   });

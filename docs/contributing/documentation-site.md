@@ -136,7 +136,7 @@ Add `<!-- live-example id="stipple-wake" -->` on its own line at the same point 
 
 Use catalogue IDs for components and gallery scripts. For a standalone tutorial, register its Python fences in order in `lessons` in `tools/live_examples.py`. Check both translations and the scene window. Map historical captures to related editable experiments in `MEDIA_EXAMPLES`. Keep the original media for comparison. Review `build/docs-site/live-coverage.json` after building.
 
-The editor check requires Chromium. Set `CHROMIUM` to its executable path if needed. Run `LOCAL_FONTS=1 xvfb-run -a node site/check-editor.mjs` to exercise local fonts too. The temporary browser context grants access only to the loopback test origin and discards the permission on close.
+The editor check runs Chromium headlessly by default. Set `CHROMIUM` to select the executable. With DejaVu Sans installed, run `LOCAL_FONTS=1 node site/check-editor.mjs` to test local fonts without a display or Xvfb. The temporary browser context grants access only to the loopback test origin and discards the permission on close. Set `HEADED=1` to watch the test on a desktop. Measure GPU performance and frame pacing separately on the target display.
 
 ## Deploy to GitHub Pages
 
