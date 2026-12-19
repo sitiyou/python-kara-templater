@@ -891,7 +891,8 @@ def test_phrase_selects_whole_shaped_clusters_across_untimed_spaces():
     )
 
 
-def test_rotating_lyric_fragments_and_zoom_stay_in_the_lyric_tiles():
+@pytest.mark.parametrize("skew", [0.0, -0.36])
+def test_rotating_lyric_fragments_and_zoom_stay_in_the_lyric_tiles(skew: float):
     from kara_templater import LyricEffect, LyricFragment, LyricSpan
 
     text = "ABCDEFGH"
@@ -909,7 +910,7 @@ def test_rotating_lyric_fragments_and_zoom_stay_in_the_lyric_tiles():
     )
     effect = LyricEffect(
         LyricSpan.text("row", text), clock="span", fragments=fragments,
-        motion=Motion((Keyframe(0), Keyframe(0.3, y=-10), Keyframe(0.4))),
+        motion=Motion((Keyframe(0, skew_x=skew), Keyframe(0.3, y=-10), Keyframe(0.4))),
     )
     scene = Scene().add(Track(
         source=(source,), size=90, effects=(effect,),

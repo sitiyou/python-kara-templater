@@ -744,6 +744,11 @@ impl Layer {
     }
 }
 impl Call {
+    fn active_at(&self, time: f64) -> bool {
+        seconds(time - self.start) >= 0.
+            && (self.hold || time < seconds(self.start + self.duration))
+    }
+
     fn has_unit_progress(&self) -> bool {
         // The renderer interpolates with encoded f32 values. Splitting a note
         // at a rounded clock boundary can make its f64 duration ratio > 1.
@@ -859,8 +864,8 @@ impl Call {
     }
 }
 
-// Catalog geometry can bound a composed draw when one local basis moves
-// over the current interval. Unsupported compositions retain full-canvas coverage.
+// Bound nested tween layers from the inside out, then apply the catalog
+// envelope to any remaining outer motion.
 pub(super) fn envelope(
     layers: &[Rc<Layer>],
     draw: &Draw,
@@ -916,71 +921,41 @@ pub(super) fn envelope(
 }
 
 fn keyframe_bounds(layer: &Layer, time: f64) -> Option<crate::coverage::KeyframeBounds> {
-    if layer.calls.is_empty() {
-        let matrix = crate::affine::State::from(layer.base.geometry()).matrix();
-        return Some(crate::coverage::KeyframeBounds::Fixed(matrix));
-    }
-    if layer.base.skew != [0.; 2] {
-        return None;
-    }
-    for call in layer.calls.iter() {
+    use crate::coverage::KeyframeBounds;
+    // Track each channel independently. An uncaptured tween can read the
+    // result of earlier calls, while a capture replaces only the written axes.
+    let mut lo = layer.base.geometry();
+    let mut hi = lo;
+    for call in layer.calls.iter().filter(|call| call.active_at(time)) {
         if call.effect != "Tween"
-            || call.channels != (POSITION | SCALE | channels::ROTATION | OPACITY)
-            || call.parameters.len() != 6
-            || !call.samples.is_empty()
             || !call.has_unit_progress()
-            || call
-                .captured
-                .as_ref()
-                .is_some_and(|pose| pose.skew != [0.; 2])
             || matches!(&call.curve, Curve::Knots(knots) if knots.iter().any(|[_, y]| !(0. ..=1.).contains(y)))
         {
             return None;
         }
-    }
-    // Every applicable call overwrites all four tracked channels; only the
-    // last one controls geometry. A moving tween also needs its source pose,
-    // which may be determined by an earlier active call.
-    let mut poses = Vec::new();
-    let mut needs_base = true;
-    for call in layer.calls.iter().rev() {
-        let start = seconds(call.start);
-        let stop = seconds(call.start + call.duration);
-        if time < start || time >= stop && !call.hold {
-            continue;
-        }
-        let &[x, y, sx, sy, rotation, _] = call.parameters.as_slice() else {
-            unreachable!("validated keyframe parameters")
-        };
-        poses.push([x, y, sx, sy, rotation]);
-        if time >= stop
-            && call.progress_offset + call.progress_scale == 1.
-            && !matches!(
-                call.curve,
-                Curve::Named(super::Rate::Jump) | Curve::Knots(_)
-            )
+        let at_target = time >= seconds(call.start + call.duration)
+            && call.progress_offset as f32 + call.progress_scale as f32 == 1.
+            && !matches!(call.curve, Curve::Named(super::Rate::Jump) | Curve::Knots(_));
+        let captured = call.capture_at(time, &layer.base).map(Pose::geometry);
+        let mut values = call.parameters.iter();
+        for (i, channel) in [POSITION, POSITION, SCALE, SCALE, SKEW, SKEW, ROTATION]
+            .into_iter()
+            .enumerate()
         {
-            needs_base = false;
-            break;
-        }
-        if let Some(pose) = call.capture_at(time, &layer.base) {
-            poses.push([
-                pose.position[0],
-                pose.position[1],
-                pose.scale[0],
-                pose.scale[1],
-                pose.rotation,
-            ]);
-            needs_base = false;
-            break;
+            if call.channels & channel == 0 {
+                continue;
+            }
+            let target = *values.next()?;
+            if at_target {
+                lo[i] = target;
+                hi[i] = target;
+            } else {
+                lo[i] = target.min(captured.map_or(lo[i], |pose| pose[i]));
+                hi[i] = target.max(captured.map_or(hi[i], |pose| pose[i]));
+            }
         }
     }
-    if needs_base {
-        let [x, y] = layer.base.position;
-        let [sx, sy] = layer.base.scale;
-        poses.push([x, y, sx, sy, layer.base.rotation]);
-    }
-    Some(crate::coverage::KeyframeBounds::from_poses(&poses))
+    Some(KeyframeBounds::from_range(lo, hi))
 }
 
 fn layer_envelope(
@@ -1332,13 +1307,17 @@ pub(super) fn encode(
         let position = out.len();
         out.extend(0u32.to_le_bytes());
         let mut count = 0u32;
-        for call in layer.calls.iter() {
-            if seconds(time - call.start) >= 0.
-                && (call.hold || time < seconds(call.start + call.duration))
-            {
-                call.write(programs, time, &layer.base, &mut out)?;
-                count += 1;
+        let mut written = 0;
+        for call in layer.calls.iter().filter(|call| call.active_at(time)) {
+            // A capture reads its own pose. If it replaces every earlier
+            // write, discard the already validated calls for this layer.
+            if call.has_capture() && written & !call.channels == 0 {
+                out.truncate(position + 4);
+                count = 0;
             }
+            written |= call.channels;
+            call.write(programs, time, &layer.base, &mut out)?;
+            count += 1;
         }
         out[position..position + 4].copy_from_slice(&count.to_le_bytes());
     }
@@ -1348,6 +1327,56 @@ pub(super) fn encode(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_tweens_bound_captured_and_inherited_channels() {
+        use crate::coverage::KeyframeBounds;
+
+        let calls = serde_json::from_str(r#"[
+            {"effect":"Tween","start":0,"duration":1,"channels":["position","scale"],
+             "parameters":[60,30,-2,1]},
+            {"effect":"Tween","start":0,"duration":1,"channels":["skew","rotation"],
+             "captured":{"position":[500,500],"skew":[0,-0.5]},
+             "parameters":[0.25,0,90]},
+            {"effect":"Tween","start":0,"duration":1,"channels":["position"],
+             "parameters":[40,-5]}
+        ]"#).unwrap();
+        let layer = Layer { base: Pose::default(), calls: Rc::new(calls) };
+        let Some(KeyframeBounds::Moving { centers, scale }) = keyframe_bounds(&layer, 0.5) else {
+            panic!("expected a bounded tween");
+        };
+        assert_eq!(centers, [0., -5., 60., 30.]);
+        assert_eq!(scale, 3.);
+        let Some(KeyframeBounds::Fixed(pose)) = keyframe_bounds(&layer, 1.) else {
+            panic!("expected the held endpoint");
+        };
+        let expected = crate::affine::State::from([40., -5., -2., 1., 0.25, 0., 90., 1.]);
+        assert_eq!(pose.values(), expected.matrix().values());
+    }
+
+    #[test]
+    fn captures_replace_only_fully_overwritten_history() {
+        let draw = serde_json::from_str(r#"{"first":0,"stop":1}"#).unwrap();
+        let modules = Default::default();
+        let mut programs = Programs {
+            modules: &modules,
+            functions: vec![],
+            cases: vec![],
+            ids: HashMap::new(),
+            offsets: HashMap::new(),
+        };
+        let mut encode_calls = |calls| {
+            let layer = Rc::new(Layer { base: Pose::default(), calls: Rc::new(calls) });
+            encode(&[layer], &draw, 0.5, &mut programs).unwrap()
+        };
+        let first = Layer::reflow(0., 1., 30.).calls[0].clone();
+        let mut next = Layer::reflow(0., 1., 60.).calls[0].clone();
+        assert_ne!(encode_calls(vec![first.clone(), next.clone()]), encode_calls(vec![next.clone()]));
+        next.capture_base = true;
+        assert_eq!(encode_calls(vec![first.clone(), next.clone()]), encode_calls(vec![next.clone()]));
+        next.channels = SCALE;
+        assert_ne!(encode_calls(vec![first, next.clone()]), encode_calls(vec![next]));
+    }
 
     #[test]
     fn reflow_bounds_cover_both_directions_in_canvas_space() {

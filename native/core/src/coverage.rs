@@ -87,21 +87,20 @@ pub(super) enum KeyframeBounds {
 }
 
 impl KeyframeBounds {
-    pub(super) fn from_poses(poses: &[[f64; 5]]) -> Self {
-        let [x, y, sx, sy, angle] = poses[0];
-        if poses.iter().all(|pose| *pose == poses[0]) {
-            return Self::Fixed(super::affine::State::from([x, y, sx, sy, 0., 0., angle, 1.]).matrix());
+    pub(super) fn from_range(lo: [f64; 8], hi: [f64; 8]) -> Self {
+        if lo == hi {
+            return Self::Fixed(super::affine::State::from(lo).matrix());
         }
-        let mut centers = [x, y, x, y];
-        let mut scale = sx.abs().max(sy.abs());
-        for &[x, y, sx, sy, _] in poses {
-            centers = [
-                centers[0].min(x), centers[1].min(y),
-                centers[2].max(x), centers[3].max(y),
-            ];
-            scale = scale.max(sx.abs()).max(sy.abs());
+        // basisOf = rotation * diag(sx, sy) * (I + off_diagonal_skew).
+        // Rotation preserves length. Bound the other two operator norms
+        // independently because scale and skew may peak at different times.
+        let magnitude = |i: usize| lo[i].abs().max(hi[i].abs());
+        let scale = magnitude(2).max(magnitude(3));
+        let shear = magnitude(4).max(magnitude(5));
+        Self::Moving {
+            centers: [lo[0], lo[1], hi[0], hi[1]],
+            scale: scale * (1. + shear),
         }
-        Self::Moving { centers, scale }
     }
 
     fn apply(&self, rect: Rect) -> Rect {
