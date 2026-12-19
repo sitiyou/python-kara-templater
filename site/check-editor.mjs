@@ -257,7 +257,8 @@ try {
   await ready();
   assert.equal(await widthField.inputValue(), "48");
   await page.setViewportSize({width: 390, height: 844});
-  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  // Let resize observers update the catalog before measuring the mobile layout.
+  await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, null, {timeout: 3000});
   await page.goto(root + "zh-cn/gallery/");
   await page.locator(".active#oblique-fold").waitFor({state: "attached"});
   await page.getByRole("button", {name: "播放动画"}).waitFor();
