@@ -281,10 +281,11 @@ pub(super) fn prepare(
                 reading: false,
                 axis: independent.map_or_else(
                     || {
-                        c.guide_sweep(range, axis.slope, axis.pivot_y, &plan.style)
+                        geometry.projected(range, i)
+                            .or_else(|| c.guide_sweep(range, axis.slope, axis.pivot_y, &plan.style))
                             .unwrap_or_else(|| axis.bounds(rect))
                     },
-                    fill_axis,
+                    |s| geometry.projected(s.range, i).unwrap_or_else(|| fill_axis(s)),
                 ),
                 delay: 0.,
                 parts: independent.map_or(parts, |s| &s.parts).to_vec(),
@@ -309,7 +310,10 @@ pub(super) fn prepare(
             glyphs.push(Glyph {
                 unit: reading.unit,
                 reading: true,
-                axis: independent.map_or_else(|| axis.bounds(rect), fill_axis),
+                axis: independent.map_or_else(
+                    || geom.projected([c.start, c.end], i).unwrap_or_else(|| axis.bounds(rect)),
+                    fill_axis,
+                ),
                 delay: 0.,
                 parts: independent.map_or_else(|| vec![[a, b, 0., 1.]], |s| s.parts.to_vec()),
             });

@@ -73,6 +73,8 @@ Set `reflow_duration` in seconds to ease the suffix into its new position. Use `
 
 ### Adjust the body sweep for segmented ruby
 
+For a slanted wipe, the compiler projects the glyph outlines onto the sweep axis. The note runs from the first contact with the lettering to the last. The scanline, particle release and sweep bindings follow that same front. A tilted front can touch two letters at once within a shared syllable.
+
 Each ruby segment sweeps over its assigned time. If several timed segments share one body sweep, `pacing="continuous"` sweeps the body at a constant speed from the first segment's start to the last segment's end. `pacing="notes"` divides that sweep equally across the timed segments. `pacing="readings"` weights each segment by its reading character count. Both segmented modes hold the front during pauses. All three modes preserve the ruby timing.
 
 ```text

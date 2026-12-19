@@ -312,6 +312,28 @@ def test_stipple_morph_keeps_backing_layers_and_uses_accent_alpha(tmp_path: Path
     assert _diff_pixels(shaped[24], opaque[24]) > 150
 
 
+@pytest.mark.parametrize(("angle", "reverse"), [(45, False), (-45, True)])
+def test_tilted_wipe_spends_the_note_on_ink(tmp_path: Path, angle: int, reverse: bool):
+    # The empty corners of O's bounding box must not consume the beginning
+    # or end of the note. Use a long note so even small timing errors show.
+    line = LyricSource("round", 0.5, 2.5, "O", (LyricUnit(0, 1, (LyricSegment(0.5, 2.5),)),))
+    track = Track(
+        (line,), rows=1, font="DejaVu Sans", size=110, anchor="center",
+        preview=0.5, tail=0.5, border=5, color=Color(255, 0, 0),
+        highlight=WipeHighlight(Color(0, 255, 0), angle=angle, reverse=reverse),
+    )
+    hook = tmp_path / "angled.hook"
+    Scene(width=W, height=H, fps=24, end=3).add(track).export(hook)
+    frames = _render_frames(hook, (10, 15, 57, 62))
+
+    def ink(frame: int, channel: int) -> int:
+        return sum(v > 160 for v in frames[frame][channel::3])
+
+    assert ink(10, 1) == ink(62, 0) == 0
+    assert ink(15, 1) > 10
+    assert ink(57, 0) > 10
+
+
 def test_stipple_wake_crosses_the_whole_glyph_on_each_repeated_note(tmp_path: Path):
     line = LyricSource(
         "repeat", 0.25, 1.75, "H",

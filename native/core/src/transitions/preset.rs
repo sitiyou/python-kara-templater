@@ -728,7 +728,7 @@ Dialogue: 0:00:01.00,0:00:02.00,{\k25}AA|AA{\k25}A{\k25}A{\k25}A";
         }))
         .unwrap();
         let plan = track
-            .prepare(&Source::Ass(source.into()), &[&font], &[&font], &Default::default(), |_, _, timing| timing)
+            .prepare(&Source::Ass(source.into()), &[&font], &[&font], &Default::default(), Some(0.), |_, _, timing| timing)
             .unwrap();
         let line = &plan.lines[0];
         let playback = line.schedule.playback(
@@ -783,7 +783,7 @@ Dialogue: 0:00:01.00,0:00:02.00,{\k50}A|AA{\k25}A{\k25}A";
         }))
         .unwrap();
         let plan = track
-            .prepare(&Source::Ass(source.into()), &[&font], &[&font], &Default::default(), |_, _, _| [0.; 2])
+            .prepare(&Source::Ass(source.into()), &[&font], &[&font], &Default::default(), Some(0.), |_, _, _| [0.; 2])
             .unwrap();
         let line = &plan.lines[0];
         assert_eq!(line.layout.body.cells.len(), 3);

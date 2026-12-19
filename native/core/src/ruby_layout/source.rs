@@ -52,6 +52,8 @@ impl Style {
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Request {
+    #[serde(skip)]
+    pub(crate) wipe_tilt: Option<f64>,
     #[serde(default)]
     #[allow(dead_code)]
     text: String,
@@ -105,6 +107,7 @@ impl Request {
 }
 
 pub(crate) struct PlacedCell {
+    pub(crate) projected: Option<[f64; 2]>,
     pub(crate) baseline_pivot: [f64; 2],
     pub(crate) guide: Option<Rc<Vec<Contour>>>,
     pub text: String,
@@ -250,6 +253,7 @@ impl EventLayout {
     }
 }
 struct Glyph {
+    projected: Option<[f64; 2]>,
     baseline: f64,
     guide: Option<Rc<Vec<Contour>>>,
     advance: Option<f64>,
@@ -294,7 +298,7 @@ impl SourceRow {
         let (mut source_offset, mut x) = (0, 0.);
         for (part, marker) in guides::parts(&text, guides) {
             let ([width, height, descent, _], clusters) =
-                lyric_clusters(fonts, if marker { "M" } else { part }, opts, flags)?;
+                lyric_clusters(fonts, if marker { "M" } else { part }, opts, flags, request.wipe_tilt)?;
             for mut c in clusters {
                 c.bounds[0] += x;
                 if let Some(ink) = &mut c.ink {
@@ -302,6 +306,7 @@ impl SourceRow {
                 }
                 let sy = style.scale_y / 100.;
                 glyphs.push(Glyph {
+                    projected: if marker { None } else { c.projected },
                     baseline: (height - descent) / sy,
                     advance: None,
                     text: if marker { part } else { c.text }.into(),
@@ -397,6 +402,7 @@ impl SourceRow {
             .map(|(g, c)| {
                 let (position, gap) = c.placed(g.position, g.gap, rtl);
                 PlacedCell {
+                    projected: g.projected.map(|[x, width]| [position[0] + x, width]),
                     baseline_pivot: [
                         if vertical {
                             0.

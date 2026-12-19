@@ -708,3 +708,19 @@ def test_post_sweep_independent_fill_and_tail_reserve():
     with scene.prepare() as prepared:
         assert prepared.export_hook() == compile_hook(scene.to_portable())
         assert prepared.export_hook(start=6.8, end=7.8)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_slanted_sweep_times_follow_overlapping_ink(reverse: bool):
+    line = LyricSource("pair", 1, 3, "HH", (LyricUnit(0, 2, (LyricSegment(1, 3),)),))
+    track = Track(
+        (line,), font="DejaVu Sans", size=96,
+        highlight=WipeHighlight(Color.hex("f90"), angle=45, reverse=reverse),
+    )
+    hit = Scene().add(track).measure(track, {"pair": LyricSpan("pair")}, sweep="fill")["pair"]
+    a, b = (glyph.sweeps[0] for glyph in hit.body)
+    if reverse:
+        a, b = b, a
+    assert a.enter == pytest.approx(1)
+    assert a.center < b.enter < a.complete < b.center
+    assert b.complete == pytest.approx(3)

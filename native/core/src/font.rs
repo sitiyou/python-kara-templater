@@ -463,6 +463,7 @@ pub(crate) fn lyric_clusters<'a>(
     text: &'a str,
     opts: [f64; 6],
     flags: u32,
+    wipe_tilt: Option<f64>,
 ) -> Result<([f64; 4], Vec<Cluster<'a>>), String> {
     if faces.is_empty() {
         return Err("empty font stack".into());
@@ -472,7 +473,7 @@ pub(crate) fn lyric_clusters<'a>(
         selectors: HashMap::new(),
     };
     let mut cells = Vec::new();
-    let run = clusters::measure(&fonts, text, opts, flags | 16, |c| cells.push(c))?
+    let run = clusters::measure(&fonts, text, opts, flags | 16, wipe_tilt, |c| cells.push(c))?
         .ok_or_else(|| fonts.coverage_error(text))?;
     Ok((run.metrics, cells))
 }

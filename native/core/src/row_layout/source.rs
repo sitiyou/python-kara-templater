@@ -319,6 +319,7 @@ impl Track {
         fonts: &[&Font],
         ruby_fonts: &[&Font],
         paths: &BTreeMap<String, Vec<crate::path::Contour>>,
+        wipe_tilt: Option<f64>,
         reserve: impl Fn(&str, &source::EventLayout, [f64; 2]) -> [f64; 2],
     ) -> Result<TrackLayout, String> {
         let rows = self.rows.unwrap_or(2) as usize;
@@ -412,8 +413,9 @@ impl Track {
             .unwrap_or(0)
             != 0;
         let rtl = !vertical && self.layout.get("rightToLeft") == Some(&Value::Bool(true));
-        let layout: source::Request =
+        let mut layout: source::Request =
             serde_json::from_value(Value::Object(self.layout)).map_err(|e| e.to_string())?;
+        layout.wipe_tilt = if vertical { Some(0.) } else { wipe_tilt };
         let mut events = Vec::new();
         let owner = self.owner.as_deref().unwrap_or("karaoke");
         if owner.is_empty() {

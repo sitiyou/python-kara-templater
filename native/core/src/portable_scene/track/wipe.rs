@@ -101,17 +101,19 @@ impl Wipe {
     }
 }
 
-pub(super) struct Geometry {
+pub(super) struct Geometry<'a> {
+    row: &'a PlacedRow,
     pub(super) cells: Vec<Cell>,
     ordered: bool,
     length: usize,
     studio: bool,
     rtl: bool,
 }
-impl Geometry {
-    pub(super) fn new(row: &PlacedRow, plan: &TrackLayout) -> Self {
+impl<'a> Geometry<'a> {
+    pub(super) fn new(row: &'a PlacedRow, plan: &TrackLayout) -> Self {
         let cells = row.measured();
         Self {
+            row,
             ordered: Cell::ordered(&cells),
             cells,
             length: row.text.chars().count(),
@@ -131,6 +133,31 @@ impl Geometry {
         );
         [x, y, w, h]
     }
+
+    // A shared syllable has one front. Remove layout clearance before
+    // taking the union and restore the current glyph's own clearance.
+    pub(super) fn projected(&self, range: [usize; 2], i: usize) -> Option<[f64; 2]> {
+        let cell = &self.row.cells[i];
+        let ink = cell.projected?;
+        if range == [cell.start, cell.end] {
+            return Some(ink);
+        }
+        let candidates = text_bounds::ranges::candidates(
+            &self.row.cells, range, |c| [c.start, c.end], self.ordered,
+        );
+        let (mut left, mut right) = (f64::INFINITY, f64::NEG_INFINITY);
+        for j in candidates {
+            let other = &self.row.cells[j];
+            if other.start < range[0] || other.end > range[1] || !other.has_ink() {
+                continue;
+            }
+            let [x, w] = other.projected?;
+            let x = x + (self.cells[i].clearance - self.cells[j].clearance);
+            left = left.min(x);
+            right = right.max(x + w);
+        }
+        (left < right).then_some([left, right - left])
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -148,7 +175,7 @@ fn round_size(parts: &[[f64; 4]], repeated: bool) -> usize {
 pub(super) struct BodySweep<'a> {
     wipe: &'a Wipe,
     line: &'a TrackLine,
-    geometry: Geometry,
+    geometry: Geometry<'a>,
     bindings: &'a local_wipes::Bindings,
     target: local_wipes::Target,
     last_range: Option<SweepRange>,
@@ -227,20 +254,27 @@ impl<'a> BodySweep<'a> {
             });
         }
         let measured = self.last_range.as_ref().unwrap();
-        let [x, w] = measured.axis;
-        let arrival = Arrival {
-            cells: &geometry.cells,
-            ordered: geometry.ordered,
-            length: geometry.length,
-            siblings: measured.siblings.clone(),
-            host: [x, w],
-            drawing: [x, w],
-            automatic: true,
-            rtl: geometry.rtl,
-            studio: geometry.studio,
-        };
-        let Some(region) = arrival.region(cell.slot)? else {
-            return Ok(Vec::new());
+        let ([x, w], region) = if let (Some([left, width]), Some(axis)) =
+            (cell.projected, geometry.projected(range, cell.slot))
+        {
+            // Adjacent slanted glyphs can be crossed simultaneously.
+            (axis, [left.max(axis[0]), (left + width).min(axis[0] + axis[1])])
+        } else {
+            let arrival = Arrival {
+                cells: &geometry.cells,
+                ordered: geometry.ordered,
+                length: geometry.length,
+                siblings: measured.siblings.clone(),
+                host: measured.axis,
+                drawing: measured.axis,
+                automatic: true,
+                rtl: geometry.rtl,
+                studio: geometry.studio,
+            };
+            let Some(region) = arrival.region(cell.slot)? else {
+                return Ok(Vec::new());
+            };
+            (measured.axis, region)
         };
         let repeated = local.is_none() && clock.timing.len() > 1;
         Ok(parts
@@ -273,15 +307,22 @@ struct Passes<'a> {
     axis: [f64; 2],
     repeated: bool,
     range: [usize; 2],
+    projected: Option<[f64; 2]>,
 }
 
 impl<'a> Passes<'a> {
-    fn local(sweep: &'a local_wipes::Sweep, geometry: &Geometry, vertical: bool) -> Self {
+    fn local(
+        sweep: &'a local_wipes::Sweep,
+        geometry: &Geometry<'_>,
+        vertical: bool,
+        slot: Option<usize>,
+    ) -> Self {
         Self {
             parts: &sweep.parts,
             axis: axis(geometry.bounds(sweep.range, None), vertical),
             repeated: false,
             range: sweep.range,
+            projected: slot.and_then(|i| geometry.projected(sweep.range, i)),
         }
     }
 }
@@ -410,13 +451,15 @@ impl Wipe {
         for (unit, clock) in layout.clocks.iter().enumerate() {
             let range = layout.range(unit);
             let bounds = geometry.bounds(range, None);
-            let passes = Passes {
+            let mut passes = Passes {
                 parts: self.parts(clock),
                 axis: axis(bounds, plan.vertical),
                 repeated: clock.timing.len() > 1,
+                projected: None,
                 range,
             };
             while let Some((i, c)) = cells.next_if(|(_, c)| c.unit == Some(unit)) {
+                passes.projected = geometry.projected(range, i);
                 let rect = if plan.vertical {
                     bounds
                 } else {
@@ -456,6 +499,7 @@ impl Wipe {
                         axis: passes.axis,
                         repeated: false,
                         range: [c.start, c.end],
+                        projected: g.projected([c.start, c.end], i),
                     };
                     let rect = if plan.vertical {
                         c.ink.unwrap_or(c.bounds)
@@ -503,7 +547,7 @@ impl Wipe {
         line: &TrackLine,
         passes: &Passes,
         rect: [f64; 4],
-        geometry: &Geometry,
+        geometry: &Geometry<'_>,
         vertical: bool,
         bands: Option<&super::scanline::Bands>,
         bindings: &local_wipes::Bindings,
@@ -516,7 +560,7 @@ impl Wipe {
                 role, cell, line, passes, rect, vertical, bands, None, particles, draws,
             );
         };
-        let local_passes = |s| Passes::local(s, geometry, vertical);
+        let local_passes = |s| Passes::local(s, geometry, vertical, body_cell.map(|_| cell.slot));
         let local_rect = |s: &local_wipes::Sweep| {
             geometry.bounds(s.range, (!vertical).then_some(body_cell).flatten())
         };
@@ -649,8 +693,8 @@ impl Wipe {
             * (rect[1] - pivot)
                 .abs()
                 .max((rect[1] + rect[3] - pivot).abs());
-        let [left, draw_width] = cell
-            .guide_sweep(passes.range, slope, pivot_y, &role.style)
+        let [left, draw_width] = passes.projected
+            .or_else(|| cell.guide_sweep(passes.range, slope, pivot_y, &role.style))
             .unwrap_or_else(|| {
                 let [left, width] = axis(rect, vertical);
                 [left - expand, width + 2. * expand]

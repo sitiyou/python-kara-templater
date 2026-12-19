@@ -850,9 +850,10 @@ impl Input {
             *start = start.min(first);
             *end = end.max(last);
         }
+        let tilt = wipe.map_or(Some(0.), |w| w.angle.map(|a| a.to_radians().tan()));
         let mut plan = self
             .track
-            .prepare(lyric_source, &body, &reading, paths, |id, layout, t| {
+            .prepare(lyric_source, &body, &reading, paths, tilt, |id, layout, t| {
                 let [a, b] = wipe.map_or(t, |w| w.reserve(layout, t));
                 windows
                     .get(id)

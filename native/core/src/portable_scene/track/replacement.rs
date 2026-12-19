@@ -163,7 +163,7 @@ impl Edits {
                         let flags = u32::from(style.palt)
                             | u32::from(style.italic) << 3
                             | u32::from(style.bold) << 6;
-                        crate::font::lyric_clusters(&faces, &spec.text, style.options(), flags)
+                        crate::font::lyric_clusters(&faces, &spec.text, style.options(), flags, Some(0.))
                             .map_err(Error::Message)?
                             .0
                     };
