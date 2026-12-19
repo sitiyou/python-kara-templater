@@ -16,6 +16,25 @@ uv run --no-sync python -m pytest -ra
 uv run --no-sync python -m tools.check_docs
 ```
 
+## Stress-test full songs
+
+On Linux with Noto Sans CJK JP installed, run the matrix in separate processes
+to measure export time, peak resident memory, texture sizes and Hook size.
+The command writes one JSON object per case and exits with a nonzero status
+if any export fails. Pass case names to repeat a subset. Use `--keep` for
+playback checks on selected Hooks. The full matrix can write several GiB.
+
+```sh
+uv run --no-sync python -m tools.stress_effects
+uv run --no-sync python -m tools.stress_effects --keep build/stress normal-rich combined dense-4k-triple
+```
+
+For a high-load 1080p run, use `uv run --no-sync python -m tools.stress_extremes`.
+Short clips cross the built-in entrances, exits, particles and three highlights
+while cycling through six blur axes. Twelve heavy combinations then run on
+120-line songs. Set `--jobs` to change the number of parallel clip workers
+(default 4). The command prints JSON per case and exits nonzero on export failure.
+
 ## Run focused or parallel Python checks
 
 During development, run the non-render tests and select the relevant playback

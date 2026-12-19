@@ -174,11 +174,11 @@ impl SpanBuilder {
                 (0, -1)
             };
             let extra = if flags & 1024 != 0 { r.u32()? } else { 0 };
-            if extra > 3 {
+            if extra > 3 && extra != 6 {
                 return Err("invalid plane paint features");
             }
             if extra & 1 != 0 {
-                stops = paint::shaded_side(table, r, local as u8)?;
+                stops = paint::shaded_side(table, r)?;
             }
             let feather = if flags & 256 != 0 && r.u32()? != 0 {
                 crate::gradient::wipe_paint(table, r, local as u8)?
@@ -203,18 +203,14 @@ impl SpanBuilder {
                     0,
                     0,
                     0,
-                    if local == 0 || geom[4] == scalar(-1.) {
-                        0
-                    } else {
-                        3
-                    },
+                    if geom[4] == scalar(-1.) { 0 } else { crate::records::MASK_UV },
                     0,
                     if fixed.is_some() { local as u8 } else { 0 },
                 ],
                 false,
             )?;
             let custom = if extra & 2 != 0 {
-                paint::shader(table, r, kind, local as u8)?
+                paint::shader(table, r, kind, local as u8, extra & 4 != 0)?
             } else {
                 -1
             };

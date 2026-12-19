@@ -1,6 +1,7 @@
 //! Coverage pyramid for spatially varying focus. Only the two levels bracketing
 //! the requested radius are sampled, before gradients and materials are applied.
-use super::{Error, Plane, SceneAtlas, ATLAS_WIDTH};
+use super::{Error, Plane, SceneAtlas};
+use crate::atlas::MAX_SIZE;
 use crate::masks::{Blur, Size};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -36,8 +37,7 @@ float karaFocusSample(int level, vec2 delta) {
     vec2 size=pairAt(level+2);
     vec2 coord=delta*item(level+4)+item(level+5);
     if(any(lessThan(coord,vec2(0.))) || any(greaterThanEqual(coord,size))) return 0.;
-    vec2 texel=pairAt(level)+clamp(coord,vec2(0.5),size-0.5);
-    return textureLod(KARAMASK,texel/vec2(textureSize(KARAMASK,0)),0.).r;
+    return coverageTexel(pairAt(level),coord,size);
 }
 float karaVariableBlur(int base,vec2 local,float t) {
     // Header, five (uv, size, inverse step, padding) records, then timed pairs.
@@ -75,9 +75,11 @@ float karaVariableBlur(int base,vec2 local,float t) {
 }
 "#;
 
-type Levels = [[f32; 6]; 5];
+// The first two words of each six-word level in the shader parameter block.
+pub(super) const MASK_OFFSETS: [u32; 5] = [7, 13, 19, 25, 31];
+type Level = [f32; 6];
 #[derive(Default)]
-pub(super) struct Cache(HashMap<(usize, u32, u32, u32), Levels>);
+pub(super) struct Cache(HashMap<(usize, u32, u32, u32), Level>);
 
 impl VariableBlur {
     pub fn validate(&self) -> super::Result<()> {
@@ -105,6 +107,23 @@ impl VariableBlur {
         Ok(())
     }
 
+    fn level_range(&self, radii: &[f32; 5]) -> (usize, usize) {
+        // Uniform keys interpolate radii linearly. Spatial keys move a focus
+        // boundary, so both sharp and fully blurred pixels can occur at once.
+        if !matches!(self.axis, Axis::Uniform) || !radii[1].is_normal() {
+            return (0, 4);
+        }
+        let mut min = self.max_blur;
+        let mut max = 0f32;
+        for &[_, radius] in &self.keyframes {
+            min = min.min(radius);
+            max = max.max(radius);
+        }
+        let first = radii.partition_point(|&r| r <= min) - 1;
+        let last = radii.partition_point(|&r| r < max);
+        (first, last)
+    }
+
     pub fn prepare(
         &self,
         p: &Plane,
@@ -112,72 +131,40 @@ impl VariableBlur {
         atlas: &mut SceneAtlas,
         order: usize,
     ) -> Result<(Plane, Vec<f32>), Error> {
-        let key = (p.offset, p.width, p.height, self.max_blur.to_bits());
-        let levels = if let Some(levels) = atlas.blur.0.get(&key) {
-            *levels
-        } else {
-            let uv = p.uv(pixels, atlas, order)?;
-            let mut levels = [[0.; 6]; 5];
-            levels[0] = [
-                uv[0] as f32,
-                uv[1] as f32,
-                p.width as f32,
-                p.height as f32,
-                1.,
-                0.,
-            ];
-            let source = &pixels[p.offset..p.offset + p.length];
-            for (level, divisor) in levels[1..].iter_mut().zip([8., 4., 2., 1.]) {
-                let sigma = self.max_blur / divisor * 2. / 256f32.ln().sqrt();
-                // Reduce broad levels before filtering. Subtract the variance
-                // contributed by box reduction and bilinear reconstruction.
-                let step = (sigma.floor() as usize).clamp(1, 64);
-                let variance = if step == 1 { 0. } else { 0.25 };
-                let reduced = ((sigma / step as f32).powi(2) - variance).sqrt();
-                if reduced > ATLAS_WIDTH as f32 / 6. {
-                    return Err("variable blur radius exceeds atlas dimensions".into());
-                }
-                let pad = (3. * reduced).ceil() as usize + 1;
-                let w = p.width as usize;
-                let h = p.height as usize;
-                let size = Size {
-                    w: w.div_ceil(step) + 2 * pad,
-                    h: h.div_ceil(step) + 2 * pad,
-                };
-                if size.w > ATLAS_WIDTH || size.h > crate::atlas::HEIGHT {
-                    return Err(Error::Message(format!(
-                        "variable blur level exceeds atlas dimensions at draw #{order}"
-                    )));
-                }
-                let mut input = vec![0; size.w * size.h];
-                for (y, rows) in source.chunks(w * step).enumerate() {
-                    for x in 0..w.div_ceil(step) {
-                        let total: usize = rows
-                            .chunks_exact(w)
-                            .flat_map(|row| &row[x * step..((x + 1) * step).min(w)])
-                            .map(|v| usize::from(*v))
-                            .sum();
-                        input[(y + pad) * size.w + x + pad] =
-                            ((total + step * step / 2) / (step * step)) as u8;
+        let source = pixels
+            .get(p.offset..)
+            .and_then(|tail| tail.get(..p.length))
+            .filter(|data| {
+                !data.is_empty()
+                    && (p.width as usize).checked_mul(p.height as usize) == Some(data.len())
+            })
+            .ok_or("invalid variable blur coverage mask")?;
+        let max = self.max_blur;
+        let radii = [0., max / 8., max / 4., max / 2., max];
+        let (first, last) = self.level_range(&radii);
+        let mut levels = [[0.; 6]; 5];
+        for i in first..=last {
+            levels[i] = if i == 0 {
+                let uv = p.uv(pixels, atlas, order)?;
+                [
+                    uv[0] as f32,
+                    uv[1] as f32,
+                    p.width as f32,
+                    p.height as f32,
+                    1.,
+                    0.,
+                ]
+            } else {
+                // Different pyramids can share a level with the same physical radius.
+                let key = (p.offset, p.width, p.height, radii[i].to_bits());
+                match atlas.blur.0.entry(key) {
+                    std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        *entry.insert(blur_level(p, source, radii[i], &mut atlas.texture, order)?)
                     }
                 }
-                let data = Blur::new(reduced).apply(&input, size);
-                let offset = atlas
-                    .texture
-                    .add(size.w, size.h, &data)
-                    .map_err(|e| Error::Message(format!("{e} at draw #{order}, variable blur")))?;
-                *level = [
-                    (offset % ATLAS_WIDTH) as f32,
-                    (offset / ATLAS_WIDTH) as f32,
-                    size.w as f32,
-                    size.h as f32,
-                    1. / step as f32,
-                    pad as f32,
-                ];
-            }
-            atlas.blur.0.insert(key, levels);
-            levels
-        };
+            };
+        }
         let mut params = vec![
             self.axis as u8 as f32,
             self.center[0],
@@ -187,7 +174,11 @@ impl VariableBlur {
             p.x as f32,
             p.y as f32,
         ];
-        params.extend(levels.into_iter().flatten());
+        // Preserve the five shader slots. At an exact boundary floating-point
+        // interpolation can stray into the adjacent slot by a fraction of an ulp.
+        for i in 0..levels.len() {
+            params.extend(levels[i.clamp(first, last)]);
+        }
         params.push(self.keyframes.len() as f32);
         params.extend(self.keyframes.iter().flatten());
         match self.axis {
@@ -202,6 +193,9 @@ impl VariableBlur {
             _ => {}
         }
         let pad = (4. * self.max_blur).ceil() as u32;
+        if pad > (u32::MAX - p.width.max(p.height)) / 2 {
+            return Err("variable blur bounds exceed coverage dimensions".into());
+        }
         Ok((
             Plane {
                 x: p.x - f64::from(pad),
@@ -214,5 +208,93 @@ impl VariableBlur {
             },
             params,
         ))
+    }
+}
+
+// Keep reduction, kernel and reconstruction identical for every use of a radius.
+fn blur_level(
+    p: &Plane,
+    source: &[u8],
+    radius: f32,
+    atlas: &mut crate::atlas::Atlas,
+    order: usize,
+) -> Result<Level, Error> {
+    let sigma = radius * 2. / 256f32.ln().sqrt();
+    // Reduce broad levels before filtering. Subtract the variance
+    // contributed by box reduction and bilinear reconstruction.
+    let step = (sigma.floor() as usize).clamp(1, 64);
+    let variance = if step == 1 { 0. } else { 0.25 };
+    let reduced = ((sigma / step as f32).powi(2) - variance).sqrt();
+    if reduced > MAX_SIZE as f32 / 6. {
+        return Err("variable blur radius exceeds atlas dimensions".into());
+    }
+    let pad = (3. * reduced).ceil() as usize + 1;
+    let w = p.width as usize;
+    let h = p.height as usize;
+    let size = Size {
+        w: w.div_ceil(step) + 2 * pad,
+        h: h.div_ceil(step) + 2 * pad,
+    };
+    if size.w > MAX_SIZE || size.h > MAX_SIZE {
+        return Err(Error::Message(format!(
+            "variable blur level exceeds atlas dimensions at draw #{order}"
+        )));
+    }
+    let mut input = vec![0; size.w * size.h];
+    for (y, rows) in source.chunks(w * step).enumerate() {
+        for x in 0..w.div_ceil(step) {
+            let total: usize = rows
+                .chunks_exact(w)
+                .flat_map(|row| &row[x * step..((x + 1) * step).min(w)])
+                .map(|v| usize::from(*v))
+                .sum();
+            input[(y + pad) * size.w + x + pad] = ((total + step * step / 2) / (step * step)) as u8;
+        }
+    }
+    let data = Blur::new(reduced).apply(&input, size);
+    let offset = atlas
+        .add(size.w, size.h, &data)
+        .map_err(|e| Error::Message(format!("{e} at draw #{order}, variable blur")))?;
+    Ok([
+        offset[0] as f32,
+        offset[1] as f32,
+        size.w as f32,
+        size.h as f32,
+        1. / step as f32,
+        pad as f32,
+    ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_reachable_levels_are_packed_and_equal_radii_share_masks() {
+        let mut atlas = SceneAtlas::default();
+        let plane: Plane =
+            serde_json::from_str(r#"{"x":0,"y":0,"width":8,"height":8,"length":64}"#).unwrap();
+        let mut blur: VariableBlur = serde_json::from_str(
+            r#"{"axis":"uniform","maxBlur":8,"keyframes":[[0,4]],"center":[0,0],"feather":1}"#,
+        )
+        .unwrap();
+        let mut pack = |blur: &VariableBlur| {
+            let (_, params) = blur.prepare(&plane, &[255; 64], &mut atlas, 0).unwrap();
+            let mut levels = params[7..37].chunks_exact(6).collect::<Vec<_>>();
+            levels.dedup();
+            (levels.len(), atlas.blur.0.len(), atlas.locations.len())
+        };
+        assert_eq!(pack(&blur), (1, 1, 0));
+        blur.max_blur = 4.;
+        assert_eq!(pack(&blur), (1, 1, 0));
+        blur.max_blur = 8.;
+        blur.keyframes = vec![[0., 7.]];
+        assert_eq!(pack(&blur), (2, 2, 0));
+        blur.keyframes = vec![[0., 4.], [1., 1.5], [2., 4.]];
+        assert_eq!(pack(&blur), (3, 4, 0));
+        blur.keyframes = vec![[0., 0.]];
+        assert_eq!(pack(&blur), (1, 4, 1));
+        blur.axis = Axis::Vertical;
+        assert_eq!(pack(&blur), (5, 4, 1));
     }
 }

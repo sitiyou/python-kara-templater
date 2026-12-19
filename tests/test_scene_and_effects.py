@@ -715,6 +715,29 @@ def test_full_track_stack_vertical_extrusion_and_prepared_scene(tmp_path: Path):
     assert len(layout.tracks[0].lines) >= 1
 
 
+@pytest.mark.parametrize(("width", "expected"), [(1920, 2048), (2200, 4096), (4500, 8192)])
+def test_hook_and_preview_share_mask_dimensions_and_pixels(tmp_path: Path, width: int, expected: int):
+    from kara_templater import VariableBlur
+
+    blur = VariableBlur(((0, 0), (0.5, 8)), max_blur=8, axis="uniform")
+    scene = Scene(width=640, height=360).add(PathDraw(
+        VectorPath.rectangle(width, 30), 0, 1, Vec2(320, 180), brush=Brush(variable_blur=blur),
+    ))
+    with scene.prepare() as prepared:
+        hook = prepared.export_hook(start=0, end=1)
+        out = prepared.export_resources(tmp_path / "res", start=0, end=1)
+    metadata = json.loads((out / "textures.json").read_text())
+    assert metadata["KARAMASK"][0] == expected
+    assert metadata["KARADATA"][0] == 2048
+    for name, stride in (("KARAMASK", 1), ("KARADATA", 16)):
+        w, h = metadata[name]
+        texture = (out / f"{name}.bin").read_bytes()
+        assert len(texture) == w * h * stride
+        header = f"//!TEXTURE {name}\n//!SIZE {w} {h}\n".encode()
+        assert header in hook
+        assert hook.split(header, 1)[1].split(b"\n", 3)[2] == texture.hex().encode()
+
+
 def test_max_bytes_budget_enforced(tmp_path: Path):
     doc = Document.load(EXAMPLES / "karaoke.ass")
     scene = Scene(width=doc.width, height=doc.height).add(Track(source=doc, font="sans-serif"))

@@ -2,7 +2,7 @@
 use std::{fmt::Write, io, slice, str, sync::OnceLock};
 
 const TEMPLATE: &str = include_str!("scene.glsl");
-const FEATURES: [&str; 10] = [
+const FEATURES: [&str; 12] = [
     "HAS_ANIMATED_COLORS",
     "HAS_GRADIENT",
     "HAS_FIXED_STROKE",
@@ -13,6 +13,8 @@ const FEATURES: [&str; 10] = [
     "HAS_BATCHES",
     "HAS_FRAGMENT_CLIP",
     "HAS_SWEEP",
+    "HAS_SHARED_COMMANDS",
+    "HAS_PACKED_MASKS",
 ];
 const SLOTS: [&str; 9] = [
     "MOTION_FUNCTIONS",
@@ -155,25 +157,34 @@ pub(super) fn text_response(result: Result<String, String>, out_len: &mut usize)
     Box::into_raw(bytes.into_boxed_slice()) as *mut u8
 }
 
+const DATA_WIDTH: usize = 2048;
+
 struct Texture {
     header: String,
     bytes: usize,
 }
 
 impl Texture {
-    fn new(mask: bool, length: usize) -> Option<Self> {
-        let (name, fmt, filter, stride) = if mask {
-            ("KARAMASK", "r8", "LINEAR", 2048)
-        } else {
-            ("KARADATA", "rgba32f", "NEAREST", 2048 * 16)
-        };
+    fn mask(mask: &crate::atlas::Packed) -> Self {
+        let width = mask.width;
+        let rows = mask.pixels.len() / width;
+        Self {
+            header: format!(
+                "//!TEXTURE KARAMASK\n//!SIZE {width} {rows}\n//!FORMAT r8\n//!FILTER LINEAR\n"
+            ),
+            bytes: mask.pixels.len(),
+        }
+    }
+
+    fn data(length: usize) -> Result<Self, PackageError> {
+        let stride = DATA_WIDTH * 16;
         let rows = length.div_ceil(stride).max(1);
         if rows > 8192 {
-            return None;
+            return Err(PackageError::Texture("records exceed texture capacity"));
         }
-        Some(Self {
+        Ok(Self {
             header: format!(
-                "//!TEXTURE {name}\n//!SIZE 2048 {rows}\n//!FORMAT {fmt}\n//!FILTER {filter}\n"
+                "//!TEXTURE KARADATA\n//!SIZE {DATA_WIDTH} {rows}\n//!FORMAT rgba32f\n//!FILTER NEAREST\n"
             ),
             bytes: rows * stride,
         })
@@ -243,22 +254,20 @@ pub(super) enum PackageError {
 
 // The first byte belongs to the native/Wasm result envelope.
 pub(super) fn package_reply(
-    mask: &[u8],
+    mask: &crate::atlas::Packed,
     data: &[u8],
     shader: &[u8],
     limit: usize,
     file: Option<std::fs::File>,
 ) -> Result<Vec<u8>, PackageError> {
-    let a = Texture::new(true, mask.len())
-        .ok_or(PackageError::Texture("mask exceeds texture capacity"))?;
-    let b = Texture::new(false, data.len())
-        .ok_or(PackageError::Texture("records exceed texture capacity"))?;
+    let a = Texture::mask(mask);
+    let b = Texture::data(data.len())?;
     let required = (a.size() + b.size())
         .checked_add(shader.len())
         .filter(|n| *n <= limit)
         .ok_or(PackageError::ByteLimit)?;
     let package = Package {
-        mask: (a, mask),
+        mask: (a, &mask.pixels),
         data: (b, data),
         shader,
     };

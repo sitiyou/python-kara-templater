@@ -405,13 +405,17 @@ def test_stipple_dissolve_follows_each_repeat_and_waits_for_the_front(tmp_path: 
     assert dust(54) == 0
 
 
-def test_stipple_dissolve_peels_the_blended_glow_and_leaves_particles(tmp_path: Path):
+@pytest.mark.parametrize("focus", [False, True])
+def test_stipple_dissolve_peels_the_blended_glow_and_leaves_particles(tmp_path: Path, focus: bool):
+    from kara_templater import VariableBlur
+
     source = LyricSource("held", 0.25, 0.75, "H", (LyricUnit(0, 1, (LyricSegment(0.25, 0.75),)),))
     white = Color(238, 238, 238)
     plain = Track(
         (source,), rows=1, font="DejaVu Sans", size=100, anchor="center",
         preview=0, tail=0.8, transitions=TransitionPreset(enter="none", exit="none"),
         color=white, border=4, outline_color=Color(170, 140, 160),
+        variable_blur=VariableBlur(((0, 0), (1, 3)), axis="uniform") if focus else None,
         glow=Glow(Color(28, 60, 255), border=8, blur=5),
         after_glow=Glow(Color(10, 255, 38), border=8, blur=5),
         highlight=WipeHighlight(white, feather=4),
@@ -1132,18 +1136,22 @@ def test_independent_wipe_sweeps_across_multiple_lyric_units_sequentially(tmp_pa
 
 
 @pytest.mark.parametrize(
-    "strength,feather,contour",
+    "strength,feather,contour,focus",
     [
-        pytest.param(1.0, 0, False, id="paired"),
-        pytest.param(0.92, 0, False, id="translucent"),
-        pytest.param(1.0, 6, False, id="feathered-strips"),
-        pytest.param(0.92, 6, False, id="feathered-overlay"),
-        pytest.param(0.92, 0, True, id="contour"),
+        pytest.param(1.0, 0, False, False, id="paired"),
+        pytest.param(0.92, 0, False, False, id="translucent"),
+        pytest.param(1.0, 6, False, False, id="feathered-strips"),
+        pytest.param(0.92, 6, False, False, id="feathered-overlay"),
+        pytest.param(0.92, 0, True, False, id="contour"),
+        pytest.param(1.0, 0, True, True, id="variable-blur-contour"),
+        pytest.param(1.0, 6, False, True, id="variable-blur-overlay"),
     ],
 )
 def test_scanline_preserves_glyph_outline_color(
-    tmp_path: Path, strength: float, feather: float, contour: bool
+    tmp_path: Path, strength: float, feather: float, contour: bool, focus: bool
 ):
+    from kara_templater import VariableBlur
+
     face = Color(80, 80, 80)
     band = Scanline(Color(255, 255, 0), width=42, softness=4, strength=strength)
     source = LyricSource(
@@ -1159,6 +1167,7 @@ def test_scanline_preserves_glyph_outline_color(
         anchor="center",
         size=110,
         border=8,
+        variable_blur=VariableBlur(((0, 0), (1, 1)), axis="uniform") if focus else None,
         tail=0.2,
         font="DejaVu Sans",
         color=face,
@@ -1878,6 +1887,51 @@ def test_post_sweep_lag_skips_spaces_and_staggers_tail(tmp_path: Path):
         offset = 3 * (round(point.y) * W + round(point.x))
         assert frames[round((start - .04) * 24)][offset] > 180
         assert frames[round((start + .2) * 24)][offset] < 40
+
+
+def test_uniform_blur_matches_full_pyramid(tmp_path: Path):
+    from kara_templater import VariableBlur
+
+    def render(full: bool):
+        scene = Scene(width=W, height=H, fps=24)
+        for x, keys in (
+            (120, ((0.0, 4.0),)),
+            (320, ((0.0, 7.0),)),
+            (520, ((0.0, 2.0), (0.25, 3.75), (0.5, 2.5))),
+        ):
+            # Later keys force all levels to be packed without affecting these frames.
+            if full:
+                keys = (*keys, (1.0, keys[-1][1]), (1.25, 0.0), (1.5, 8.0))
+            blur = VariableBlur(keys, max_blur=8, axis="uniform")
+            scene.add(PathDraw(
+                VectorPath.rectangle(24, 120), 0, 2, Vec2(x, 180),
+                brush=Brush(blur=1, variable_blur=blur),
+            ))
+        return _render_frames(scene.export(tmp_path / f"uniform-{full}.hook"), (0, 3, 6, 12))
+
+    sparse, reference = render(False), render(True)
+    assert sparse[0] != sparse[6]
+    for frame, pixels in sparse.items():
+        # Atlas placement can change rounding of normalized texture coordinates.
+        assert max(abs(a - b) for a, b in zip(pixels, reference[frame], strict=True)) <= 1
+
+
+def test_repacking_masks_preserves_earlier_blur_frames(tmp_path: Path):
+    from kara_templater import VariableBlur
+
+    blur = VariableBlur(((0, 0), (0.5, 8)), max_blur=8, axis="uniform")
+    scene = Scene(width=W, height=H, fps=24).add(
+        PathDraw(VectorPath.rectangle(1700, 12), 0, 1, Vec2(320, 45)),
+        PathDraw(VectorPath.rectangle(430, 120), 0, 1, Vec2(320, 180), brush=Brush(variable_blur=blur)),
+    )
+    frames = (0, 2, 5, 9, 12)
+    narrow = _render_frames(scene.export(tmp_path / "narrow.hook"), frames)
+    # The last mask forces a wider atlas after all earlier UVs were recorded.
+    scene.add(PathDraw(VectorPath.rectangle(2400, 30), 1, 2, Vec2(320, 180)))
+    wide = _render_frames(scene.export(tmp_path / "wide.hook"), frames)
+    assert narrow[0] != narrow[12]
+    for frame in frames:
+        assert max(abs(a - b) for a, b in zip(narrow[frame], wide[frame], strict=True)) <= 1
 
 
 def test_variable_blur_resolves_one_mask_top_to_bottom(tmp_path: Path):

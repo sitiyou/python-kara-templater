@@ -28,12 +28,19 @@ A static preview needs the worker, Wasm binary, font bytes and a WebGPU or WebGL
 
 If the lyrics appear twice, check whether the player is also showing the source ASS subtitle track. Disable that track when previewing the Hook.
 
-`coverage atlas capacity exceeded` means a coverage mask could not fit in the
-shared 2048×8192 px texture. Large glyphs, thick strokes, and separate waiting
-and sung glows can produce many large masks. Try reducing the size, stroke
-width, or blur radius. The error gives the mask dimensions and the number of
-unique masks already packed. For an invalid mask, use the reported draw and
-layer to locate malformed coverage data.
+The shared coverage texture starts at 2048 px wide and grows to 4096 or
+8192 px as needed. Height follows the packed content up to 8192 px. When
+ordinary masks exceed that space, the compiler stores additional 8-bit
+coverage values in the data texture. Sampling those values requires extra
+reads for bilinear interpolation. A short preview can therefore use less
+memory and render faster than the same passage exported with the full song.
+
+`coverage atlas capacity exceeded` indicates an oversized mask or insufficient
+space for particle shapes that require hardware filtering. If both textures
+are full, or the data texture fills with animation records, export shorter
+time ranges to retain the effects. Large glyphs, thick outlines and multiple
+blur levels increase the space needed. For invalid masks, use the reported
+draw and layer to locate the source.
 
 ## Next steps
 

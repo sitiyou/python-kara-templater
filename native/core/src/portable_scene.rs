@@ -19,7 +19,7 @@ use shapes::{Coverage, Shape};
 mod track;
 mod writing;
 use super::{
-    atlas::{Atlas, WIDTH as ATLAS_WIDTH},
+    atlas::Atlas,
     draws, hook_index, motion_shader, records::Table, shader,
 };
 use super::{font::Font, material, path::ParticleShape};
@@ -833,10 +833,7 @@ impl Plane {
             .texture
             .add(self.width as usize, self.height as usize, bytes)
             .map_err(|error| context(&error))?;
-        Ok(*slot.insert([
-            (address % ATLAS_WIDTH) as u32,
-            (address / ATLAS_WIDTH) as u32,
-        ]))
+        Ok(*slot.insert(address))
     }
 }
 enum Output {
@@ -983,7 +980,7 @@ fn compile(
     }
     let tile_index = hook_index::TileIndex::new(width, height, start, end)?;
     let mut builder = draws::SpanBuilder::new(flags, grid, tile_index);
-    let mut paint_cases = BTreeMap::<&str, usize>::new();
+    let mut paint_cases = BTreeMap::<(bool, &str), usize>::new();
     let mut features = (u32::from(inherited) << 3)
         | (u32::from(bands) << 6)
         | (u32::from(fragment_clips) << 8)
@@ -1156,15 +1153,19 @@ fn compile(
         let face = coverage.planes.iter().find(|p| p.kind == 5);
         let mut stroke_id = None;
         let blur = draw.shape.as_ref().and_then(|s| s.variable_blur.as_deref());
-        let paint_id = if let Some(blur) = blur {
+        if let Some(blur) = blur {
             blur.validate()?;
-            if draw.paint.is_some() || draw.band.is_some() || draw.shape.as_ref().is_some_and(|s| s.side.is_some()) {
+            // Lyric contour and peel shaders consume coverage. Standalone
+            // custom shaders can replace it and cannot be composed this way.
+            if draw.paint.as_ref().is_some_and(|p| draw.lyric_cell.is_none() || p.mask.is_some())
+                || draw.band.is_some()
+                || draw.shape.as_ref().is_some_and(|s| s.side.is_some())
+            {
                 return Err("variable blur cannot combine with extrusion, bands or custom coverage".into());
             }
             programs.add_functions(Cow::Borrowed(variable_blur::FUNCTIONS));
-            let next = paint_cases.len();
-            Some(*paint_cases.entry(variable_blur::CASE).or_insert(next))
-        } else if let Some(p) = &draw.paint {
+        }
+        if let Some(p) = &draw.paint {
             if p.program.source.trim().is_empty()
                 || p.program.source.contains("//!")
                 || p.program.functions.contains("//!")
@@ -1175,11 +1176,13 @@ fn compile(
                 return Err("invalid shader paint".into());
             }
             programs.add_functions(p.program.functions.clone());
+        }
+        let combined = blur.is_some() && draw.paint.is_some();
+        let paint_id = (blur.is_some() || draw.paint.is_some()).then(|| {
+            let body = draw.paint.as_ref().map_or("", |p| p.program.source.as_str());
             let next = paint_cases.len();
-            Some(*paint_cases.entry(&p.program.source).or_insert(next))
-        } else {
-            None
-        };
+            *paint_cases.entry((blur.is_some(), body)).or_insert(next)
+        });
         let primary = draw
             .planes
             .iter()
@@ -1274,7 +1277,9 @@ fn compile(
                     .and_then(|s| s.side.as_ref()?.back_color)
                     .filter(|_| p.kind == 3);
                 descriptor.extend(
-                    (u32::from(back.is_some()) | (u32::from(paint_id.is_some()) << 1))
+                    (u32::from(back.is_some())
+                        | (u32::from(paint_id.is_some()) << 1)
+                        | (u32::from(combined) << 2))
                         .to_le_bytes(),
                 );
                 if let Some(ink) = back {
@@ -1301,16 +1306,20 @@ fn compile(
                     descriptor.extend(0u32.to_le_bytes());
                 }
             }
-            if let (Some(id), Some((_, params))) = (paint_id, &expanded) {
+            if let Some(id) = paint_id {
                 descriptor.extend((id as u32).to_le_bytes());
+            }
+            if let Some((_, params)) = &expanded {
                 descriptor.extend((params.len() as u32).to_le_bytes());
                 for v in params {
                     descriptor.extend(v.to_le_bytes());
                 }
-                descriptor.extend((origin as f32).to_le_bytes());
-                descriptor.extend(0f32.to_le_bytes());
-            } else if let (Some(id), Some(paint)) = (paint_id, &draw.paint) {
-                descriptor.extend((id as u32).to_le_bytes());
+                descriptor.extend((variable_blur::MASK_OFFSETS.len() as u32).to_le_bytes());
+                for offset in variable_blur::MASK_OFFSETS {
+                    descriptor.extend(offset.to_le_bytes());
+                }
+            }
+            if let Some(paint) = &draw.paint {
                 let parameter_count = paint.parameters.len() + 3 * usize::from(paint.mask.is_some());
                 descriptor.extend((parameter_count as u32).to_le_bytes());
                 for &v in paint.parameters.iter() {
@@ -1318,15 +1327,21 @@ fn compile(
                 }
                 if let Some(mask) = &paint.mask {
                     let size = ParticleShape::SIZE;
-                    let address = atlas.texture.add(size, size, &mask.0).map_err(|error| {
+                    let address = atlas.texture.particle(size, &mask.0).map_err(|error| {
                         Error::Message(format!("{error} at draw #{order}, particle shape"))
                     })?;
-                    for value in [address % ATLAS_WIDTH, address / ATLAS_WIDTH, size] {
+                    for value in [address[0], address[1], size as u32] {
                         descriptor.extend((value as f32).to_le_bytes());
                     }
+                    descriptor.extend(1u32.to_le_bytes());
+                    descriptor.extend((paint.parameters.len() as u32).to_le_bytes());
+                } else {
+                    descriptor.extend(0u32.to_le_bytes());
                 }
+            }
+            if paint_id.is_some() {
                 descriptor.extend((origin as f32).to_le_bytes());
-                descriptor.extend(paint.border.to_le_bytes());
+                descriptor.extend(draw.paint.as_ref().map_or(0., |p| p.border).to_le_bytes());
             }
             if painted {
                 let wipe_side = if draw.wipe_waiting {
@@ -1433,15 +1448,18 @@ fn compile(
     }
     features |= u32::from(builder.has_batches) << 7;
     let tiles = builder.into_index();
-    let mask_pixels = std::mem::take(&mut atlas.texture.pixels);
-    drop((atlas, masks, pixels, strokes));
-    let base = 7 + table.values.len();
+    drop((atlas.locations, atlas.blur, masks, pixels, strokes));
+    let paint_shader = materials.link(&mut table);
+    let mask = atlas.texture.finish(&mut table).map_err(|e| Error::Message(e.to_string()))?;
+    features |= u32::from(mask.overflow_words != 0) << 11;
+    let base = table.end();
     let hook_index::SceneIndex {
         root,
         words,
         advisory,
+        shared_commands,
     } = tiles.finish(base)?;
-    let paint_shader = materials.link(&mut table);
+    features |= u32::from(shared_commands) << 10;
     let records = std::mem::take(&mut table.values);
     drop(table);
     let mut data = Vec::with_capacity((base + words.len()) * 4);
@@ -1463,7 +1481,11 @@ fn compile(
     let functions = programs.functions.join("\n");
     let paints = paint_cases
         .iter()
-        .map(|(body, id)| format!("case {id}: {{ {body} }} break;"))
+        .map(|(&(blur, body), id)| {
+            let focus = if blur { variable_blur::CASE } else { "" };
+            let next = if blur && !body.is_empty() { "data=refAt(paint+5);" } else { "" };
+            format!("case {id}: {{ {focus}{next}{body} }} break;")
+        })
         .collect::<Vec<_>>()
         .join("\n");
     let source = shader::assemble(
@@ -1474,7 +1496,7 @@ fn compile(
     );
     let Output::Hook(file) = output else {
         let reply = shader::resources::encode_reply(
-            &mask_pixels,
+            &mask,
             &data,
             &source,
             [start, end],
@@ -1491,7 +1513,7 @@ fn compile(
             .map_err(Error::Message)?;
     }
     let reply = shader::package_reply(
-        &mask_pixels,
+        &mask,
         &data,
         shader.as_bytes(),
         max_bytes.unwrap_or(usize::MAX),

@@ -158,6 +158,8 @@ struct Pools {
     typed: HashMap<Box<[u8]>, Pool>,
 }
 
+pub(super) const MASK_UV: u8 = 3;
+
 pub struct Table {
     base: usize,
     pub(super) values: Vec<u32>,
@@ -168,7 +170,20 @@ pub struct Table {
 }
 
 impl Table {
+    pub(super) fn end(&self) -> usize {
+        self.base + self.values.len()
+    }
+
     // Final link step after all records have been interned.
+    pub(super) fn resolve_masks(&mut self, position: impl Fn([usize; 2]) -> [usize; 2]) {
+        for &site in &self.sites[MASK_UV as usize - 1] {
+            let offset = site as usize - self.base;
+            let pair = &mut self.values[offset..offset + 2];
+            let token = [pair[0], pair[1]].map(|bits| f32::from_bits(bits) as usize);
+            pair.copy_from_slice(&position(token).map(|v| (v as f32).to_bits()));
+        }
+    }
+
     pub(super) fn remap_materials(&mut self, mapping: &[u32]) {
         for &site in &self.sites[5] {
             let value = &mut self.values[site as usize - self.base];

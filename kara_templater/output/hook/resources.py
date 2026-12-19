@@ -34,16 +34,15 @@ def write_resources(
         staging = Path(tmp) / "resources"
         staging.mkdir()
         hashes = {}
-        for name, raw, stride in (("KARAMASK", mask, 2048), ("KARADATA", data, 2048 * 16)):
-            rows = max(1, (len(raw) + stride - 1) // stride)
-            metadata[name] = [2048, rows]
-            padding = bytes(rows * stride - len(raw))
-            with (staging / (name + ".bin")).open("wb") as texture:
-                texture.write(raw)
-                texture.write(padding)
-            digest = hashlib.sha256(raw)
-            digest.update(padding)
-            hashes[name] = digest.hexdigest()
+        for name, raw, pixel_size in (("KARAMASK", mask, 1), ("KARADATA", data, 16)):
+            shape = metadata[name]
+            if not isinstance(shape, list) or len(shape) != 2:
+                raise ValueError(f"invalid {name} texture dimensions")
+            width, height = shape
+            if width < 1 or height < 1 or len(raw) != width * height * pixel_size:
+                raise ValueError(f"{name} data does not match texture dimensions")
+            (staging / (name + ".bin")).write_bytes(raw)
+            hashes[name] = hashlib.sha256(raw).hexdigest()
         metadata["hashes"] = hashes
         metadata["vulkan"] = write_vulkan_sources(staging, shader, uniforms)
         (staging / "textures.json").write_text(json.dumps(metadata), encoding="ascii")

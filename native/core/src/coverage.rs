@@ -83,13 +83,20 @@ enum Motion {
 
 pub(super) enum KeyframeBounds {
     Fixed(Pose),
+    Shift { pose: Pose, travel: [f64; 2] },
     Moving { centers: [f64; 4], scale: f64 },
 }
 
 impl KeyframeBounds {
     pub(super) fn from_range(lo: [f64; 8], hi: [f64; 8]) -> Self {
-        if lo == hi {
-            return Self::Fixed(super::affine::State::from(lo).matrix());
+        // Pure translation keeps the exact transformed rectangle, even if
+        // the layer origin is far from the glyph or the parent also moves.
+        if lo[2..7] == hi[2..7] {
+            let pose = super::affine::State::from(lo).matrix();
+            if lo[..2] == hi[..2] {
+                return Self::Fixed(pose);
+            }
+            return Self::Shift { pose, travel: [hi[0] - lo[0], hi[1] - lo[1]] };
         }
         // basisOf = rotation * diag(sx, sy) * (I + off_diagonal_skew).
         // Rotation preserves length. Bound the other two operator norms
@@ -106,6 +113,10 @@ impl KeyframeBounds {
     fn apply(&self, rect: Rect) -> Rect {
         match *self {
             Self::Fixed(pose) => pose.bounds(rect),
+            Self::Shift { pose, travel: [dx, dy] } => {
+                let bounds = pose.bounds(rect);
+                Rect { r: bounds.r + dx, b: bounds.b + dy, ..bounds }
+            }
             Self::Moving { centers: [l, t, r, b], scale } => {
                 let x = rect.l.abs().max(rect.r.abs());
                 let y = rect.t.abs().max(rect.b.abs());
@@ -143,6 +154,12 @@ pub(super) fn keyframes(outer: &[u8], layers: &[KeyframeBounds]) -> Vec<u8> {
             KeyframeBounds::Fixed(pose) => {
                 bytes.extend(0u32.to_le_bytes());
                 for v in pose.values() {
+                    bytes.extend(v.to_le_bytes());
+                }
+            }
+            KeyframeBounds::Shift { pose, travel } => {
+                bytes.extend(2u32.to_le_bytes());
+                for v in pose.values().iter().chain(travel) {
                     bytes.extend(v.to_le_bytes());
                 }
             }
@@ -208,6 +225,10 @@ impl Motion {
                 let layers = (0..count)
                     .map(|_| match r.u32()? {
                         0 => Ok(KeyframeBounds::Fixed(Pose::read(r)?)),
+                        2 => Ok(KeyframeBounds::Shift {
+                            pose: Pose::read(r)?,
+                            travel: [real(r)?, real(r)?],
+                        }),
                         1 => Ok(KeyframeBounds::Moving {
                             centers: [real(r)?, real(r)?, real(r)?, real(r)?],
                             scale: real(r)?,

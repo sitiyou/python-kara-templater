@@ -182,7 +182,7 @@ pub(super) struct FixedStroke {
 impl FixedStroke {
     fn record(&self, table: &mut super::records::Table, local: u8) -> Result<u32> {
         let scalar = |v: f64| (v as f32).to_bits();
-        let face = table.add(&self.face.map(scalar), &[0, 0, 0, 0, local * 3, 0], false)?;
+        let face = table.add(&self.face.map(scalar), &[0, 0, 0, 0, crate::records::MASK_UV, 0], false)?;
         let grid = table.add(&self.grid, &[], false)?;
         table.add(
             &[

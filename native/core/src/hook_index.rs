@@ -33,11 +33,36 @@ struct Records {
     base: usize,
     values: Vec<u32>,
     offsets: Pool,
+    shared_commands: bool,
 }
 
 impl Records {
     fn add(&mut self, values: &[u32]) -> Result<u32> {
         self.offsets.address(self.base, &mut self.values, values)
+    }
+
+    // A particle entering or leaving changes the list but often leaves most
+    // blocks intact. Keep small indexes (under 4 MiB) and short lists direct.
+    // Negative counts tell the shader to read one block address per 8 commands.
+    fn commands(&mut self, active: &[Event], scratch: &mut Vec<u32>) -> Result<u32> {
+        const BLOCK: usize = 8;
+        scratch.clear();
+        if self.values.len() >= 1 << 20 && active.len() >= 2 * BLOCK {
+            self.shared_commands = true;
+            scratch.push((-(active.len() as f32)).to_bits());
+            let mut block = [0; BLOCK];
+            for chunk in active.chunks(BLOCK) {
+                for (word, event) in block.iter_mut().zip(chunk) {
+                    *word = (event.record as f32).to_bits();
+                }
+                let address = self.add(&block[..chunk.len()])?;
+                scratch.push((address as f32).to_bits());
+            }
+        } else {
+            scratch.push((active.len() as f32).to_bits());
+            scratch.extend(active.iter().map(|e| (e.record as f32).to_bits()));
+        }
+        self.add(scratch)
     }
 }
 
@@ -72,6 +97,7 @@ pub(super) struct SceneIndex {
     pub(super) root: u32,
     pub(super) words: Vec<u32>,
     pub(super) advisory: String,
+    pub(super) shared_commands: bool,
 }
 
 type IndexResult = std::result::Result<SceneIndex, crate::portable_scene::Error>;
@@ -167,6 +193,7 @@ impl TileIndex {
             base,
             values: Vec::new(),
             offsets: Pool::default(),
+            shared_commands: false,
         };
         let mut active = Vec::<Event>::new();
         let mut track = Vec::new();
@@ -229,10 +256,7 @@ impl TileIndex {
                 let addr = if active.is_empty() {
                     EMPTY
                 } else {
-                    commands.clear();
-                    commands.push((active.len() as f32).to_bits());
-                    commands.extend(active.iter().map(|e| (e.record as f32).to_bits()));
-                    (records.add(&commands)? as f32).to_bits()
+                    (records.commands(&active, &mut commands)? as f32).to_bits()
                 };
                 if time == start {
                     *track.last_mut().unwrap() = addr;
@@ -275,6 +299,7 @@ impl TileIndex {
         Ok(SceneIndex {
             root,
             words: records.values,
+            shared_commands: records.shared_commands,
             advisory,
         })
     }
@@ -286,4 +311,42 @@ impl TileIndex {
 pub unsafe extern "C" fn kara_free_bytes(ptr: *mut u8, length: usize) {
     let buffer = std::ptr::slice_from_raw_parts_mut(ptr, length);
     drop(unsafe { Box::from_raw(buffer) });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_blocks_preserve_order_and_reuse_unchanged_runs() {
+        let mut records = Records {
+            base: 7,
+            values: vec![],
+            offsets: Pool::default(),
+            shared_commands: false,
+        };
+        let mut events: Vec<_> = (0..19)
+            .map(|i| Event { time: 0., order: i, record: 100 + i, planes: 1 })
+            .collect();
+        let mut scratch = Vec::new();
+        records.commands(&events, &mut scratch).unwrap();
+        assert!(!records.shared_commands);
+        assert_eq!(scratch.len(), 20);
+        records.values.resize(1 << 20, 0);
+        records.commands(&events, &mut scratch).unwrap();
+        let before = scratch.clone();
+        events[9].record = 700;
+        records.commands(&events, &mut scratch).unwrap();
+        assert!(records.shared_commands);
+        assert_eq!(scratch.len(), 4);
+        assert_eq!(scratch[0], (-19f32).to_bits());
+        assert_eq!(before[1], scratch[1]);
+        assert_ne!(before[2], scratch[2]);
+        assert_eq!(before[3], scratch[3]);
+        for (i, event) in events.iter().enumerate() {
+            let block = f32::from_bits(scratch[1 + i / 8]) as usize;
+            let word = records.values[block - records.base + i % 8];
+            assert_eq!(f32::from_bits(word) as i32, event.record);
+        }
+    }
 }

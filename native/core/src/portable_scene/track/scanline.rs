@@ -137,7 +137,9 @@ impl Bands {
                 brush.border = 0.;
                 brush.blur = 0.;
                 brush.shadow = [0.; 2];
-                if strength != 1. {
+                // A blur pyramid already supplies custom coverage. Paint the
+                // moving band on that coverage through the scanline material.
+                if strength != 1. || role.variable_blur.is_some() {
                     let mut draw = role.draw(c, line, display, brush);
                     // This overlay uses the waiting brush and has no wipe clip of its own.
                     draw.wipe_waiting = true;

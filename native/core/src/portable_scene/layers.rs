@@ -927,6 +927,26 @@ fn keyframe_bounds(layer: &Layer, time: f64) -> Option<crate::coverage::Keyframe
     let mut lo = layer.base.geometry();
     let mut hi = lo;
     for call in layer.calls.iter().filter(|call| call.active_at(time)) {
+        // A fade or paint change on an inner layer cannot move the mask.
+        // Keep bounding the parent tweens instead of covering the whole canvas.
+        if call.channels & (POSITION | SCALE | SKEW | ROTATION) == 0 {
+            continue;
+        }
+        // A slide adds a fraction of its offset in the layer's local space.
+        // Preserve the incoming range when a parent or child is also moving.
+        if call.effect == "Slide"
+            && call.channels & (POSITION | SCALE | SKEW | ROTATION) == POSITION
+            && !call.has_capture()
+            && call.has_unit_progress()
+            && matches!(call.curve, Curve::Named(_))
+        {
+            let &[dx, dy, ..] = call.parameters.as_slice() else { return None };
+            for (i, delta) in [dx, dy].into_iter().enumerate() {
+                lo[i] += delta.min(0.);
+                hi[i] += delta.max(0.);
+            }
+            continue;
+        }
         if call.effect != "Tween"
             || !call.has_unit_progress()
             || matches!(&call.curve, Curve::Knots(knots) if knots.iter().any(|[_, y]| !(0. ..=1.).contains(y)))
@@ -1339,7 +1359,8 @@ mod tests {
              "captured":{"position":[500,500],"skew":[0,-0.5]},
              "parameters":[0.25,0,90]},
             {"effect":"Tween","start":0,"duration":1,"channels":["position"],
-             "parameters":[40,-5]}
+             "parameters":[40,-5]},
+            {"effect":"FadeOut","start":0,"duration":1,"channels":["opacity"],"parameters":[]}
         ]"#).unwrap();
         let layer = Layer { base: Pose::default(), calls: Rc::new(calls) };
         let Some(KeyframeBounds::Moving { centers, scale }) = keyframe_bounds(&layer, 0.5) else {
@@ -1352,6 +1373,22 @@ mod tests {
         };
         let expected = crate::affine::State::from([40., -5., -2., 1., 0.25, 0., 90., 1.]);
         assert_eq!(pose.values(), expected.matrix().values());
+    }
+
+    #[test]
+    fn slide_preserves_an_earlier_tweens_range() {
+        let calls = serde_json::from_str(r#"[
+            {"effect":"Tween","start":0,"duration":1,"channels":["position"],
+             "parameters":[60,30]},
+            {"effect":"Slide","start":0,"duration":1,"channels":["position","opacity"],
+             "parameters":[-12,5,1,0]}
+        ]"#).unwrap();
+        let layer = Layer { base: Pose::default(), calls: Rc::new(calls) };
+        let Some(crate::coverage::KeyframeBounds::Shift { pose, travel }) = keyframe_bounds(&layer, 0.5) else {
+            panic!("expected a bounded slide");
+        };
+        assert_eq!([pose.x, pose.y], [-12., 0.]);
+        assert_eq!(travel, [72., 35.]);
     }
 
     #[test]

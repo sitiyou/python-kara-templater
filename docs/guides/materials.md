@@ -118,7 +118,11 @@ Each `VariableBlur` keyframe pairs elapsed draw seconds with a boundary position
 
 Use a `Brush` on a `TextDraw` or `PathDraw`. On a `Track`, pass `variable_blur=focus` to affect body and ruby in each glyph’s own coordinates and draw clock. Use one `TextDraw` for a boundary across the whole line. See the [caption composition guide](objects.md#compose-a-caption) and the `variable-blur` [component preview](../examples/component-coverage.md).
 
-Compilation starts with the mask including any fixed `blur` and adds four levels at 1/8, 1/4, 1/2 and the full `max_blur`. Each pixel interpolates between adjacent levels. Broad levels use reduced resolution. Outlines scale with the object and the extra masks consume atlas space. Extrusion, colour bands and custom coverage cannot share this draw. Ordinary `ShaderPaint` materials receive the resulting coverage.
+The mask includes any fixed `blur`. Extra blur levels use 1/8, 1/4, 1/2 and the full `max_blur`. Each pixel interpolates between adjacent levels. Broad levels use reduced resolution.
+
+With `axis="uniform"`, the compiler stores only the levels needed across the entire radius range. For `max_blur=8`, a constant radius of 4 needs one level, while a radius of 7 blends levels 4 and 8. A moving focus boundary can use all five levels in one frame. Extra masks consume atlas space.
+
+On a track, variable blur can run with a wipe scanline, a stipple dissolve or contour highlighting. The shader samples the blurred mask before peeling or colouring the glyph. Outlines scale with the object. Extrusion, colour bands and custom coverage cannot share this draw. Ordinary `ShaderPaint` materials receive the resulting coverage.
 
 ## Next steps
 

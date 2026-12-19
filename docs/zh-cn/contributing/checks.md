@@ -16,6 +16,17 @@ uv run --no-sync python -m pytest -ra
 uv run --no-sync python -m tools.check_docs
 ```
 
+## 全曲压力测试
+
+在安装了 Noto Sans CJK JP 的 Linux 上运行以下命令。每个用例都在独立进程中执行，输出一行 JSON，包含导出耗时、峰值常驻内存、两张纹理的尺寸和 Hook 大小。任一导出失败都会使命令返回非零状态。可以按名称复测部分用例，并用 `--keep` 保留 Hook 做播放验证。保存整套用例可能需要数 GiB 空间。
+
+```sh
+uv run --no-sync python -m tools.stress_effects
+uv run --no-sync python -m tools.stress_effects --keep build/stress normal-rich combined dense-4k-triple
+```
+
+只测 1080p 高负载组合时，运行 `uv run --no-sync python -m tools.stress_extremes`。短片交叉测试内置入场、退场、粒子与三种高亮，轮换六种动态模糊方向。随后用 120 行全曲复测 12 组重负载组合。用 `--jobs` 调整短片测试的并行进程数，默认值为 4。输出为逐例 JSON，导出失败时返回非零状态。
+
 ## 按需选择或并行运行 Python 测试
 
 开发时可以先跑非渲染测试，再按名称选择相关的播放测试。例如，修改点描效果时，

@@ -130,6 +130,27 @@ mat2 basisOf(vec2 scale,vec2 skew,float angle) {
     return mat2(c,s,-s,c)*mat2(scale.x,skew.y*scale.y,skew.x*scale.x,scale.y);
 }
 mat2 matrixAt(int i) { return mat2(pairAt(i),pairAt(i+2)); }
+#if HAS_PACKED_MASKS
+float packedByte(int base,int index) {
+    int value=refAt(base+index/3);
+    return float((value>>((index%3)*8))&255)/255.;
+}
+#endif
+float coverageTexel(vec2 origin,vec2 coord,vec2 size) {
+    vec2 point=clamp(coord,vec2(0.5),size-0.5);
+    #if HAS_PACKED_MASKS
+    if(origin.y>=8192.) {
+        int base=int(origin.x)+(int(origin.y)-8192)*8192;
+        vec2 p=point-0.5;
+        ivec2 a=ivec2(p), b=min(a+1,ivec2(size)-1);
+        int top=a.y*int(size.x), bottom=b.y*int(size.x);
+        vec2 f=fract(p);
+        return mix(mix(packedByte(base,top+a.x),packedByte(base,top+b.x),f.x),
+                   mix(packedByte(base,bottom+a.x),packedByte(base,bottom+b.x),f.x),f.y);
+    }
+    #endif
+    return textureLod(KARAMASK,(origin+point)/vec2(textureSize(KARAMASK,0)),0.).r;
+}
 MOTION_FUNCTIONS
 MATERIAL_FUNCTIONSvoid applyPaint(int paint,vec2 screen,vec2 local,mat2 basis,inout float coverage,float time,inout vec3 ink,inout float alpha,float pen){
     int data=refAt(paint+1),component=refAt(paint+3);
@@ -192,8 +213,7 @@ float sampleMask(int geom,vec2 local) {
     vec2 uv=local-pairAt(geom), size=pairAt(geom+2);
     if(any(lessThan(uv,vec2(0))) || any(greaterThanEqual(uv,size))) return 0.;
     if(item(geom+4)<0.) return 1.;
-    vec2 texel=pairAt(geom+4)+clamp(uv,vec2(0.5),size-0.5);
-    return textureLod(KARAMASK,texel/vec2(textureSize(KARAMASK,0)),0.).r;
+    return coverageTexel(pairAt(geom+4),uv,size);
 }
 float gaussianEdge(float distance,float sigma) {
     float z=clamp(distance/(1.41421356*sigma),-5.,5.), z2=z*z;
@@ -319,8 +339,18 @@ vec4 karaSceneAt(vec4 bg, vec2 uv, float time) {
     int list=refAt(preceding(track,time)+1);
     if(list<0) return bg;
     int count=refAt(list);
+    #if HAS_SHARED_COMMANDS
+    bool blocked=count<0;
+    count=abs(count);
+    int blockBase=list+1;
+    #endif
     for(int j=0;j<count;j++) {
+        #if HAS_SHARED_COMMANDS
+        if(blocked && (j&7)==0) blockBase=refAt(list+1+(j>>3))-j;
+        int cmd=refAt(blockBase+j);
+        #else
         int cmd=refAt(list+1+j);
+        #endif
         #if HAS_BATCHES
         int tag=refAt(cmd);
         bool single=tag>=0;
@@ -434,8 +464,7 @@ vec4 karaSceneAt(vec4 bg, vec2 uv, float time) {
             vec4 color=vec4(rgbAt(p),item(p+3));
             if(kind==3 && refAt(p+4)>=0) {
                 int shading=refAt(p+4);
-                vec2 depthUV=pairAt(shading)+clamp(uv,vec2(0.5),size-0.5);
-                float moment=textureLod(KARAMASK,depthUV/vec2(textureSize(KARAMASK,0)),0.).r;
+                float moment=coverageTexel(pairAt(shading),uv,size);
                 vec4 back=vec4(rgbAt(shading+2),item(shading+5));
                 color=mixInk(color,back,clamp(moment/max(coverage,0.00001),0.,1.));
             } else {

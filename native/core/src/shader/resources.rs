@@ -1,23 +1,19 @@
 //! Row-aligned resources for hosts that upload the textures directly.
-use super::{PackageError, Texture};
+use super::{DATA_WIDTH, PackageError, Texture};
 use serde_json::{json, Map, Value};
 
 pub(crate) fn encode_reply(
-    mask: &[u8],
+    mask: &crate::atlas::Packed,
     data: &[u8],
     shader: &str,
     window: [f64; 2],
     parameters: Map<String, Value>,
 ) -> Result<Vec<u8>, PackageError> {
-    let mask_size = Texture::new(true, mask.len())
-        .ok_or(PackageError::Texture("mask exceeds texture capacity"))?
-        .bytes;
-    let data_size = Texture::new(false, data.len())
-        .ok_or(PackageError::Texture("records exceed texture capacity"))?
-        .bytes;
+    let mask_size = mask.pixels.len();
+    let data_size = Texture::data(data.len())?.bytes;
     let mut metadata = json!({
-        "KARAMASK": [2048, mask_size / 2048],
-        "KARADATA": [2048, data_size / (2048 * 16)],
+        "KARAMASK": [mask.width, mask_size / mask.width],
+        "KARADATA": [DATA_WIDTH, data_size / (DATA_WIDTH * 16)],
         "time": {"version":1, "start":window[0], "end":window[1]},
     });
     if !parameters.is_empty() {
@@ -44,9 +40,8 @@ pub(crate) fn encode_reply(
     bytes.extend(metadata.as_bytes());
     bytes.resize(bytes.len() + padding, b' ');
     bytes.extend(fragment.as_bytes());
-    let end_mask = bytes.len() + mask_size;
-    bytes.extend(mask);
-    bytes.resize(end_mask, 0);
+    bytes.extend(&mask.pixels);
+    let end_mask = bytes.len();
     bytes.extend(data);
     bytes.resize(end_mask + data_size, 0);
     Ok(bytes)
